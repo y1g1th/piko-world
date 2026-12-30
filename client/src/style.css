@@ -156,10 +156,12 @@ body {
   white-space: nowrap;
 }
 
+.pill-card.mobile-only-pill,
 .mobile-only-pill,
 .mobile-quick-bar,
+.catalog-chip.touch-only-chip,
 .touch-only-chip {
-  display: none;
+  display: none !important;
 }
 
 .mobile-quick-btn {
@@ -1778,8 +1780,9 @@ body.is-touch .editor-scroll-btn {
   display: none !important;
 }
 
+body.is-touch .catalog-chip.touch-only-chip,
 body.is-touch .touch-only-chip {
-  display: inline-flex;
+  display: inline-flex !important;
 }
 
 @media (pointer: coarse) {
@@ -1790,8 +1793,9 @@ body.is-touch .touch-only-chip {
   .editor-scroll-btn {
     display: none !important;
   }
+  .catalog-chip.touch-only-chip,
   .touch-only-chip {
-    display: inline-flex;
+    display: inline-flex !important;
   }
 }
 
@@ -2312,8 +2316,9 @@ body.is-touch .touch-only-chip {
     display: none !important;
   }
 
+  .pill-card.mobile-only-pill,
   .mobile-only-pill {
-    display: inline-flex;
+    display: inline-flex !important;
     align-items: center;
     justify-content: center;
     min-height: 36px;
@@ -2328,7 +2333,7 @@ body.is-touch .touch-only-chip {
   }
 
   .mobile-quick-bar {
-    display: inline-flex;
+    display: inline-flex !important;
     align-items: center;
     gap: 5px;
   }
@@ -2714,8 +2719,9 @@ body.is-touch .chat-backdrop {
   display: block;
 }
 
+body.is-touch .pill-card.mobile-only-pill,
 body.is-touch .mobile-only-pill {
-  display: inline-flex;
+  display: inline-flex !important;
   align-items: center;
   justify-content: center;
   min-height: 36px;
@@ -2725,7 +2731,7 @@ body.is-touch .mobile-only-pill {
 }
 
 body.is-touch .mobile-quick-bar {
-  display: inline-flex;
+  display: inline-flex !important;
   align-items: center;
   gap: 5px;
 }

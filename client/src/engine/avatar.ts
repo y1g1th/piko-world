@@ -78,6 +78,7 @@ export class AvatarMesh {
   private nameSprite: THREE.Sprite | null = null;
   private chatSprite: THREE.Sprite | null = null;
   private chatHideAt = 0;
+  private labelsVisible = true;
 
   private animTime = Math.random() * 10;
   private nextBlinkAt = performance.now() + 2000 + Math.random() * 2500;
@@ -177,7 +178,7 @@ export class AvatarMesh {
           roughness: 0.14
         })
       );
-      bub.position.set(0.04, 0.20, 0.39);
+      bub.position.set(0.04, 0.252, 0.40);
       bub.visible = false;
       this.bubbleMesh = bub;
       this.headNode.add(bub);
@@ -477,6 +478,12 @@ export class AvatarMesh {
     this.emoteEndAt = performance.now() + durationSec * 1000;
   }
 
+  public setLabelsVisible(visible: boolean) {
+    this.labelsVisible = visible;
+    if (this.nameSprite) this.nameSprite.visible = visible;
+    if (this.chatSprite) this.chatSprite.visible = visible;
+  }
+
   private updateNameTag() {
     if (this.nameSprite) this.root.remove(this.nameSprite);
     const prefix = this.config.umbrellaMode ? '🌂 ' : '';
@@ -489,6 +496,7 @@ export class AvatarMesh {
       24
     );
     this.nameSprite.position.set(0, ageSpec.nametagY, 0);
+    this.nameSprite.visible = this.labelsVisible;
     this.root.add(this.nameSprite);
   }
 
@@ -498,6 +506,7 @@ export class AvatarMesh {
     const ageSpec = AVATAR_AGE_CATALOG.find((a) => a.id === (this.config.age || 'teen')) || AVATAR_AGE_CATALOG[2];
     this.chatSprite = this.createTextSprite(text, '#1f2b4d', 'rgba(255, 251, 224, 0.96)', 26);
     this.chatSprite.position.set(0, ageSpec.chatY, 0);
+    this.chatSprite.visible = this.labelsVisible;
     this.root.add(this.chatSprite);
     this.chatHideAt = performance.now() + 4500;
   }
@@ -697,7 +706,7 @@ export class AvatarMesh {
     texture.needsUpdate = true;
     const mat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
     const sprite = new THREE.Sprite(mat);
-    const scale = 0.0085;
+    const scale = 0.0068;
     sprite.scale.set(width * scale, height * scale, 1);
     return sprite;
   }

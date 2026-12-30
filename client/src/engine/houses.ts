@@ -36,6 +36,7 @@ interface LocalWall {
 interface LoadedInstance {
   root: THREE.Group;
   floor2Nodes: THREE.Object3D[];
+  rearWall2FNodes: THREE.Object3D[];
   topRoofNodes: THREE.Object3D[];
   glowMats: THREE.MeshStandardMaterial[];
   frontDoorL: THREE.Object3D | null;
@@ -62,6 +63,7 @@ export class BlenderHouseManager {
 
   // 3-State Cutaway with Hysteresis
   public isInsideVilla = false;
+  public isOnRearBalcony = false;
   public viewFloor: 1 | 2 = 1;
   public activeFloorLabel = '';
 
@@ -129,19 +131,22 @@ export class BlenderHouseManager {
     { minX: 7.1, maxX: 7.7, minY: -5.6, maxY: 5.6, floor: 2 },
     // 2F Front wall (-Y=-5.4)
     { minX: -7.6, maxX: 7.6, minY: -5.7, maxY: -5.1, floor: 2 },
-    // 2F Back wall (+Y=+5.4) split around Rear Balcony Walkway X:[-1.8, +0.8]
+    // 2F Back wall (+Y=+5.4) split around Rear Balcony Walkway X:[-1.85, +0.55] (seals stairwell corner!)
     { minX: -7.6, maxX: -1.85, minY: 5.1, maxY: 5.7, floor: 2 },
-    { minX: 0.85, maxX: 7.6, minY: 5.1, maxY: 5.7, floor: 2 },
-    // Stairwell Glass Railing guard upstairs (Y=+3.1, X:+0.6..+6.4)
-    { minX: 0.6, maxX: 6.4, minY: 2.95, maxY: 3.3, floor: 2 },
-    // Secret Spy Vault Divider Wall (X=+2.1) split around Secret Sliding Bookshelf Y:[-1.1, +1.1]
+    { minX: 0.55, maxX: 7.6, minY: 5.1, maxY: 5.7, floor: 2 },
+    // Stairwell Glass Railing guard upstairs — extends all the way to East wall (Y=+3.1, X:+0.55..+7.4)
+    { minX: 0.55, maxX: 7.4, minY: 2.95, maxY: 3.32, floor: 2 },
+    // East stairwell rim guard (prevents dropping off SlabEastStrip into stair hole!)
+    { minX: 5.95, maxX: 6.25, minY: 3.15, maxY: 5.35, floor: 2 },
+    // Secret Spy Vault Divider Wall (X=+2.1) split around Secret Sliding Bookshelf Y:[-1.12, +1.12]
     { minX: 1.85, maxX: 2.35, minY: -5.5, maxY: -1.12, floor: 2 },
     { minX: 1.85, maxX: 2.35, minY: 1.12, maxY: 3.15, floor: 2 },
     { minX: 1.85, maxX: 2.35, minY: -1.12, maxY: 1.12, floor: 2, doorId: 'secret' },
-    // Rear Balcony Glass Railings (leaving Water Slide entrance X:[+1.1, +2.6] open!)
+    // Rear Balcony Glass Railings + Water Slide Safety Gate (bypassed by [E] slide ride or jump!)
     { minX: -5.6, maxX: -5.3, minY: 5.3, maxY: 8.5, floor: 2 },
     { minX: 3.7, maxX: 4.0, minY: 5.3, maxY: 8.5, floor: 2 },
     { minX: -5.6, maxX: 1.15, minY: 8.15, maxY: 8.55, floor: 2 },
+    { minX: 1.15, maxX: 2.55, minY: 8.15, maxY: 8.55, floor: 2 },
     { minX: 2.55, maxX: 4.0, minY: 8.15, maxY: 8.55, floor: 2 }
   ];
 
@@ -334,6 +339,7 @@ export class BlenderHouseManager {
 
     const clone = tpl.clone(true);
     const floor2Nodes: THREE.Object3D[] = [];
+    const rearWall2FNodes: THREE.Object3D[] = [];
     const topRoofNodes: THREE.Object3D[] = [];
     const glowMats: THREE.MeshStandardMaterial[] = [];
     const seenMats = new Set<THREE.Material>();
@@ -350,6 +356,14 @@ export class BlenderHouseManager {
     clone.traverse((obj) => {
       if (obj.name.startsWith('Floor2Cutaway_') || obj.name.startsWith('RoofCutaway_')) {
         floor2Nodes.push(obj);
+        if (
+          obj.name.includes('WallBL') ||
+          obj.name.includes('WallBR') ||
+          obj.name.includes('WallBack') ||
+          obj.name.includes('BackWall')
+        ) {
+          rearWall2FNodes.push(obj);
+        }
       }
       if (obj.name.startsWith('TopRoofCutaway_')) {
         topRoofNodes.push(obj);
@@ -398,6 +412,7 @@ export class BlenderHouseManager {
     return {
       root: clone,
       floor2Nodes,
+      rearWall2FNodes,
       topRoofNodes,
       glowMats,
       frontDoorL,
@@ -462,43 +477,47 @@ export class BlenderHouseManager {
     }
 
     const { bx, by, bz } = this.worldToLocal(wx, wy, wz);
+    const floor1Y = this.villaOrigin.y + 0.415; // 0.435m (flush with 1F parquet top)
+    const floor2Y = this.villaOrigin.y + 3.87; // 3.89m (flush above 2F slab 3.88m)
 
-    // 1. Walkable Staircase Continuous Ramp: bx 5.8 (bottom 0.40m) -> bx 0.6 (top 3.86m), by 3.2..5.2
+    // 1. Walkable Staircase Continuous Ramp: bx 5.85 (bottom) -> bx 0.65 (top), by 3.15..5.30
     if (bx >= 0.25 && bx <= 6.2 && by >= 3.15 && by <= 5.3) {
       const t = THREE.MathUtils.clamp((5.85 - bx) / 5.2, 0, 1);
-      const yRamp = 0.40 + t * 3.46;
+      const yRamp = floor1Y + t * (floor2Y - floor1Y);
       // Under-stair protection: only step onto ramp if within ~1.15m vertically!
-      if (Math.abs(bz - yRamp) <= 1.15) {
+      if (Math.abs(wy - yRamp) <= 1.15) {
         return yRamp;
       }
     }
 
-    // 2. Second Floor Slabs & Front/Rear Balconies (Z = 3.86m) when elevated (bz >= 2.85)
-    if (bz >= 2.85) {
-      const inStairHole = bx > 0.58 && bx < 6.0 && by > 3.2 && by < 5.25;
-      const onMain2F = Math.abs(bx) <= 7.45 && Math.abs(by) <= 5.5 && !inStairHole;
-      const onRearBalc = bx >= -5.5 && bx <= 3.9 && by >= 5.3 && by <= 8.4;
-      const onFrontBalc = Math.abs(bx) <= 7.6 && by >= -7.4 && by <= -5.3;
-      if (onMain2F || onRearBalc || onFrontBalc) {
-        return 3.86;
+    // 2. Second Floor Slabs, Secret Vault & Balconies when elevated (bz >= 2.55 matches 2F wall/view threshold!)
+    if (bz >= 2.55) {
+      const inStairHole = bx > 0.58 && bx < 6.0 && by > 3.25 && by < 5.2;
+      const inSecretVault = bx >= 1.75 && bx <= 7.55 && by >= -5.55 && by <= 3.15;
+      const onMain2F = Math.abs(bx) <= 7.5 && Math.abs(by) <= 5.55 && !inStairHole;
+      const onRearBalc = bx >= -5.55 && bx <= 3.95 && by >= 5.25 && by <= 8.45;
+      const onFrontBalc = Math.abs(bx) <= 7.6 && by >= -7.45 && by <= -5.25;
+      if (inSecretVault || onMain2F || onRearBalc || onFrontBalc) {
+        const onVaultRug = bx >= 2.5 && bx <= 5.9 && by >= -1.6 && by <= 0.6;
+        return onVaultRug ? this.villaOrigin.y + 3.885 : floor2Y;
       }
     }
 
     // 3. Ground Floor Hardwood Inside Villa
     if (Math.abs(bx) <= 7.55 && Math.abs(by) <= 5.55) {
-      return 0.40;
+      return floor1Y;
     }
 
     // 4. Front Entry Steps (-Y = -6.85 .. -5.5)
     if (Math.abs(bx) <= 2.0 && by >= -6.95 && by <= -5.45) {
       const t = THREE.MathUtils.clamp((by + 6.95) / 1.45, 0, 1);
-      return 0.14 + t * 0.26;
+      return 0.14 + t * (floor1Y - 0.14);
     }
 
     // 5. Backyard Infinity Pool & Wooden Sun Deck (+Y = 7.8 .. 14.7)
     if (Math.abs(bx) <= 7.55 && by >= 7.8 && by <= 14.7) {
       const inPool = bx >= -3.5 && bx <= 4.3 && by >= 9.5 && by <= 13.3;
-      return inPool ? 0.16 : 0.34;
+      return inPool ? 0.16 : 0.36;
     }
 
     return null;
@@ -514,11 +533,16 @@ export class BlenderHouseManager {
 
     const activeFloor: 1 | 2 = loc.bz >= 2.6 ? 2 : 1;
 
+    // Diagonal stair-flight lateral handrail guard (matches 2F railing & back-wall corridor!)
+    if (loc.bz >= 1.15 && loc.bz < 2.65 && loc.bx >= 0.55 && loc.bx <= 5.85 && loc.by >= 3.15 && loc.by <= 5.3) {
+      loc.by = THREE.MathUtils.clamp(loc.by, 3.32 + radius, 5.1 - radius);
+    }
+
     for (const w of this.walls) {
       if (w.floor !== 0 && w.floor !== activeFloor) continue;
       if (w.doorId === 'front' && this.frontDoorOpenT > 0.35) continue;
-      if (w.doorId === 'secret' && this.secretOpenT > 0.7) continue;
-      // Allow jumping over 2F balcony railing if high enough
+      if (w.doorId === 'secret' && this.secretOpenT > 0.45) continue;
+      // Allow jumping over 2F rear balcony railing/slide gate if high enough
       if (activeFloor === 2 && loc.bz > 4.85 && w.minY > 7.5) continue;
 
       const closestX = Math.max(w.minX, Math.min(loc.bx, w.maxX));
@@ -533,7 +557,16 @@ export class BlenderHouseManager {
           loc.bx += (dx / dist) * push;
           loc.by += (dy / dist) * push;
         } else {
-          loc.by -= radius;
+          // Push out along minimum penetration axis (safe for thin X-walls like Secret Bookshelf!)
+          const penL = Math.abs(loc.bx - w.minX);
+          const penR = Math.abs(w.maxX - loc.bx);
+          const penD = Math.abs(loc.by - w.minY);
+          const penU = Math.abs(w.maxY - loc.by);
+          const minPen = Math.min(penL, penR, penD, penU);
+          if (minPen === penL) loc.bx = w.minX - radius;
+          else if (minPen === penR) loc.bx = w.maxX + radius;
+          else if (minPen === penD) loc.by = w.minY - radius;
+          else loc.by = w.maxY + radius;
         }
       }
     }
@@ -570,6 +603,9 @@ export class BlenderHouseManager {
     const showTopRoof = !forceEditCutaway && !this.isInsideVilla;
 
     for (const n of this.playerInstance.floor2Nodes) n.visible = showFloor2;
+    if (showFloor2 && this.isOnRearBalcony) {
+      for (const n of this.playerInstance.rearWall2FNodes) n.visible = false;
+    }
     for (const n of this.playerInstance.topRoofNodes) n.visible = showTopRoof;
 
     // Show interactive beacons only on the currently viewed floor (hidden when outside!)
@@ -659,12 +695,23 @@ export class BlenderHouseManager {
     // 1. Inside/Outside Hysteresis (prevents doorway flicker!)
     const margin = this.isInsideVilla ? 0.35 : -0.15;
     const insideMain = Math.abs(loc.bx) < 7.45 + margin && Math.abs(loc.by) < 5.45 + margin;
-    const onRearBalc = loc.bz >= 2.6 && loc.bx > -5.5 && loc.bx < 3.9 && loc.by > 5.2 && loc.by < 8.5;
+    const onRearBalc = loc.bz >= 2.55 && loc.bx > -5.6 && loc.bx < 4.0 && loc.by > 5.2 && loc.by < 8.55;
     this.isInsideVilla = insideMain || onRearBalc;
 
     // 2. Floor Hysteresis: 1->2 at bz >= 2.65, 2->1 at bz <= 2.35
     if (this.viewFloor === 1 && loc.bz >= 2.65) this.viewFloor = 2;
     else if (this.viewFloor === 2 && loc.bz <= 2.35) this.viewFloor = 1;
+
+    // 2b. Rear Balcony Cutaway Hysteresis (hides 2F rear wall when stepping onto balcony!)
+    const balcEnterY = this.isOnRearBalcony ? 4.45 : 4.85;
+    this.isOnRearBalcony =
+      this.isTwoStoryInteractive() &&
+      this.viewFloor === 2 &&
+      loc.bz >= 2.55 &&
+      loc.bx > -5.7 &&
+      loc.bx < 4.1 &&
+      loc.by > balcEnterY &&
+      loc.by < 8.6;
 
     if (this.isInsideVilla && this.isTwoStoryInteractive()) {
       const prefix =

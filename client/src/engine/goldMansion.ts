@@ -414,7 +414,7 @@ export function buildGoldMansionTemplate(): THREE.Group {
   });
 
   // 1F STORYBOOK LUXURY DECOR: Chandelier, Gilded Paintings, Plush Pink Curtains, Luxury Rug & Gold Plants!
-  addChandelier('F1_Chandelier_', -0.35, -0.35, 3.62, 1.05);
+  addChandelier('Floor2Cutaway_F1_Chandelier_', -0.35, -0.35, 3.58, 0.92);
   addBox('F1_LivingRug', -4.35, -0.2, 0.422, 3.5, 4.2, 0.016, mPink);
   addBox('F1_LivingRugBorder', -4.35, -0.2, 0.42, 3.72, 4.42, 0.012, mGoldLt);
   addPlushCurtainPair('F1_CurtainL_', -4.4, -5.2, 2.1, 2.8, 1.8);
@@ -472,7 +472,7 @@ export function buildGoldMansionTemplate(): THREE.Group {
   addBox('Floor2Cutaway_SlabMain', -3.45, 0, 3.74, 8.1, 11.0, 0.24, mCream);
   addBox('Floor2Cutaway_SlabEastFront', 4.0, -1.15, 3.74, 6.9, 8.7, 0.24, mCream);
   addBox('Floor2Cutaway_SlabEastStrip', 6.72, 4.25, 3.74, 1.45, 2.3, 0.24, mCream);
-  addBox('Floor2Cutaway_StairRail', 3.5, 3.12, 4.42, 5.8, 0.08, 1.08, mGlass);
+  addBox('Floor2Cutaway_StairRail', 3.9, 3.12, 4.42, 6.6, 0.08, 1.08, mGlass);
 
   addBox('Floor2Cutaway_WallW', -7.4, 0, 5.6, 0.4, 11.2, 3.48, mCream);
   addBox('Floor2Cutaway_WallE', 7.4, 0, 5.6, 0.4, 11.2, 3.48, mCream);
@@ -556,8 +556,8 @@ export function buildGoldMansionTemplate(): THREE.Group {
   root.add(dia);
 
   // 2F STORYBOOK LUXURY DECOR (ALL PREFIXED Floor2Cutaway_!): Chandeliers, Curtains, Nursery Mural/Clouds, Vault Gold Bars!
-  addChandelier('Floor2Cutaway_Chandelier2F_', -2.25, -0.85, 7.32, 1.0);
-  addChandelier('Floor2Cutaway_ChandelierVault_', 4.65, -0.8, 7.32, 0.65);
+  addChandelier('TopRoofCutaway_Chandelier2F_', -2.25, -0.85, 7.30, 1.0);
+  addChandelier('TopRoofCutaway_ChandelierVault_', 4.65, -0.8, 7.30, 0.65);
   addPlushCurtainPair('Floor2Cutaway_CurtainL_', -4.4, -5.2, 5.65, 2.6, 1.75);
   addPlushCurtainPair('Floor2Cutaway_CurtainC_', 0.0, -5.2, 5.65, 2.6, 1.75);
   addPlushCurtainPair('Floor2Cutaway_CurtainR_', 4.4, -5.2, 5.65, 2.6, 1.75);

@@ -690,7 +690,7 @@ export class InteriorSystem {
     const deskMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 });
     const mintMat = new THREE.MeshStandardMaterial({ color: '#38bdf8', roughness: 0.45 });
     const desk = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.1, 1.2), deskMat);
-    desk.position.set(-4.5, 0.65, 2.5);
+    desk.position.set(-4.2, 0.65, 1.9);
     desk.castShadow = true;
     root.add(desk);
 
@@ -698,24 +698,24 @@ export class InteriorSystem {
       new THREE.BoxGeometry(0.9, 0.65, 0.12),
       new THREE.MeshStandardMaterial({ color: '#0ea5e9', emissive: '#0284c7', emissiveIntensity: 0.5 })
     );
-    monitor.position.set(-4.5, 1.55, 2.3);
+    monitor.position.set(-4.2, 1.55, 1.7);
     root.add(monitor);
 
     this.hospAlarmMesh = new THREE.Mesh(
       new THREE.SphereGeometry(0.32, 12, 12),
       new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#0284c7', emissiveIntensity: 0.3 })
     );
-    this.hospAlarmMesh.position.set(-3.1, 1.4, 2.5);
+    this.hospAlarmMesh.position.set(-2.45, 1.4, 2.1);
     root.add(this.hospAlarmMesh);
 
     this.interactables.push({
       id: 'hosp_bell',
       buildingId: 'hospital',
-      pos: new THREE.Vector3(cx - 3.1, 0.2, cz + 3.8),
-      radius: 2.3,
+      pos: new THREE.Vector3(cx - 1.8, 0.2, cz + 3.4),
+      radius: 2.7,
       icon: '🚨',
       label: 'Acil Doktor Zili!',
-      ringMesh: this.createStationBeacon(cx - 3.1, cz + 3.8, '#38bdf8')
+      ringMesh: this.createStationBeacon(cx - 1.8, cz + 3.4, '#38bdf8')
     });
 
     // 2. Two Hospital Exam Beds (back-right)
@@ -737,11 +737,11 @@ export class InteriorSystem {
     this.interactables.push({
       id: 'hosp_bed',
       buildingId: 'hospital',
-      pos: new THREE.Vector3(cx + 4.0, 0.2, cz - 1.2),
-      radius: 2.6,
+      pos: new THREE.Vector3(cx + 2.8, 0.2, cz - 1.1),
+      radius: 3.0,
       icon: '🛏️',
       label: 'Yat & İyileş (+5 ⭐)',
-      ringMesh: this.createStationBeacon(cx + 4.0, cz - 1.2, '#4cd97b')
+      ringMesh: this.createStationBeacon(cx + 2.8, cz - 1.1, '#4cd97b')
     });
 
     // 3. Futuristic Glowing X-Ray Scanner Booth (back-left)
@@ -777,7 +777,7 @@ export class InteriorSystem {
       id: 'hosp_xray',
       buildingId: 'hospital',
       pos: new THREE.Vector3(cx - 4.8, 0.2, cz - 1.7),
-      radius: 2.4,
+      radius: 2.8,
       icon: '🦴',
       label: 'Röntgen Çek!',
       ringMesh: this.createStationBeacon(cx - 4.8, cz - 1.7, '#22d3ee')
@@ -1600,21 +1600,19 @@ export class InteriorSystem {
         ctx.fillText('🍩 Taze Donut • 🥤 Soğuk İçecek • 🍔 Tepsi', w / 2, 134);
       }
     });
-    // Stocked Multi-Tier Grocery Gondola Aisle (center-back) + Refrigerated Beverage Cooler (East Wall)!
-    const gondola = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.75, 2.8), new THREE.MeshStandardMaterial({ color: '#10b981' }));
-    gondola.position.set(0.25, 1.08, 2.65);
+    // Stocked Multi-Tier Grocery Display Shelf flush against Back-Center Wall (opens wide welcoming central shopping aisle!)
+    const gondola = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.75, 0.95), new THREE.MeshStandardMaterial({ color: '#10b981' }));
+    gondola.position.set(-0.1, 1.08, 5.05);
     root.add(gondola);
     const gCols = ['#ef4444', '#facc15', '#38bdf8', '#ec4899', '#a855f7', '#fb923c'];
     for (let s = 0; s < 3; s++) {
-      for (let k = 0; k < 5; k++) {
-        for (const side of [-0.52, 0.52]) {
-          const item = new THREE.Mesh(
-            new THREE.BoxGeometry(0.22, 0.28, 0.34),
-            new THREE.MeshStandardMaterial({ color: gCols[(s + k + (side > 0 ? 2 : 0)) % 6] })
-          );
-          item.position.set(0.25 + side, 0.65 + s * 0.48, 1.65 + k * 0.5);
-          root.add(item);
-        }
+      for (let k = 0; k < 6; k++) {
+        const item = new THREE.Mesh(
+          new THREE.BoxGeometry(0.32, 0.28, 0.22),
+          new THREE.MeshStandardMaterial({ color: gCols[(s * 2 + k) % 6] })
+        );
+        item.position.set(-1.25 + k * 0.46, 0.65 + s * 0.48, 4.56);
+        root.add(item);
       }
     }
     const cooler = new THREE.Mesh(new THREE.BoxGeometry(0.92, 2.45, 3.4), new THREE.MeshStandardMaterial({ color: '#ffffff' }));
@@ -1696,17 +1694,17 @@ export class InteriorSystem {
       {
         id: 'mkt_cashier',
         buildingId: 'market',
-        pos: new THREE.Vector3(cx - 3.4, 0.2, cz - 2.6),
-        radius: 2.3,
+        pos: new THREE.Vector3(cx - 3.1, 0.2, cz - 2.6),
+        radius: 2.6,
         icon: '💳',
         label: 'Süpermarket Kasası & Ödeme (+5 ⭐)',
-        ringMesh: this.createStationBeacon(cx - 3.4, cz - 2.6, '#10b981')
+        ringMesh: this.createStationBeacon(cx - 3.1, cz - 2.6, '#10b981')
       },
       {
         id: 'mkt_bakery',
         buildingId: 'market',
         pos: new THREE.Vector3(cx + 4.6, 0.2, cz + 0.2),
-        radius: 2.4,
+        radius: 2.6,
         icon: '🍩',
         label: 'Çılgın Fırıncı Donut Fırını (+5 ⭐)',
         ringMesh: this.createStationBeacon(cx + 4.6, cz + 0.2, '#ff5d9e')
@@ -1715,7 +1713,7 @@ export class InteriorSystem {
         id: 'mkt_shelf',
         buildingId: 'market',
         pos: new THREE.Vector3(cx - 4.4, 0.2, cz + 2.2),
-        radius: 2.3,
+        radius: 2.5,
         icon: '🍔',
         label: 'Fast-Food Tepsisi & Atıştırmalık Al!',
         ringMesh: this.createStationBeacon(cx - 4.4, cz + 2.2, '#f59e0b')

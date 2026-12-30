@@ -17,6 +17,7 @@ export class ChibiFaceRenderer {
     this.canvas.height = 512;
     this.ctx = this.canvas.getContext('2d')!;
     this.texture = new THREE.CanvasTexture(this.canvas);
+    this.texture.flipY = false; // glTF FacePlate UVs use top-left origin (V=0 forehead, V=1 chin)
     this.texture.colorSpace = THREE.SRGBColorSpace;
     this.texture.anisotropy = 4;
     this.draw('normal', true);

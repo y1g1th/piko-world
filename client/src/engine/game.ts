@@ -219,8 +219,12 @@ export class PikoGame {
   private remotePlayers = new Map<string, RemoteEntity>();
   private particles: Particle[] = [];
 
-  // Physics & movement
-  private playerPos = new THREE.Vector3(0, 0, 12);
+  // Physics & movement (small random plaza ring offset prevents Z-fighting when 2 tabs join!)
+  private playerPos = (() => {
+    const a = Math.random() * Math.PI * 2;
+    const r = 1.6 + Math.random() * 2.2;
+    return new THREE.Vector3(Math.cos(a) * r, 0.14, 11.5 + Math.sin(a) * 1.4);
+  })();
   private playerVelY = 0;
   private playerRotY = Math.PI;
   private grounded = true;
@@ -298,7 +302,7 @@ export class PikoGame {
     this.scene.add(this.playerVehicle.root);
 
     this.playerPet = new PetCompanion(this.petConfig);
-    this.playerPet.root.position.set(1.5, 0, 13.2);
+    this.playerPet.root.position.set(this.playerPos.x + 1.45, this.playerPos.y, this.playerPos.z + 1.15);
     this.scene.add(this.playerPet.root);
 
     this.bindInputs();
@@ -412,6 +416,7 @@ export class PikoGame {
       // ignore
     }
     const avatar = new AvatarMesh(cfg);
+    avatar.setLabelsVisible(!this.photoMode);
     avatar.root.position.set(data.x, data.y, data.z);
     this.scene.add(avatar.root);
 
@@ -1193,7 +1198,7 @@ export class PikoGame {
       police: { pos: new THREE.Vector3(POLICE_POS.x, 0.16, POLICE_POS.z + 8.5), rotY: Math.PI, camYaw: 0, msg: '🚓 Polis Merkezi kapısındasın — içeri yürü!' },
       school: { pos: new THREE.Vector3(SCHOOL_POS.x, 0.16, SCHOOL_POS.z + 8.5), rotY: Math.PI, camYaw: 0, msg: '🏫 Piko Okulu kapısındasın — içeri gir ve dersi başlat!' },
       pizza: { pos: new THREE.Vector3(PIZZA_POS.x, 0.16, PIZZA_POS.z - 8.5), rotY: 0, camYaw: Math.PI, msg: '🍕 Pizza & Kafe kapısındasın — içeri yürü!' },
-      bank: { pos: new THREE.Vector3(BANK_POS.x, 0.16, BANK_POS.z - 8.5), rotY: 0, camYaw: Math.PI, msg: '🛒 Mini Market & Fırın kapısındasın — içeri gir!' },
+      bank: { pos: new THREE.Vector3(BANK_POS.x, 0.16, BANK_POS.z - 9.0), rotY: 0, camYaw: Math.PI, msg: '🛒 Mini Market & Fırın kapısındasın — içeri gir!' },
       petpark: { pos: new THREE.Vector3(PET_PARK_CENTER.x - 2.6, 0.16, PET_PARK_CENTER.z + 3.2), rotY: 2.35, camYaw: -0.7, msg: '🐾 Pati Parkındasın! Evcil hayvanınla oyna!' }
     };
     const target = map[place];
@@ -1204,7 +1209,23 @@ export class PikoGame {
       this.camPitch = 0.4;
       this.camDist = 12;
       this.playerVelY = 0;
+      this.grounded = true;
+      this.playerAvatar.root.position.copy(this.playerPos);
+      this.playerAvatar.root.rotation.y = this.playerRotY;
+      this.playerPet.root.position.set(this.playerPos.x + 1.3, this.playerPos.y, this.playerPos.z);
+
+      // Snap camera immediately behind player so cross-town teleports face the doorway on frame 1!
+      const focus = this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0));
+      const horiz = Math.cos(this.camPitch) * this.camDist;
+      this.camera.position.set(
+        focus.x + Math.sin(this.camYaw) * horiz,
+        focus.y + Math.sin(this.camPitch) * this.camDist,
+        focus.z + Math.cos(this.camYaw) * horiz
+      );
+      this.camera.lookAt(focus);
+
       this.notify(target.msg);
+      this.emitState();
     }
   }
 
@@ -1440,11 +1461,18 @@ export class PikoGame {
 
   public setPhotoMode(enabled: boolean) {
     this.photoMode = enabled;
+    this.playerAvatar.setLabelsVisible(!enabled);
+    for (const ent of this.remotePlayers.values()) {
+      ent.avatar.setLabelsVisible(!enabled);
+    }
+    for (const npc of this.world.npcs) {
+      npc.avatar.setLabelsVisible(!enabled);
+    }
     if (enabled) {
       // Automatically swing camera to face the character's FRONT (smiling face + pet)!
       this.camYaw = this.playerRotY;
-      this.camDist = 5.4;
-      this.camPitch = 0.22;
+      this.camDist = 4.6;
+      this.camPitch = 0.16;
       this.notify('📸 Fotoğraf Stüdyosu! Poz ver ve fotoğrafını indir!');
     } else {
       this.camDist = 12.5;
@@ -1499,7 +1527,7 @@ export class PikoGame {
   }
 
   public setCctvFeed(feed: CctvFeedId | null) {
-    if (feed && this.photoMode) this.photoMode = false;
+    if (feed && this.photoMode) this.setPhotoMode(false);
     if (feed && this.mode !== 'plaza') this.setMode('plaza');
     this.cctvFeed = feed;
     this.camera.fov = feed ? CCTV_FEEDS[feed].fov : 56;
@@ -2033,6 +2061,10 @@ export class PikoGame {
       focus = HOME_CENTER.clone().add(new THREE.Vector3(0, 0.8, 0));
     } else if (this.mode === 'parkour_build') {
       focus = new THREE.Vector3(PARKOUR_ORIGIN.x, PARKOUR_ORIGIN.y + this.parkour.buildY, PARKOUR_ORIGIN.z - 16);
+    } else if (this.mode === 'plaza' && this.world.houses.isOnRearBalcony) {
+      // Unobstructed panoramic framing for 2F Rear Balcony (Telescope + Water Slide + Pool!)
+      targetDist = Math.min(this.camDist, 10.5);
+      targetPitch = Math.max(this.camPitch, 0.72);
     } else if (this.mode === 'plaza' && (this.world.interiors.activeBuildingId || this.world.houses.isInsideVilla)) {
       // Smooth cozy interior camera framing for both Town Buildings & 2-Story Villa!
       targetDist = Math.min(this.camDist, this.world.houses.isInsideVilla ? 9.5 : 8.2);

@@ -3,19 +3,26 @@ import {
   DEFAULT_AVATAR,
   DEFAULT_PET,
   SAFE_CHAT_PHRASES,
+  type AvatarAgeId,
   type AvatarConfig,
+  type CctvFeedId,
   type EmoteType,
+  type FaceEmotionId,
   type GameMode,
   type HeldItemId,
   type PetConfig,
-  type VehicleId
+  type RpRoleId,
+  type TeleportPlaceId,
+  type VehicleId,
+  type WeatherId
 } from '../../../shared/types';
 import { AvatarMesh } from './avatar';
 import { PetCompanion } from './pet';
 import { VehicleMesh } from './vehicle';
 import { AtmosphereSystem, type TimePreset } from './atmosphere';
+import { NeedsSystem, type NeedsState } from './needs';
+import { WeatherSystem } from './weather';
 import { getTownTextures } from './textures';
-import type { InteractableStation } from './interiors';
 import { VILLA_STYLE_CATALOG, type VillaStyleId } from './houses';
 import {
   BANK_POS,
@@ -29,7 +36,15 @@ import {
   SCHOOL_POS,
   TOWN_CENTER
 } from './world';
-import { AI_DIRECTOR_CHALLENGES, VEHICLE_CATALOG } from '../data/catalog';
+import {
+  AI_DIRECTOR_CHALLENGES,
+  AVATAR_AGE_CATALOG,
+  RP_ROLE_CATALOG,
+  RP_STORY_SCENARIOS,
+  VEHICLE_CATALOG,
+  type RpStoryScenario,
+  type StoryTrigger
+} from '../data/catalog';
 import { HouseSystem } from './houseEditor';
 import { PARKOUR_ORIGIN, ParkourSystem } from './parkour';
 import { MultiplayerClient, type RemotePlayerSnapshot } from '../net/multiplayer';
@@ -55,6 +70,52 @@ interface RemoteEntity {
   lastPetJson: string;
 }
 
+export const CCTV_FEEDS: Record<
+  CctvFeedId,
+  { id: CctvFeedId; label: string; icon: string; pos: THREE.Vector3; lookAt: THREE.Vector3; fov: number; panAmp: number; panSpeed: number }
+> = {
+  villa_front: {
+    id: 'villa_front',
+    label: 'CAM 01 • Villa Ön Kapı',
+    icon: '🏠',
+    pos: new THREE.Vector3(-21.2, 5.4, 5.2),
+    lookAt: new THREE.Vector3(-28.1, 1.5, 0.0),
+    fov: 54,
+    panAmp: 0.16,
+    panSpeed: 0.45
+  },
+  villa_vault: {
+    id: 'villa_vault',
+    label: 'CAM 02 • Gizli Kasa (2. Kat)',
+    icon: '💎',
+    pos: new THREE.Vector3(-35.85, 6.27, -2.55),
+    lookAt: new THREE.Vector3(-32.5, 4.57, -5.3),
+    fov: 64,
+    panAmp: 0.12,
+    panSpeed: 0.35
+  },
+  town_square: {
+    id: 'town_square',
+    label: 'CAM 03 • Kasaba Meydanı',
+    icon: '⛲',
+    pos: new THREE.Vector3(11.5, 8.6, 11.5),
+    lookAt: new THREE.Vector3(0.0, 1.4, 0.0),
+    fov: 56,
+    panAmp: 0.22,
+    panSpeed: 0.38
+  },
+  school: {
+    id: 'school',
+    label: 'CAM 04 • Piko Okulu',
+    icon: '🏫',
+    pos: new THREE.Vector3(-11.2, 8.0, -16.0),
+    lookAt: new THREE.Vector3(0.0, 2.2, -29.5),
+    fov: 56,
+    panAmp: 0.18,
+    panSpeed: 0.4
+  }
+};
+
 export interface GameStateSnapshot {
   mode: GameMode;
   stars: number;
@@ -66,6 +127,17 @@ export interface GameStateSnapshot {
   flashlightOn: boolean;
   timePreset: TimePreset;
   autoCycle: boolean;
+  weather: WeatherId;
+  needs: NeedsState;
+  cctvFeed: CctvFeedId | null;
+  frontDoorLocked: boolean;
+  doorbellRinging: boolean;
+  activeStory: {
+    scenarioId: RpStoryScenario['id'];
+    stepIndex: number;
+    completed: boolean;
+  } | null;
+  completedStoryIds: string[];
   activeBuildingName: string;
   nearestStation: { id: string; icon: string; label: string } | null;
   online: boolean;
@@ -93,10 +165,18 @@ export class PikoGame {
   public parkour = new ParkourSystem();
   public net = new MultiplayerClient();
   public atmosphere: AtmosphereSystem;
+  public weather = new WeatherSystem();
+  public needs = new NeedsSystem();
 
   public mode: GameMode = 'plaza';
   public stars = 60;
-  public unlockedIds = new Set<string>(['none', 'cat_ears', 'cap', 'backpack', 'wings', 'cat', 'dog', 'bunny', 'dragon', 'sofa', 'table', 'bed', 'chair', 'lamp', 'plant', 'rug']);
+  public unlockedIds = new Set<string>(['none', 'crown', 'cat_ears', 'cap', 'backpack', 'wings', 'cat', 'dog', 'bunny', 'dragon', 'sofa', 'table', 'bed', 'chair', 'lamp', 'plant', 'rug', 'trampoline', 'star_lamp']);
+
+  public cctvFeed: CctvFeedId | null = null;
+  public activeStory: { scenarioId: RpStoryScenario['id']; stepIndex: number; completed: boolean } | null = null;
+  public completedStoryIds = new Set<string>();
+  private tornadoShake = 0;
+  private lastDoorbellState = false;
 
   public avatarConfig: AvatarConfig;
   public petConfig: PetConfig;
@@ -176,6 +256,7 @@ export class PikoGame {
     this.container.appendChild(this.renderer.domElement);
 
     this.atmosphere = new AtmosphereSystem(this.scene);
+    this.scene.add(this.weather.group);
 
     // Add world systems
     this.scene.add(this.world.group);
@@ -342,6 +423,15 @@ export class PikoGame {
       if ((e.target as HTMLElement)?.tagName === 'INPUT' || (e.target as HTMLElement)?.tagName === 'TEXTAREA') return;
       const k = e.code;
       this.keys.add(k);
+
+      if (this.cctvFeed !== null) {
+        if (k === 'Escape') this.setCctvFeed(null);
+        else if (k === 'Digit1') this.setCctvFeed('villa_front');
+        else if (k === 'Digit2') this.setCctvFeed('villa_vault');
+        else if (k === 'Digit3') this.setCctvFeed('town_square');
+        else if (k === 'Digit4') this.setCctvFeed('school');
+        return;
+      }
 
       if (k === 'Space' && (this.mode === 'plaza' || this.mode === 'parkour_play')) {
         this.triggerJump();
@@ -522,6 +612,7 @@ export class PikoGame {
     sound.victory();
     this.spawnBurst(HOME_CENTER.clone().add(new THREE.Vector3(0, 3.5, 0)), '#ffd23f', 26, true);
     this.notify(`${meta?.icon || '🏠'} ${meta?.label || 'Yeni Villa'} arsana kuruldu!`);
+    this.checkStoryTrigger({ type: 'set_villa', style });
     this.emitState();
   }
 
@@ -586,20 +677,24 @@ export class PikoGame {
       this.emitState();
     } else if (item === 'pizza') {
       sound.munch();
+      this.needs.apply({ hunger: 35, happiness: 10 });
       this.playerAvatar.showChat('🍕 Mmm! Sıcacık nefis pizza!');
       this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.5, 0)), '#ff8c42', 14);
     } else if (item === 'skateboard') {
       this.triggerJump();
       this.playerAvatar.triggerKickflip();
+      this.needs.apply({ happiness: 10, energy: -2 });
       this.playerAvatar.showChat('🛹 360° Kickflip Ollie!');
     } else if (item === 'guitar') {
       sound.guitarChord();
+      this.needs.apply({ happiness: 22 });
       this.playerAvatar.playEmote('dance', 2.4);
       this.playerAvatar.showChat('🎸 🎵 Rock & Roll zamanı!');
       this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.8, 0)), '#9b6bff', 16, true);
       this.world.reactNpcs(this.playerPos, 'guitar');
     } else if (item === 'medkit') {
       sound.healChime();
+      this.needs.apply({ energy: 35, hygiene: 15 });
       this.jumpBoostUntil = performance.now() + 10000;
       this.playerAvatar.showChat('🩺 İlk yardım! Süper zıplama enerjisi!');
       this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.5, 0)), '#4cd97b', 18);
@@ -611,15 +706,59 @@ export class PikoGame {
       this.world.reactNpcs(this.playerPos, 'whistle');
     } else if (item === 'icecream') {
       sound.munch();
+      this.needs.apply({ hunger: 22, happiness: 18, energy: 10 });
       this.speedBoostUntil = performance.now() + 10000;
       this.playerAvatar.showChat('🍦 Ohh buz gibi! Süper hız!');
       this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0)), '#ff7aa2', 16, true);
     } else if (item === 'diamond') {
       sound.secretReveal();
+      this.needs.apply({ happiness: 18 });
       this.playerAvatar.playEmote('cheer', 2.4);
       this.playerAvatar.showChat('💎 Gizli Hazine Elması bende!');
       this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.8, 0)), '#38f0ff', 28, true);
+    } else if (item === 'stroller') {
+      sound.petHappy();
+      this.needs.apply({ happiness: 16 });
+      this.playerAvatar.showChat('🛒 Bebek arabasıyla kasaba turu! 🍼');
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.2, 0)), '#ff7eb6', 14);
+    } else if (item === 'baby') {
+      sound.healChime();
+      this.needs.apply({ happiness: 22 });
+      this.playerAvatar.playEmote('heart', 2.0);
+      this.playerAvatar.showChat('👶 Ninni minik bebeğim, şşşt... 🍼');
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0)), '#fbcfe8', 16);
+    } else if (item === 'food_tray') {
+      sound.munch();
+      this.needs.apply({ hunger: 40, happiness: 16, energy: 12 });
+      this.playerAvatar.showChat('🍔 Sıcacık Burger & Patates servisi!');
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0)), '#fb923c', 18);
+      this.world.reactNpcs(this.playerPos, 'guitar');
+    } else if (item === 'wand') {
+      sound.magicSparkle();
+      this.needs.apply({ happiness: 24 });
+      this.jumpBoostUntil = performance.now() + 9000;
+      this.playerAvatar.playEmote('cheer', 2.2);
+      this.playerAvatar.showChat('🪄 Abra Kadabra! Sihir zamanı! ✨');
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.8, 0)), '#ffd23f', 26, true);
+    } else if (item === 'syringe') {
+      sound.healChime();
+      this.needs.apply({ energy: 45, hygiene: 25 });
+      this.speedBoostUntil = performance.now() + 8000;
+      this.playerAvatar.showChat('💉 Aşı bitti! Hiç acımadı, süper enerji!');
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0)), '#38f0c8', 20);
+      this.world.reactNpcs(this.playerPos, 'medkit');
+    } else if (item === 'money_bag') {
+      sound.star();
+      this.needs.apply({ happiness: 20 });
+      this.playerAvatar.playEmote('cheer', 2.0);
+      this.playerAvatar.showChat('💰 Altın yağmuru başlıyor!!');
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.9, 0)), '#facc15', 30);
+    } else if (item === 'cctv_tablet') {
+      this.setCctvFeed('villa_front');
     }
+
+    this.checkStoryTrigger({ type: 'use_item', itemId: item });
+    this.emitState();
   }
 
   public interactNearestStation() {
@@ -628,8 +767,18 @@ export class PikoGame {
 
     // --- 2-STORY LUXURY VILLA INTERACTIONS ---
     if (st.kind === 'villa') {
-      if (st.id === 'villa_tv') {
+      if (st.id === 'villa_doorbell') {
+        this.ringVillaDoorbell();
+      } else if (st.id === 'villa_bed') {
+        sound.healChime();
+        this.needs.apply({ energy: 100, happiness: 18 });
+        this.playerAvatar.playEmote('heart', 2.0);
+        this.playerAvatar.showChat('🛏️ Ohh mis gibi dinlendim! Enerji %100!');
+        this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.5, 0)), '#f472b6', 18);
+        this.notify('🛏️ Yatakta & Bebek Odasında dinlendin — Enerji %100!');
+      } else if (st.id === 'villa_tv') {
         sound.click();
+        this.needs.apply({ happiness: 18, energy: 12 });
         const ch = this.world.houses.cycleTvChannel();
         this.notify(`📺 Kanal değişti: ${ch}`);
         if (this.world.houses.tvChannel === 3) {
@@ -639,6 +788,7 @@ export class PikoGame {
         }
       } else if (st.id === 'villa_fireplace') {
         sound.click();
+        this.needs.apply({ energy: 15, happiness: 12 });
         const on = this.world.houses.toggleFireplace();
         if (on) {
           this.notify('🔥 Şömine yandı! Sıcacık salon keyfi!');
@@ -650,6 +800,7 @@ export class PikoGame {
         }
       } else if (st.id === 'villa_fridge') {
         sound.doorSwing();
+        this.needs.apply({ hunger: 25 });
         this.world.houses.openFridge();
         const roll = Math.floor(Math.random() * 3);
         if (roll === 0) {
@@ -667,11 +818,13 @@ export class PikoGame {
         }
       } else if (st.id === 'villa_piano') {
         sound.pianoMelody();
+        this.needs.apply({ happiness: 25 });
         this.playerAvatar.playEmote('dance', 2.4);
         this.playerAvatar.showChat('🎹 🎵 Neşeli piyano melodisi!');
         this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.9, 0)), '#ffd23f', 18, true);
       } else if (st.id === 'villa_gamer') {
         sound.arcadeWin();
+        this.needs.apply({ happiness: 30, energy: -4 });
         this.world.houses.triggerRgbParty();
         this.addStars(10);
         this.playerAvatar.playEmote('cheer', 2.2);
@@ -680,10 +833,11 @@ export class PikoGame {
         this.notify('🎮 RGB Oyuncu Masasında bölümü geçtin! (+10 ⭐)');
       } else if (st.id === 'villa_jacuzzi') {
         sound.waterSplash();
+        this.needs.apply({ hygiene: 100, happiness: 20, energy: 15 });
         this.playerAvatar.playEmote('cheer', 2.5);
-        this.playerAvatar.showChat('🛁 Köpüklü Jakuzi harika! 🦆');
+        this.playerAvatar.showChat('🛁 Köpüklü Jakuzi harika! Temizlik %100!');
         this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.5, 0)), '#7dd3fc', 28);
-        this.notify('🛁 Renkli baloncuklar fışkırdı!');
+        this.notify('🛁 Renkli baloncuklar fışkırdı — Temizlik %100!');
       } else if (st.id === 'villa_bookshelf') {
         const open = this.world.houses.toggleSecretBookshelf();
         if (open) {
@@ -698,6 +852,7 @@ export class PikoGame {
       } else if (st.id === 'villa_safe') {
         sound.victory();
         sound.secretReveal();
+        this.needs.apply({ happiness: 35 });
         this.addStars(25);
         this.equipItem('diamond');
         this.playerAvatar.playEmote('cheer', 3.5);
@@ -706,6 +861,7 @@ export class PikoGame {
         this.notify(`🕵️ ${this.avatarConfig.name} villanın gizli hazinesini buldu! (+25 ⭐ + 💎 Gizli Elmas)`);
       } else if (st.id === 'villa_telescope') {
         sound.ufoHover();
+        this.needs.apply({ happiness: 20 });
         this.world.houses.summonUfo();
         this.playerAvatar.showChat('🔭 GÖKYÜZÜNDE UFO VAR!! 🛸');
         this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.0, 0)), '#4cd97b', 20);
@@ -713,28 +869,33 @@ export class PikoGame {
       } else if (st.id === 'villa_slide') {
         this.slideActive = true;
         this.slideT = 0;
+        this.needs.apply({ hygiene: 45, happiness: 25 });
         sound.slideWhoosh();
         this.playerAvatar.playEmote('cheer', 2.0);
         this.playerAvatar.showChat('🌊 VİUUUU! HAVUZA KAYIYORUM!');
         this.addStars(5);
       }
+      this.checkStoryTrigger({ type: 'interact_station', stationId: st.id });
+      this.emitState();
       return;
     }
 
     if (st.id === 'hosp_xray') {
       sound.xrayScan();
+      this.needs.apply({ hygiene: 20, happiness: 10 });
       this.world.interiors.triggerXrayFx();
       this.playerAvatar.showChat('🦴 Röntgen tamam! %100 süper sağlıklı!');
       this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0)), '#22d3ee', 20);
       this.notify('🦴 Röntgen taraması yapıldı — kalp atışları mükemmel!');
     } else if (st.id === 'hosp_bed') {
       sound.healChime();
+      this.needs.apply({ energy: 65, hygiene: 25 });
       this.jumpBoostUntil = performance.now() + 12000;
       this.addStars(5);
       this.playerAvatar.playEmote('cheer', 2.0);
       this.playerAvatar.showChat('💚 Harika hissediyorum!');
       this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0)), '#4cd97b', 22);
-      this.notify('🛏️ Dinlendin ve iyileştin! (+5 ⭐ + Zıplama Enerjisi)');
+      this.notify('🛏️ Dinlendin ve iyileştin! (+5 ⭐ + Enerji!)');
     } else if (st.id === 'hosp_bell') {
       sound.bellDing();
       this.world.interiors.triggerHospitalAlarm();
@@ -742,11 +903,12 @@ export class PikoGame {
       this.notify('🚨 Acil durum ışığı yandı!');
     } else if (st.id === 'pol_mugshot') {
       sound.cameraShutter();
+      this.needs.apply({ happiness: 15 });
       const funnyCrimes = [
         '📸 SUÇ: ÇOK FAZLA PİZZA YEMEK!',
         '📸 SUÇ: HIZLI KAYKAY SÜRMEK!',
         '📸 SUÇ: ÇOK TATLI PET SAHİPLENMEK!',
-        '📸 SUÇ: MEYDANDA GECE DANSI!'
+        '📸 SUÇ: OKULDA YARAMAZLIK YAPMAK!'
       ];
       const msg = funnyCrimes[Math.floor(Math.random() * funnyCrimes.length)];
       this.playerAvatar.showChat(msg);
@@ -763,23 +925,74 @@ export class PikoGame {
       this.notify('🚨 Polis Merkezi çatı sirenleri çalışıyor!');
     } else if (st.id === 'piz_oven') {
       sound.ovenSizzle();
+      this.needs.apply({ hunger: 30, happiness: 10 });
       this.addStars(5);
       this.equipItem('pizza');
       this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.4, 0)), '#ff8c42', 20);
       this.notify('🍕 Taş fırından sıcacık pizza eline geldi! (+5 ⭐)');
     } else if (st.id === 'piz_icecream') {
       sound.star();
+      this.needs.apply({ hunger: 20, happiness: 15 });
       this.speedBoostUntil = performance.now() + 10000;
       this.equipItem('icecream');
       this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.4, 0)), '#ff7aa2', 20, true);
       this.notify('🍦 Dondurma & Milkshake alındı! 10 sn hızlandın!');
     } else if (st.id === 'piz_bell') {
       sound.bellDing();
+      this.needs.apply({ happiness: 12 });
       this.addStars(5);
       this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.5, 0)), '#ffd23f', 24, true);
       this.playerAvatar.showChat('🔔 Ding! Sipariş hazır!');
       this.notify('🔔 Ding! Müşteri çok memnun! (+5 ⭐)');
+    } else if (st.id === 'sch_board') {
+      sound.star();
+      this.needs.apply({ happiness: 16 });
+      const lesson = this.world.interiors.triggerSchoolLesson();
+      this.addStars(5);
+      this.playerAvatar.showChat(`📚 Yeni Ders: ${lesson}!`);
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.8, 0)), '#4cd97b', 18);
+      this.notify(`👩‍🏫 Akıllı Tahta güncellendi: ${lesson} (+5 ⭐)`);
+    } else if (st.id === 'sch_bell') {
+      sound.schoolBell();
+      this.needs.apply({ happiness: 18 });
+      this.world.interiors.triggerSchoolBell();
+      this.playerAvatar.playEmote('cheer', 2.2);
+      this.playerAvatar.showChat('🔔 ZİİİL ÇALDI! TENEFFÜS ZAMANI!!');
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.0, 0)), '#fbbf24', 24, true);
+      this.notify('🔔 Okul zili çaldı — Teneffüs başladı!');
+    } else if (st.id === 'sch_prank') {
+      sound.trampoline();
+      this.needs.apply({ happiness: 26 });
+      this.world.interiors.triggerSchoolPrank();
+      this.playerAvatar.playEmote('backflip', 1.2);
+      this.playerAvatar.showChat('🤡 Hahaha! Öğretmen şaşkına döndü! 😜');
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.0, 0)), '#ff2a6d', 30, true);
+      this.notify('🤡 Yaramazlık Şakası patladı! Her yer konfeti!');
+    } else if (st.id === 'mkt_cashier') {
+      sound.cashRegister();
+      this.needs.apply({ happiness: 15 });
+      this.world.interiors.triggerMarketRegister();
+      this.addStars(5);
+      this.playerAvatar.showChat('💳 Kasa: Biiip! Teşekkürler, yine bekleriz!');
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0)), '#10b981', 18);
+      this.notify('💳 Süpermarket Kasası: Müşteri ödemesi alındı! (+5 ⭐)');
+    } else if (st.id === 'mkt_bakery') {
+      sound.ovenSizzle();
+      this.needs.apply({ hunger: 32, happiness: 16 });
+      this.world.interiors.triggerDonutOven();
+      this.addStars(5);
+      this.playerAvatar.showChat('🍩 Sıcacık pembe donutlar fırından çıktı!');
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0)), '#ff5d9e', 24, true);
+      this.notify('🍩 Çılgın Fırıncı Donut Fırını: Taze donutlar hazır! (+5 ⭐)');
+    } else if (st.id === 'mkt_shelf') {
+      sound.munch();
+      this.needs.apply({ hunger: 28, happiness: 14 });
+      this.equipItem('food_tray');
+      this.notify('🍔 Fast-Food Tepsisi (Burger + Patates + İçecek) eline geldi!');
     }
+
+    this.checkStoryTrigger({ type: 'interact_station', stationId: st.id });
+    this.emitState();
   }
 
   public teleportToPlace(place: 'square' | 'house' | 'hospital' | 'police' | 'school' | 'pizza' | 'bank' | 'petpark' | 'parkour') {
@@ -788,18 +1001,18 @@ export class PikoGame {
       return;
     }
     if (this.mode !== 'plaza') this.setMode('plaza');
-    if (this.currentVehicle !== 'none' && ['house', 'hospital', 'police', 'pizza', 'petpark'].includes(place)) {
+    if (this.currentVehicle !== 'none' && ['house', 'hospital', 'police', 'pizza', 'petpark', 'school', 'bank'].includes(place)) {
       this.setVehicle('none', true);
     }
 
     const map: Record<string, { pos: THREE.Vector3; rotY: number; camYaw: number; msg: string }> = {
       square: { pos: new THREE.Vector3(TOWN_CENTER.x, 0.16, 11), rotY: Math.PI, camYaw: 0, msg: '⛲ Kasaba Meydanına ışınlandın!' },
-      house: { pos: new THREE.Vector3(-23.2, 0.16, 0), rotY: -Math.PI / 2, camYaw: Math.PI / 2, msg: '🏠 2 Katlı Lüks Villanın kapısındasın — içeri yürü ve üst kata çık!' },
+      house: { pos: new THREE.Vector3(-23.2, 0.16, 0), rotY: -Math.PI / 2, camYaw: Math.PI / 2, msg: '👑 2 Katlı Villanın kapısındasın — içeri yürü ve üst kata çık!' },
       hospital: { pos: new THREE.Vector3(HOSPITAL_POS.x, 0.16, HOSPITAL_POS.z + 8.5), rotY: Math.PI, camYaw: 0, msg: '🏥 Hastane kapısındasın — içeri yürü!' },
       police: { pos: new THREE.Vector3(POLICE_POS.x, 0.16, POLICE_POS.z + 8.5), rotY: Math.PI, camYaw: 0, msg: '🚓 Polis Merkezi kapısındasın — içeri yürü!' },
-      school: { pos: new THREE.Vector3(SCHOOL_POS.x, 0.16, SCHOOL_POS.z + 13), rotY: Math.PI, camYaw: 0, msg: '🏫 Piko Okulu önündesin!' },
+      school: { pos: new THREE.Vector3(SCHOOL_POS.x, 0.16, SCHOOL_POS.z + 8.5), rotY: Math.PI, camYaw: 0, msg: '🏫 Piko Okulu kapısındasın — içeri gir ve dersi başlat!' },
       pizza: { pos: new THREE.Vector3(PIZZA_POS.x, 0.16, PIZZA_POS.z - 8.5), rotY: 0, camYaw: Math.PI, msg: '🍕 Pizza & Kafe kapısındasın — içeri yürü!' },
-      bank: { pos: new THREE.Vector3(BANK_POS.x, 0.16, BANK_POS.z - 10), rotY: 0, camYaw: Math.PI, msg: '🏦 Şehir Bankası önündesin!' },
+      bank: { pos: new THREE.Vector3(BANK_POS.x, 0.16, BANK_POS.z - 8.5), rotY: 0, camYaw: Math.PI, msg: '🛒 Mini Market & Fırın kapısındasın — içeri gir!' },
       petpark: { pos: new THREE.Vector3(PET_PARK_CENTER.x - 2.6, 0.16, PET_PARK_CENTER.z + 3.2), rotY: 2.35, camYaw: -0.7, msg: '🐾 Pati Parkındasın! Evcil hayvanınla oyna!' }
     };
     const target = map[place];
@@ -860,6 +1073,7 @@ export class PikoGame {
     this.playerPet.rebuild(this.petConfig);
     this.playerPet.celebrateHop();
     sound.petHappy();
+    this.needs.apply({ happiness: 22 });
     this.spawnBurst(this.playerPet.root.position.clone().add(new THREE.Vector3(0, 0.9, 0)), '#ff5d9e', 14);
     this.addStars(5);
 
@@ -982,13 +1196,155 @@ export class PikoGame {
     }
   }
 
+  public setWeather(w: WeatherId) {
+    this.weather.setWeather(w);
+    const msgs: Record<WeatherId, string> = {
+      sunny: '☀️ Hava açtı — Güneşli Brookhaven günü!',
+      snow: '❄️ Kar Yağışı başladı! Kış havası harika!',
+      rain: '🌧️ Yağmur yağıyor! Eve veya kafeye sığınabilirsin!',
+      tornado: '🌪️ DİKKAT! Kasaba Tornadosu çıktı! Rüzgârda uçabilir veya villaya saklanabilirsin!'
+    };
+    this.notify(msgs[w]);
+    this.emitState();
+  }
+
+  public setCctvFeed(feed: CctvFeedId | null) {
+    if (feed && this.photoMode) this.photoMode = false;
+    if (feed && this.mode !== 'plaza') this.setMode('plaza');
+    this.cctvFeed = feed;
+    this.camera.fov = feed ? CCTV_FEEDS[feed].fov : 56;
+    this.camera.updateProjectionMatrix();
+    sound.click();
+    if (feed) {
+      this.checkStoryTrigger({ type: 'open_cctv' });
+      this.notify(`📹 Canlı Güvenlik Kamerası: ${CCTV_FEEDS[feed].label}`);
+    }
+    this.emitState();
+  }
+
+  public toggleFrontDoorLock() {
+    this.world.houses.frontDoorLocked = !this.world.houses.frontDoorLocked;
+    const locked = this.world.houses.frontDoorLocked;
+    sound.lockToggle(locked);
+    this.notify(locked ? '🔒 Villa Ön Kapısı KİLİTLENDİ! Dışarıdan kimse giremez!' : '🔓 Villa Ön Kapısı AÇILDI!');
+    this.emitState();
+  }
+
+  public ringVillaDoorbell() {
+    this.world.houses.doorbellRingingUntil = performance.now() + 4800;
+    sound.doorbell();
+    const doorPos = this.world.houses.localToWorld(1.72, -5.8, 1.5);
+    this.spawnBurst(doorPos, '#ffd23f', 16);
+    this.notify('🔔 DİNG-DONG! Villa kapısında biri zili çaldı!');
+    this.emitState();
+  }
+
+  public setAvatarAge(age: AvatarAgeId) {
+    this.updateAvatar({ age });
+    const spec = AVATAR_AGE_CATALOG.find((a) => a.id === age);
+    sound.click();
+    this.notify(`${spec?.icon || '🧑'} Boyut değişti: ${spec?.label || age}!`);
+  }
+
+  public setFaceEmotion(emotion: FaceEmotionId) {
+    this.updateAvatar({ faceEmotion: emotion });
+    sound.chatPop();
+    this.checkStoryTrigger({ type: 'set_face', emotion });
+  }
+
+  public applyRolePreset(roleId: Exclude<RpRoleId, 'none'>, teleport = false) {
+    const preset = RP_ROLE_CATALOG.find((r) => r.id === roleId);
+    if (!preset) return;
+    this.avatarConfig = {
+      ...this.avatarConfig,
+      ...preset.outfit,
+      age: preset.defaultAge,
+      faceEmotion: preset.defaultFace,
+      heldItem: preset.heldItem,
+      roleId: preset.id,
+      roleTitle: `${preset.icon} ${preset.label}`,
+      umbrellaMode: false
+    };
+    this.playerAvatar.rebuild(this.avatarConfig);
+    this.saveProfile();
+    this.net.sendAvatar(this.avatarConfig);
+    sound.victory();
+    this.playerAvatar.playEmote('cheer', 1.8);
+    this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.8, 0)), preset.badgeColor, 26, true);
+    if (teleport) {
+      this.teleportToPlace(preset.recommendedPlace);
+    }
+    this.notify(`${preset.icon} Rol seçildi: ${preset.label}! ${preset.tagline}`);
+    this.checkStoryTrigger({ type: 'equip_role', roleId });
+    this.emitState();
+  }
+
+  public startStory(scenarioId: RpStoryScenario['id']) {
+    const sc = RP_STORY_SCENARIOS.find((s) => s.id === scenarioId);
+    if (!sc) return;
+    this.activeStory = { scenarioId: sc.id, stepIndex: 0, completed: false };
+    this.applyRolePreset(sc.starterRole, false);
+    this.teleportToPlace(sc.starterPlace);
+    this.notify(`${sc.icon} Hikaye Başladı: ${sc.title}! İlk görevi tamamla!`);
+    this.emitState();
+  }
+
+  public stopStory() {
+    this.activeStory = null;
+    this.emitState();
+  }
+
+  private checkStoryTrigger(ev: StoryTrigger) {
+    if (!this.activeStory || this.activeStory.completed) return;
+    const sc = RP_STORY_SCENARIOS.find((s) => s.id === this.activeStory!.scenarioId);
+    if (!sc) return;
+    const step = sc.steps[this.activeStory.stepIndex];
+    if (!step) return;
+    const t = step.trigger;
+    let matched = false;
+    if (t.type === ev.type) {
+      if (t.type === 'open_cctv') matched = true;
+      else if (t.type === 'equip_role' && ev.type === 'equip_role') matched = t.roleId === ev.roleId;
+      else if (t.type === 'set_face' && ev.type === 'set_face') matched = t.emotion === ev.emotion;
+      else if (t.type === 'use_item' && ev.type === 'use_item') matched = t.itemId === ev.itemId;
+      else if (t.type === 'interact_station' && ev.type === 'interact_station') matched = t.stationId === ev.stationId;
+      else if (t.type === 'set_villa' && ev.type === 'set_villa') matched = t.style === ev.style;
+      else if (t.type === 'emote' && ev.type === 'emote') matched = t.emote === ev.emote;
+    }
+    if (!matched) return;
+
+    this.activeStory.stepIndex += 1;
+    if (this.activeStory.stepIndex >= sc.steps.length) {
+      this.activeStory.completed = true;
+      const firstWin = !this.completedStoryIds.has(sc.id);
+      this.completedStoryIds.add(sc.id);
+      if (firstWin) this.addStars(sc.rewardStars);
+      sound.victory();
+      this.playerAvatar.playEmote('cheer', 3.0);
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.2, 0)), '#ffd23f', 42, true);
+      this.notify(
+        firstWin
+          ? `🏆 HİKAYE TAMAMLANDI: ${sc.title}! (+${sc.rewardStars} ⭐)`
+          : `🏆 ${sc.title} hikayesini tekrar tamamladın!`
+      );
+    } else {
+      sound.star();
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.0, 0)), '#4cd97b', 18);
+      const nextStep = sc.steps[this.activeStory.stepIndex];
+      this.notify(`✅ Görev tamam! Sırada: ${nextStep.label}`);
+    }
+    this.emitState();
+  }
+
   public triggerEmote(emote: EmoteType) {
     this.playerAvatar.playEmote(emote, emote === 'backflip' ? 1.2 : 2.6);
+    this.needs.apply({ happiness: 8 });
     this.net.sendEmote(emote);
     sound.chatPop();
     if (emote === 'heart' || emote === 'cheer' || emote === 'backflip') {
       this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.0, 0)), '#ff5d9e', 16, emote === 'backflip');
     }
+    this.checkStoryTrigger({ type: 'emote', emote });
   }
 
   public sendSafeChat(phraseId: string) {
@@ -1040,6 +1396,13 @@ export class PikoGame {
       flashlightOn: Boolean(this.avatarConfig.flashlightOn),
       timePreset: this.atmosphere.getCurrentPreset(),
       autoCycle: this.atmosphere.autoCycle,
+      weather: this.weather.currentWeather,
+      needs: this.needs.getSnapshot(),
+      cctvFeed: this.cctvFeed,
+      frontDoorLocked: this.world.houses.frontDoorLocked,
+      doorbellRinging: performance.now() < this.world.houses.doorbellRingingUntil,
+      activeStory: this.activeStory ? { ...this.activeStory } : null,
+      completedStoryIds: Array.from(this.completedStoryIds),
       activeBuildingName: this.world.interiors.activeBuildingName || this.world.houses.activeFloorLabel,
       nearestStation: this.nearestStation
         ? { id: this.nearestStation.id, icon: this.nearestStation.icon, label: this.nearestStation.label }
@@ -1058,7 +1421,7 @@ export class PikoGame {
   }
 
   private updatePlayerMovement(dt: number) {
-    if (this.mode === 'house_edit' || this.mode === 'parkour_build') {
+    if (this.mode === 'house_edit' || this.mode === 'parkour_build' || this.cctvFeed !== null) {
       this.playerAvatar.update(dt, false, false);
       return;
     }
@@ -1112,6 +1475,9 @@ export class PikoGame {
       }
       if (performance.now() < this.speedBoostUntil) {
         speed *= 1.25;
+      }
+      if (this.needs.state.wellbeingBoost) {
+        speed *= 1.1;
       }
       this.playerPos.x += worldX * speed * dt;
       this.playerPos.z += worldZ * speed * dt;
@@ -1260,10 +1626,45 @@ export class PikoGame {
 
     this.playerPet.update(dt, this.playerPos);
 
+    const isOutdoors = !this.world.interiors.activeBuildingId && !this.world.houses.isInsideVilla;
+    const tornadoRes = this.weather.applyTornadoForces(dt, this.playerPos, this.mode === 'plaza' && isOutdoors, () => {
+      this.playerVelY = Math.max(this.playerVelY, 13.2);
+      this.grounded = false;
+      sound.trampoline();
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.5, 0)), '#38bdf8', 22, true);
+      this.playerAvatar.showChat('🌪️ VİUUU! Tornado beni havaya uçurdu!!');
+    });
+    this.tornadoShake = tornadoRes.shake;
+
+    const needsChanged = this.needs.update(dt, {
+      mode: this.mode,
+      paused: this.photoMode || this.cctvFeed !== null,
+      isMoving,
+      isOutdoors,
+      inPool: this.world.houses.isPlayerInPool(this.playerPos),
+      weather: this.weather.currentWeather,
+      onLowNeed: (_need, msg) => {
+        this.playerAvatar.showChat(msg);
+        this.notify(msg);
+      }
+    });
+    if (needsChanged) this.emitState();
+
     this.net.sendMove(this.playerPos.x, this.playerPos.y, this.playerPos.z, this.playerRotY, isMoving, !this.grounded, this.mode);
   }
 
   private updateCamera() {
+    // Live CCTV Security Camera Feed Mode (zero double-render overhead!)
+    if (this.cctvFeed !== null) {
+      const def = CCTV_FEEDS[this.cctvFeed];
+      this.camera.position.copy(def.pos);
+      const dir = def.lookAt.clone().sub(def.pos);
+      const sweep = Math.sin(performance.now() * 0.001 * def.panSpeed) * def.panAmp;
+      dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), sweep);
+      this.camera.lookAt(def.pos.clone().add(dir));
+      return;
+    }
+
     let focus = this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0));
     let targetDist = this.camDist;
     let targetPitch = this.camPitch;
@@ -1284,6 +1685,10 @@ export class PikoGame {
     const camZ = focus.z + Math.cos(this.camYaw) * horiz;
 
     this.camera.position.lerp(new THREE.Vector3(camX, camY, camZ), 0.12);
+    if (this.tornadoShake > 0.005) {
+      this.camera.position.x += (Math.random() - 0.5) * this.tornadoShake;
+      this.camera.position.y += (Math.random() - 0.5) * this.tornadoShake;
+    }
     this.camera.lookAt(focus);
   }
 
@@ -1308,16 +1713,20 @@ export class PikoGame {
     const dt = Math.min(0.05, this.clock.getDelta());
 
     const tex = getTownTextures();
+    const isIndoors = Boolean(this.world.interiors.activeBuildingId || this.world.houses.isInsideVilla);
+    const cctvOutdoor = this.cctvFeed === 'villa_front' || this.cctvFeed === 'town_square' || this.cctvFeed === 'school';
+    this.weather.update(dt, this.playerPos, !isIndoors || cctvOutdoor, (w) => this.setWeather(w));
     this.atmosphere.update(
       dt,
       this.playerPos,
       this.world.streetLamps,
       tex.windowMat,
-      Boolean(this.world.interiors.activeBuildingId)
+      Boolean(this.world.interiors.activeBuildingId),
+      this.weather.mod
     );
     const nf = this.atmosphere.nightFactor;
 
-    this.world.update(dt, this.playerPos, nf, this.mode === 'house_edit');
+    this.world.update(dt, this.playerPos, nf, this.mode === 'house_edit', this.cctvFeed === 'villa_vault');
     this.parkour.update(dt);
     this.updatePlayerMovement(dt);
     this.playerVehicle.setNightFactor(nf);
@@ -1333,10 +1742,12 @@ export class PikoGame {
     const stId = this.nearestStation ? this.nearestStation.id : '';
     const bName = this.world.interiors.activeBuildingName || this.world.houses.activeFloorLabel;
     const curPreset = this.atmosphere.getCurrentPreset();
-    if (stId !== this.lastStationId || bName !== this.lastBuildingName || curPreset !== this.lastPresetSent) {
+    const bellActive = performance.now() < this.world.houses.doorbellRingingUntil;
+    if (stId !== this.lastStationId || bName !== this.lastBuildingName || curPreset !== this.lastPresetSent || bellActive !== this.lastDoorbellState) {
       this.lastStationId = stId;
       this.lastBuildingName = bName;
       this.lastPresetSent = curPreset;
+      this.lastDoorbellState = bellActive;
       this.emitState();
     }
 

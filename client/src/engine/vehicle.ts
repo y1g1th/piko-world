@@ -9,6 +9,7 @@ export class VehicleMesh {
   private blueLight: THREE.Mesh | null = null;
   private headCones: THREE.Mesh[] = [];
   private headPointLight: THREE.PointLight | null = null;
+  private limoCrownGroup: THREE.Group | null = null;
   private isLocal: boolean;
   private animTime = 0;
   public currentId: VehicleId = 'none';
@@ -31,6 +32,8 @@ export class VehicleMesh {
         return 0.52;
       case 'police':
         return 0.52;
+      case 'gold_limo':
+        return 0.56;
       case 'scooter':
         return 0.24;
       default:
@@ -47,6 +50,7 @@ export class VehicleMesh {
     this.blueLight = null;
     this.headCones = [];
     this.headPointLight = null;
+    this.limoCrownGroup = null;
 
     if (id === 'none') return;
 
@@ -284,6 +288,134 @@ export class VehicleMesh {
       return;
     }
 
+    // 👑 6-WHEEL GOLDEN VIP STRETCH LIMOUSINE (Open VIP sunroof cockpit — zero head clipping!)
+    if (id === 'gold_limo') {
+      const goldMat = new THREE.MeshStandardMaterial({
+        color: '#facc15',
+        metalness: 0.78,
+        roughness: 0.18,
+        emissive: '#b45309',
+        emissiveIntensity: 0.14
+      });
+      const chromeMat = new THREE.MeshStandardMaterial({ color: '#fef08a', metalness: 0.85, roughness: 0.15 });
+      const tintedGlass = new THREE.MeshStandardMaterial({
+        color: '#1e1b4b',
+        transparent: true,
+        opacity: 0.78,
+        roughness: 0.08,
+        metalness: 0.45
+      });
+      const velvetMat = new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.75 });
+
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.52, 6.2), goldMat);
+      chassis.position.set(0, 0.52, -0.5);
+      chassis.castShadow = true;
+      chassis.receiveShadow = true;
+      this.bodyGroup.add(chassis);
+
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.1, 6.25), chromeMat);
+      trim.position.set(0, 0.34, -0.5);
+      this.bodyGroup.add(trim);
+
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.34, 1.75), goldMat);
+      hood.position.set(0, 0.9, 1.7);
+      hood.castShadow = true;
+      this.bodyGroup.add(hood);
+
+      const grille = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.54, 0.1), chromeMat);
+      grille.position.set(0, 0.68, 2.62);
+      this.bodyGroup.add(grille);
+
+      const ornament = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), chromeMat);
+      ornament.position.set(0, 1.2, 2.45);
+      this.bodyGroup.add(ornament);
+
+      // Open VIP Sunroof Driver Cockpit
+      const ws = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.78, 0.12), glassMat);
+      ws.position.set(0, 1.28, 0.92);
+      ws.rotation.x = -0.34;
+      this.bodyGroup.add(ws);
+
+      for (const sx of [-1.02, 1.02]) {
+        const door = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.46, 1.75), goldMat);
+        door.position.set(sx, 0.96, 0.05);
+        this.bodyGroup.add(door);
+      }
+
+      const seatBack = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.68, 0.2), velvetMat);
+      seatBack.position.set(0, 1.16, -0.82);
+      this.bodyGroup.add(seatBack);
+
+      // Stretched VIP Rear Lounge Cabin (cleanly behind driver)
+      const lounge = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.96, 1.88), tintedGlass);
+      lounge.position.set(0, 1.46, -1.78);
+      this.bodyGroup.add(lounge);
+
+      const rearRoof = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.16, 1.98), goldMat);
+      rearRoof.position.set(0, 2.02, -1.78);
+      rearRoof.castShadow = true;
+      this.bodyGroup.add(rearRoof);
+
+      for (const px of [-0.98, 0.98]) {
+        for (const pz of [-0.84, -1.78, -2.72]) {
+          const pil = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.08, 0.12), goldMat);
+          pil.position.set(px, 1.48, pz);
+          this.bodyGroup.add(pil);
+        }
+      }
+
+      const trunk = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.36, 1.15), goldMat);
+      trunk.position.set(0, 0.92, -3.0);
+      this.bodyGroup.add(trunk);
+
+      // Spinning Rooftop Golden VIP Crown!
+      const crown = new THREE.Group();
+      crown.position.set(0, 2.24, -1.78);
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.08, 10, 18), chromeMat);
+      band.rotation.x = Math.PI / 2;
+      crown.add(band);
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.28, 6), goldMat);
+        tip.position.set(Math.cos(a) * 0.28, 0.16, Math.sin(a) * 0.28);
+        crown.add(tip);
+      }
+      this.limoCrownGroup = crown;
+      this.bodyGroup.add(crown);
+
+      // 6 Tandem Wheels
+      for (const wz of [1.72, -1.75, -2.68]) {
+        addWheel(-1.12, 0.36, wz, 0.36);
+        addWheel(1.12, 0.36, wz, 0.36);
+      }
+
+      for (const x of [-0.76, 0.76]) {
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.2, 0.08), headLightMat);
+        hl.position.set(x, 0.68, 2.62);
+        this.bodyGroup.add(hl);
+        addHeadCone(x, 0.64, 5.7, '#fff2a6', 1.45, 6.8);
+      }
+      const tailBar = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.18, 0.08), tailLightMat);
+      tailBar.position.set(0, 0.68, -3.62);
+      this.bodyGroup.add(tailBar);
+
+      const underGlow = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.6, 6.5),
+        new THREE.MeshBasicMaterial({ color: '#fde047', transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false })
+      );
+      underGlow.rotation.x = -Math.PI / 2;
+      underGlow.position.set(0, 0.08, -0.5);
+      this.bodyGroup.add(underGlow);
+
+      if (this.isLocal) {
+        const pl = new THREE.PointLight('#ffe89c', 0, 20, 1.4);
+        pl.position.set(0, 1.25, 5.2);
+        this.headPointLight = pl;
+        this.bodyGroup.add(pl);
+      }
+      return;
+    }
+
     // Car dimensions (Brookhaven clean modern vehicles with generous chibi headroom!)
     const isSport = id === 'sport';
     const isPolice = id === 'police';
@@ -422,6 +554,9 @@ export class VehicleMesh {
       this.bodyGroup.position.y = Math.sin(this.animTime * 3.8) * 0.1;
     } else {
       this.bodyGroup.position.y = 0;
+    }
+    if (this.limoCrownGroup) {
+      this.limoCrownGroup.rotation.y += dt * 1.5;
     }
     if (this.redLight && this.blueLight) {
       const flash = Math.floor(this.animTime * 7) % 2 === 0;

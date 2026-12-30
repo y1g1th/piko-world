@@ -290,51 +290,9 @@ export class PlazaWorld {
   private buildOuterTownBuildings() {
     const tex = getTownTextures();
 
-    // 1. PİKO OKULU (School with Clock Tower & Stucco/Brick trim)
-    this.buildFacadeBuilding({
-      x: 0,
-      z: -31,
-      w: 18,
-      h: 8.2,
-      d: 11,
-      wallMat: tex.stuccoCream,
-      trimColor: '#d97706',
-      label: '🏫 PİKO OKULU',
-      labelBg: '#d97706',
-      facingZ: 1,
-      extra: (g) => {
-        const tower = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.6, 4.2), tex.brickRed);
-        tower.position.set(0, 9.9, 1.8);
-        const clock = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.16, 20), new THREE.MeshStandardMaterial({ color: '#ffffff' }));
-        clock.rotation.x = Math.PI / 2;
-        clock.position.set(0, 10.1, 3.95);
-        g.add(tower, clock);
-      }
-    });
+    // PİKO OKULU (0, -32) and MİNİ MARKET & FIRIN (-28, 28) are now full WALK-IN enterable interiors in InteriorSystem!
 
-    // 2. ŞEHİR BANKASI (Bank with Marble Columns)
-    this.buildFacadeBuilding({
-      x: -28,
-      z: 28,
-      w: 15,
-      h: 8.0,
-      d: 11,
-      wallMat: tex.stuccoSlate,
-      trimColor: '#0f766e',
-      label: '🏦 ŞEHİR BANKASI',
-      labelBg: '#0f766e',
-      facingZ: -1,
-      extra: (g) => {
-        const colMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 });
-        for (const cx of [-4.8, -2.2, 2.2, 4.8]) {
-          const col = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, 7.2, 12), colMat);
-          col.position.set(cx, 3.6, -5.85);
-          g.add(col);
-        }
-      }
-    });
-
-    // 3. İTFAİYE (Red Brick Fire Station)
+    // İTFAİYE (Red Brick Fire Station)
     this.buildFacadeBuilding({
       x: 0,
       z: 31,
@@ -824,13 +782,13 @@ export class PlazaWorld {
     return g;
   }
 
-  public update(dt: number, playerPos: THREE.Vector3, nightFactor: number, houseEditMode = false) {
+  public update(dt: number, playerPos: THREE.Vector3, nightFactor: number, houseEditMode = false, cctvVaultActive = false) {
     this.animTime += dt;
 
     // Update Enterable Buildings (doors, roof cutaway, interior lights, beacons)
     this.interiors.update(dt, playerPos, nightFactor);
     // Update Blender-Crafted 2-Story Luxury Houses (stairs, doors, cutaway, TV, secret vault, UFO)
-    this.houses.update(dt, playerPos, nightFactor, houseEditMode);
+    this.houses.update(dt, playerPos, nightFactor, houseEditMode, cctvVaultActive);
 
     // Deterministic Synchronized Traffic Lights (8s cycle)
     const phase = Math.floor(this.animTime / 5) % 3;

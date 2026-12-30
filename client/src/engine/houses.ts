@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { buildGoldMansionTemplate } from './goldMansion';
 
-export type VillaStyleId = 'modern' | 'galakxy' | 'craftsman' | 'mansion';
+export type VillaStyleId = 'modern' | 'galakxy' | 'gold' | 'craftsman' | 'mansion';
 
 export const VILLA_STYLE_CATALOG: { id: VillaStyleId; label: string; icon: string; url: string }[] = [
+  { id: 'gold', label: 'Altın Malikâne (2K)', icon: '👑', url: '/models/brookhaven_gold_mansion.glb' },
   { id: 'modern', label: 'Modern Villa (2K)', icon: '🏢', url: '/models/brookhaven_modern_villa.glb' },
   { id: 'galakxy', label: 'Galakxy Kromi (2K)', icon: '💜', url: '/models/brookhaven_galakxy_villa.glb' },
   { id: 'craftsman', label: 'Banliyö Evi', icon: '🏡', url: '/models/brookhaven_suburban_craftsman.glb' },
-  { id: 'mansion', label: 'Malikâne', icon: '🏛️', url: '/models/brookhaven_luxury_mansion.glb' }
+  { id: 'mansion', label: 'Klasik Malikâne', icon: '🏛️', url: '/models/brookhaven_luxury_mansion.glb' }
 ];
 
 export interface VillaStation {
@@ -65,6 +67,8 @@ export class BlenderHouseManager {
 
   // Interactive Door & Secret States
   public frontDoorOpenT = 0;
+  public frontDoorLocked = false;
+  public doorbellRingingUntil = 0;
   public secretOpen = false;
   public secretOpenT = 0;
   public fridgeOpenUntil = 0;
@@ -72,6 +76,9 @@ export class BlenderHouseManager {
   public tvChannel = 0; // 0: Kedi TV, 1: Uzaylı Haber, 2: Gizemli Gölge, 3: Disko Partisi
   public rgbPartyUntil = 0;
   public secretDiscovered = false;
+
+  private lockLedMat: THREE.MeshStandardMaterial;
+  private doorbellLedMat: THREE.MeshStandardMaterial;
 
   // Live Animated Smart TV CanvasTexture (throttled to ~15 FPS for 60 FPS game loop)
   private tvCanvas: HTMLCanvasElement;
@@ -87,11 +94,13 @@ export class BlenderHouseManager {
   // Interior Warm PointLight (follows player floor inside villa, 0 shadows -> fast!)
   private villaLight = new THREE.PointLight('#fff4e0', 0, 24, 1.4);
 
-  // All 10 Interactive Stations inside the 2-Story Luxury Mansion (Blender local coords)
+  // All 12 Interactive Stations inside the 2-Story Luxury Mansion (Blender local coords)
   public readonly stations: VillaStation[] = [
+    { id: 'villa_doorbell', floor: 1, bx: 1.85, by: -6.2, bz: 0.42, radius: 2.2, icon: '🔔', label: 'Kapı Zilini Çal!' },
     { id: 'villa_tv', floor: 1, bx: -5.4, by: 0.0, bz: 0.42, radius: 2.3, icon: '📺', label: 'TV Kanalı Değiştir' },
     { id: 'villa_fireplace', floor: 1, bx: -5.6, by: -1.6, bz: 0.42, radius: 2.0, icon: '🔥', label: 'Şömine & Gizli İpucu' },
     { id: 'villa_fridge', floor: 1, bx: 5.4, by: -4.2, bz: 0.42, radius: 2.2, icon: '🧊', label: 'Sürpriz Buzdolabı!' },
+    { id: 'villa_bed', floor: 2, bx: -0.25, by: -3.5, bz: 3.88, radius: 2.3, icon: '🛏️', label: 'Dinlen & Bebek Odası (Enerji %100)' },
     { id: 'villa_piano', floor: 2, bx: -3.6, by: -3.2, bz: 3.88, radius: 2.2, icon: '🎹', label: 'Işıklı Piyano Çal!' },
     { id: 'villa_gamer', floor: 2, bx: -5.1, by: 1.6, bz: 3.88, radius: 2.3, icon: '🎮', label: 'RGB Oyun Oyna! (+10 ⭐)' },
     { id: 'villa_jacuzzi', floor: 2, bx: -4.3, by: 4.1, bz: 3.88, radius: 2.3, icon: '🛁', label: 'Köpüklü Jakuzi Keyfi!' },
@@ -154,6 +163,19 @@ export class BlenderHouseManager {
     this.tvTexture.minFilter = THREE.LinearFilter;
 
     this.group.add(this.villaLight);
+
+    // Front Door Smart Lock LED Bar + Interactive Doorbell Button
+    this.lockLedMat = new THREE.MeshStandardMaterial({ color: '#22c55e', emissive: '#22c55e', emissiveIntensity: 1.4 });
+    const lockBar = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 1.4), this.lockLedMat);
+    lockBar.position.copy(this.localToWorld(0, -5.62, 3.05));
+    this.group.add(lockBar);
+
+    this.doorbellLedMat = new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#38bdf8', emissiveIntensity: 1.2 });
+    const bellPlate = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.36, 0.24), new THREE.MeshStandardMaterial({ color: '#facc15', metalness: 0.7 }));
+    bellPlate.position.copy(this.localToWorld(1.72, -5.62, 1.48));
+    const bellBtn = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), this.doorbellLedMat);
+    bellBtn.position.copy(this.localToWorld(1.72, -5.69, 1.48));
+    this.group.add(bellPlate, bellBtn);
 
     // Build Flying 3D UFO (hidden until Telescope is used!)
     this.ufoGroup = this.buildUfoMesh();
@@ -258,16 +280,21 @@ export class BlenderHouseManager {
   private loadSavedStyle(): VillaStyleId {
     try {
       const saved = localStorage.getItem(STYLE_STORAGE_KEY);
-      if (saved === 'modern' || saved === 'galakxy' || saved === 'craftsman' || saved === 'mansion') return saved;
+      if (saved === 'modern' || saved === 'galakxy' || saved === 'gold' || saved === 'craftsman' || saved === 'mansion') return saved;
     } catch {
       // ignore
     }
-    return 'modern';
+    return 'gold';
   }
 
   private async preloadAll() {
+    // Instant procedural 2-Story Gold Luxury Mansion template (zero network delay!)
+    const goldTpl = buildGoldMansionTemplate();
+    this.prepareTemplate(goldTpl);
+    this.templates.set('gold', goldTpl);
+
     await Promise.all(
-      VILLA_STYLE_CATALOG.map(async (entry) => {
+      VILLA_STYLE_CATALOG.filter((entry) => entry.id !== 'gold').map(async (entry) => {
         try {
           const gltf = await this.loader.loadAsync(entry.url);
           this.prepareTemplate(gltf.scene);
@@ -417,7 +444,13 @@ export class BlenderHouseManager {
   }
 
   private isTwoStoryInteractive(): boolean {
-    return this.currentPlayerStyle === 'modern' || this.currentPlayerStyle === 'galakxy';
+    return this.currentPlayerStyle === 'modern' || this.currentPlayerStyle === 'galakxy' || this.currentPlayerStyle === 'gold';
+  }
+
+  public isPlayerInPool(playerPos: THREE.Vector3): boolean {
+    if (!this.isTwoStoryInteractive()) return false;
+    const loc = this.worldToLocal(playerPos.x, playerPos.y, playerPos.z);
+    return loc.bz < 1.2 && loc.bx >= -3.5 && loc.bx <= 4.3 && loc.by >= 9.5 && loc.by <= 13.3;
   }
 
   // --- MULTI-STORY SURFACE HEIGHT SOLVER (Ground Floor + Walkable Staircase + 2F + Balcony + Pool!) ---
@@ -545,6 +578,8 @@ export class BlenderHouseManager {
       if (!st.ringMesh) continue;
       if (!showModernStations) {
         st.ringMesh.visible = false;
+      } else if (st.id === 'villa_doorbell') {
+        st.ringMesh.visible = !this.isInsideVilla;
       } else if (st.id === 'villa_slide' || st.id === 'villa_telescope') {
         st.ringMesh.visible = this.viewFloor === 2 || !this.isInsideVilla;
       } else {
@@ -615,7 +650,7 @@ export class BlenderHouseManager {
     this.tvTexture.needsUpdate = true;
   }
 
-  public update(dt: number, playerPos: THREE.Vector3, nightFactor: number, forceEditCutaway: boolean) {
+  public update(dt: number, playerPos: THREE.Vector3, nightFactor: number, forceEditCutaway: boolean, cctvVaultActive = false) {
     this.animTime += dt;
     const now = performance.now();
 
@@ -632,7 +667,12 @@ export class BlenderHouseManager {
     else if (this.viewFloor === 2 && loc.bz <= 2.35) this.viewFloor = 1;
 
     if (this.isInsideVilla && this.isTwoStoryInteractive()) {
-      const prefix = this.currentPlayerStyle === 'galakxy' ? '💜 Kromi Evi' : '🏠 Villam';
+      const prefix =
+        this.currentPlayerStyle === 'gold'
+          ? '👑 Altın Malikâne'
+          : this.currentPlayerStyle === 'galakxy'
+            ? '💜 Kromi Evi'
+            : '🏠 Villam';
       if (this.viewFloor === 2) {
         this.activeFloorLabel = loc.bx > 2.2 && loc.by < 3.0 ? '🕵️ Gizli Ajan Kasa Odası (2. Kat)' : `${prefix} — 2. Kat & Balkon`;
       } else {
@@ -644,8 +684,12 @@ export class BlenderHouseManager {
 
     this.applyCutawayVisibility(forceEditCutaway);
 
-    // 3. Villa Interior Warm Lighting (moves smoothly between 1F & 2F!)
-    if (this.isInsideVilla) {
+    // 3. Villa Interior Warm Lighting (moves smoothly between 1F, 2F & CCTV Vault!)
+    if (cctvVaultActive) {
+      this.villaLight.position.copy(this.localToWorld(4.2, -0.4, 6.2));
+      this.villaLight.intensity = 3.2;
+      this.villaLight.color.set('#fff4e0');
+    } else if (this.isInsideVilla) {
       const targetPos = this.localToWorld(-1.5, 0, this.viewFloor === 2 ? 6.4 : 3.1);
       this.villaLight.position.lerp(targetPos, Math.min(1, dt * 8));
       this.villaLight.intensity += (2.8 - this.villaLight.intensity) * Math.min(1, dt * 8);
@@ -660,9 +704,18 @@ export class BlenderHouseManager {
       this.villaLight.intensity += (0 - this.villaLight.intensity) * Math.min(1, dt * 8);
     }
 
-    // 4. Auto-Swing Front Double Doors early & snappily when player approaches (< 4.6m)
+    // Smart Lock LED & Doorbell Flash
+    this.lockLedMat.color.set(this.frontDoorLocked ? '#ef4444' : '#22c55e');
+    this.lockLedMat.emissive.set(this.frontDoorLocked ? '#ef4444' : '#22c55e');
+    const bellRinging = now < this.doorbellRingingUntil;
+    this.doorbellLedMat.color.set(bellRinging && Math.floor(this.animTime * 12) % 2 === 0 ? '#ffd23f' : '#38bdf8');
+    this.doorbellLedMat.emissive.set(bellRinging ? '#ffd23f' : '#38bdf8');
+
+    // 4. Auto-Swing Front Double Doors (respects Front Door Lock from outside!)
     const frontDoorDist = Math.hypot(loc.bx, loc.by + 5.4);
-    const wantOpen = frontDoorDist < 4.6 && loc.bz < 2.2 ? 1 : 0;
+    const approachingFromOutside = loc.by < -5.3;
+    const canAutoOpen = !this.frontDoorLocked || !approachingFromOutside;
+    const wantOpen = frontDoorDist < 4.6 && loc.bz < 2.2 && canAutoOpen ? 1 : 0;
     this.frontDoorOpenT += (wantOpen - this.frontDoorOpenT) * Math.min(1, dt * 10);
 
     if (this.playerInstance) {

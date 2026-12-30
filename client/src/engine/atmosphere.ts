@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { WeatherAtmosphereMod } from './weather';
 
 export type TimePreset = 'day' | 'sunset' | 'night';
 
@@ -116,7 +117,8 @@ export class AtmosphereSystem {
     playerPos: THREE.Vector3,
     streetLamps: StreetLampRef[],
     windowMat: THREE.MeshStandardMaterial,
-    insideInterior: boolean
+    insideInterior: boolean,
+    weatherMod?: WeatherAtmosphereMod
   ) {
     if (this.autoCycle) {
       // Complete day/night cycle every ~240 seconds
@@ -156,11 +158,24 @@ export class AtmosphereSystem {
       this.fogColor.copy(sunsetFog).lerp(nightFog, t);
     }
 
+    if (weatherMod && weatherMod.tintAmount > 0.001) {
+      this.skyColor.lerp(weatherMod.skyTint, weatherMod.tintAmount);
+      this.fogColor.lerp(weatherMod.fogTint, weatherMod.tintAmount);
+      if (weatherMod.lightningFlash > 0.01) {
+        this.skyColor.lerp(new THREE.Color('#f8fafc'), weatherMod.lightningFlash * 0.65);
+      }
+    }
+
     this.scene.background = this.skyColor;
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.copy(this.fogColor);
-      this.scene.fog.near = insideInterior ? 95 : 72;
-      this.scene.fog.far = insideInterior ? 230 : 190;
+      if (weatherMod && weatherMod.tintAmount > 0.001 && !insideInterior) {
+        this.scene.fog.near = THREE.MathUtils.lerp(72, weatherMod.fogNear, weatherMod.tintAmount);
+        this.scene.fog.far = THREE.MathUtils.lerp(190, weatherMod.fogFar, weatherMod.tintAmount);
+      } else {
+        this.scene.fog.near = insideInterior ? 95 : 72;
+        this.scene.fog.far = insideInterior ? 230 : 190;
+      }
     }
 
     // Directional Sun/Moon light
@@ -168,11 +183,11 @@ export class AtmosphereSystem {
       this.sunLight.position.set(sunX * 65, Math.max(12, sunY * 65), 25);
       const warm = THREE.MathUtils.clamp(1 - sunY * 1.4, 0, 1);
       this.sunLight.color.set('#fff6e5').lerp(new THREE.Color('#ffae66'), warm);
-      this.sunLight.intensity = THREE.MathUtils.lerp(1.45, 0.85, warm);
+      this.sunLight.intensity = THREE.MathUtils.lerp(1.45, 0.85, warm) * (weatherMod ? weatherMod.sunMultiplier : 1);
     } else {
       this.sunLight.position.set(-sunX * 55, Math.max(18, -sunY * 60), -25);
       this.sunLight.color.set('#8ab4f8');
-      this.sunLight.intensity = 0.52;
+      this.sunLight.intensity = 0.52 * (weatherMod ? weatherMod.sunMultiplier : 1);
     }
 
     // Hemisphere ambient (bright playable night!)
@@ -182,7 +197,9 @@ export class AtmosphereSystem {
     const nightHemiGnd = new THREE.Color('#232946');
     this.hemiLight.color.copy(dayHemiSky).lerp(nightHemiSky, this.nightFactor);
     this.hemiLight.groundColor.copy(dayHemiGnd).lerp(nightHemiGnd, this.nightFactor);
-    this.hemiLight.intensity = THREE.MathUtils.lerp(0.85, 0.62, this.nightFactor);
+    this.hemiLight.intensity =
+      THREE.MathUtils.lerp(0.85, 0.62, this.nightFactor) +
+      (weatherMod ? weatherMod.lightningFlash * 1.1 : 0);
 
     // Stars twinkle fade
     this.starsMat.opacity = THREE.MathUtils.clamp((this.nightFactor - 0.45) * 1.8, 0, 0.95);

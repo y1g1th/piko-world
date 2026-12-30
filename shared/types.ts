@@ -2,10 +2,55 @@ export type GameMode = 'plaza' | 'house_edit' | 'parkour_play' | 'parkour_build'
 
 export type HatId = 'none' | 'crown' | 'cat_ears' | 'jester_ears' | 'reversed_cap' | 'astro' | 'cap' | 'wizard';
 export type BackId = 'none' | 'wings' | 'bat_wings' | 'jetpack' | 'backpack';
-export type VehicleId = 'none' | 'sport' | 'police' | 'suv' | 'scooter' | 'monster_truck' | 'cyber_car';
-export type HeldItemId = 'none' | 'flashlight' | 'pizza' | 'skateboard' | 'guitar' | 'medkit' | 'whistle' | 'icecream' | 'diamond';
+export type VehicleId = 'none' | 'sport' | 'police' | 'suv' | 'scooter' | 'monster_truck' | 'cyber_car' | 'gold_limo';
+export type HeldItemId =
+  | 'none'
+  | 'flashlight'
+  | 'pizza'
+  | 'skateboard'
+  | 'guitar'
+  | 'medkit'
+  | 'whistle'
+  | 'icecream'
+  | 'diamond'
+  | 'stroller'
+  | 'baby'
+  | 'food_tray'
+  | 'wand'
+  | 'syringe'
+  | 'money_bag'
+  | 'cctv_tablet';
 export type PetSpecies = 'cat' | 'dog' | 'dragon' | 'bunny';
 export type EmoteType = 'none' | 'wave' | 'dance' | 'cheer' | 'heart' | 'backflip';
+
+export type AvatarAgeId = 'baby' | 'kid' | 'teen' | 'adult';
+export type FaceEmotionId = 'normal' | 'happy' | 'shocked' | 'crying' | 'angry' | 'star' | 'heart';
+export type RpRoleId =
+  | 'none'
+  | 'good_princess'
+  | 'evil_princess'
+  | 'rich_family'
+  | 'mom'
+  | 'dad'
+  | 'naughty_student'
+  | 'teacher'
+  | 'police'
+  | 'thief'
+  | 'doctor_nurse'
+  | 'baker_grocer';
+
+export type TeleportPlaceId =
+  | 'square'
+  | 'house'
+  | 'hospital'
+  | 'police'
+  | 'school'
+  | 'pizza'
+  | 'bank'
+  | 'petpark';
+
+export type WeatherId = 'sunny' | 'snow' | 'rain' | 'tornado';
+export type CctvFeedId = 'villa_front' | 'villa_vault' | 'town_square' | 'school';
 
 export interface AvatarConfig {
   name: string;
@@ -22,6 +67,10 @@ export interface AvatarConfig {
   vehicle?: VehicleId;
   heldItem?: HeldItemId;
   flashlightOn?: boolean;
+  age?: AvatarAgeId;
+  faceEmotion?: FaceEmotionId;
+  roleId?: RpRoleId;
+  roleTitle?: string;
 }
 
 export interface PetConfig {
@@ -86,15 +135,18 @@ export interface SafePhrase {
 
 export const SAFE_CHAT_PHRASES: SafePhrase[] = [
   { id: 'hi', text: 'Selam arkadaşlar!', emoji: '👋', contexts: ['plaza', 'house_edit', 'parkour_play', 'parkour_build'] },
-  { id: 'come_house', text: 'Villama gelin!', emoji: '🏠', contexts: ['plaza', 'house_edit'] },
-  { id: 'play_together', text: 'Arabama bin, gezelim!', emoji: '🚗', contexts: ['plaza', 'parkour_play'] },
-  { id: 'dance_party', text: 'Pizza Kafede buluşalım!', emoji: '🍕', contexts: ['plaza', 'house_edit'] },
-  { id: 'wait_me', text: 'Polis devriyesi başlıyor!', emoji: '🚓', contexts: ['plaza', 'parkour_play'] },
+  { id: 'rp_baby', text: 'Bebeğim uyudu, sessiz olun! 🤫', emoji: '🍼', contexts: ['plaza', 'house_edit'] },
+  { id: 'rp_princess', text: 'Bu sarayın tek prensesi benim!', emoji: '👑', contexts: ['plaza', 'house_edit'] },
+  { id: 'rp_thief', text: 'Gizli kamerada birini gördüm!', emoji: '📹', contexts: ['plaza', 'house_edit'] },
+  { id: 'rp_school', text: 'Öğretmen geliyor, yerlere geçin!', emoji: '🎒', contexts: ['plaza'] },
+  { id: 'rp_doctor', text: 'Hemen muayene edelim, hiç acımayacak!', emoji: '💉', contexts: ['plaza'] },
+  { id: 'rp_shop', text: 'Taze sıcak donutlar geldi, buyurun!', emoji: '🍩', contexts: ['plaza'] },
+  { id: 'come_house', text: 'Altın Villama gelin!', emoji: '🏠', contexts: ['plaza', 'house_edit'] },
+  { id: 'play_together', text: 'Limuzine bin, kasabayı gezelim!', emoji: '🚗', contexts: ['plaza', 'parkour_play'] },
   { id: 'nice_house', text: 'Evin harika olmuş!', emoji: '✨', contexts: ['plaza', 'house_edit'] },
   { id: 'race_parkour', text: 'Parkurda yarışalım!', emoji: '🏃', contexts: ['plaza', 'parkour_play'] },
   { id: 'cute_pet', text: 'Evcil hayvanın çok tatlı!', emoji: '🐾', contexts: ['plaza', 'house_edit'] },
   { id: 'good_job', text: 'Süpersin, harika!', emoji: '🌟', contexts: ['plaza', 'parkour_play', 'parkour_build'] },
-  { id: 'building', text: 'Yeni parkur inşa ediyorum!', emoji: '🧱', contexts: ['parkour_build', 'house_edit'] },
   { id: 'yay_win', text: 'Başardım! Yaşasın!', emoji: '🎉', contexts: ['parkour_play', 'plaza'] }
 ];
 
@@ -108,7 +160,11 @@ export const DEFAULT_AVATAR: AvatarConfig = {
   back: 'backpack',
   vehicle: 'none',
   heldItem: 'none',
-  flashlightOn: false
+  flashlightOn: false,
+  age: 'teen',
+  faceEmotion: 'normal',
+  roleId: 'none',
+  roleTitle: ''
 };
 
 export const DEFAULT_PET: PetConfig = {

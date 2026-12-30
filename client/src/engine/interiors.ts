@@ -10,7 +10,7 @@ export interface WallAABB {
 
 export interface InteractableStation {
   id: string;
-  buildingId: 'hospital' | 'police' | 'pizza';
+  buildingId: 'hospital' | 'police' | 'pizza' | 'school' | 'market';
   pos: THREE.Vector3;
   radius: number;
   icon: string;
@@ -19,7 +19,7 @@ export interface InteractableStation {
 }
 
 export interface EnterableBuilding {
-  id: 'hospital' | 'police' | 'pizza';
+  id: 'hospital' | 'police' | 'pizza' | 'school' | 'market';
   name: string;
   interiorMinX: number;
   interiorMaxX: number;
@@ -61,12 +61,29 @@ export class InteriorSystem {
 
   private pizzaFireMesh: THREE.Mesh | null = null;
 
+  // School & Mini Market interactive refs
+  private schoolBoardCanvas: HTMLCanvasElement | null = null;
+  private schoolBoardCtx: CanvasRenderingContext2D | null = null;
+  private schoolBoardTex: THREE.CanvasTexture | null = null;
+  public schoolLessonIdx = 0;
+  private schoolBellMesh: THREE.Object3D | null = null;
+  private schoolBellUntil = 0;
+  private schoolPrankMesh: THREE.Mesh | null = null;
+  private schoolPrankUntil = 0;
+
+  private marketRegisterMesh: THREE.Mesh | null = null;
+  private marketRegisterUntil = 0;
+  private marketOvenGlowMesh: THREE.Mesh | null = null;
+  private marketOvenUntil = 0;
+
   private animTime = 0;
 
   constructor() {
     this.buildHospital(-28, -28);
     this.buildPoliceStation(28, -28);
     this.buildPizzaCafe(28, 28);
+    this.buildSchool(0, -32);
+    this.buildMiniMarket(-28, 28);
   }
 
   private createStationBeacon(x: number, z: number, color: string): THREE.Mesh {
@@ -108,7 +125,7 @@ export class InteriorSystem {
   }
 
   private buildShell(opts: {
-    id: 'hospital' | 'police' | 'pizza';
+    id: 'hospital' | 'police' | 'pizza' | 'school' | 'market';
     name: string;
     cx: number;
     cz: number;
@@ -691,6 +708,330 @@ export class InteriorSystem {
     }
   }
 
+  private drawSchoolBoard(idx: number) {
+    if (!this.schoolBoardCtx || !this.schoolBoardTex) return;
+    const ctx = this.schoolBoardCtx;
+    const lessons = [
+      { bg: '#14532d', title: '📚 HOŞ GELDİNİZ — PİKO OKULU!', sub: '2 + 2 = 4  •  ⭐ Yıldız Öğrenci Ol!' },
+      { bg: '#1e3a8a', title: '🎨 SANAT & MODA DERSİ', sub: 'Bugün Prenses & Galakxy Kombini Çiziyoruz!' },
+      { bg: '#581c87', title: '🧪 ÇILGIN BİLİM DENEYİ', sub: 'Dikkat! Sihirli İksir Köpürüyor! 🫧' },
+      { bg: '#991b1b', title: '🔔 TENEFFÜS ZAMANI!!', sub: 'Herkes Bahçeye! (Yaramazlık Yok 😜)' }
+    ];
+    const l = lessons[idx % lessons.length];
+    ctx.fillStyle = l.bg;
+    ctx.fillRect(0, 0, 512, 224);
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(8, 8, 496, 208);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 28px Fredoka, Nunito, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(l.title, 256, 86);
+    ctx.fillStyle = '#fde68a';
+    ctx.font = '700 20px Nunito, sans-serif';
+    ctx.fillText(l.sub, 256, 148);
+    this.schoolBoardTex.needsUpdate = true;
+  }
+
+  private buildSchool(cx: number, cz: number) {
+    const tex = getTownTextures();
+    const { root, building } = this.buildShell({
+      id: 'school',
+      name: '🏫 Piko Okulu',
+      cx,
+      cz,
+      w: 16,
+      d: 12,
+      h: 6.2,
+      facingZ: 1,
+      wallMat: tex.stuccoCream,
+      trimColor: '#d97706',
+      floorMat: tex.woodFloor,
+      label: '🏫 PİKO OKULU (GİR)',
+      labelBg: '#d97706',
+      lightColor: '#fff6d6'
+    });
+
+    // Rooftop Brick Clock Tower + Golden School Bell (attached to roofGroup for clean cutaway!)
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(3.8, 3.0, 3.8), tex.brickRed);
+    tower.position.set(0, 8.2, 2.2);
+    building.roofGroup.add(tower);
+    const clock = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.95, 0.95, 0.16, 18),
+      new THREE.MeshStandardMaterial({ color: '#ffffff' })
+    );
+    clock.rotation.x = Math.PI / 2;
+    clock.position.set(0, 8.4, 4.15);
+    building.roofGroup.add(clock);
+    const roofBell = new THREE.Mesh(
+      new THREE.ConeGeometry(0.55, 0.65, 14),
+      new THREE.MeshStandardMaterial({ color: '#facc15', metalness: 0.6, roughness: 0.25 })
+    );
+    roofBell.position.set(0, 10.0, 2.2);
+    building.roofGroup.add(roofBell);
+
+    // 1. Akıllı Tahta (Smart Chalkboard) + Teacher Desk
+    const boardFrame = new THREE.Mesh(
+      new THREE.BoxGeometry(6.2, 2.6, 0.16),
+      new THREE.MeshStandardMaterial({ color: '#9a5b25', roughness: 0.6 })
+    );
+    boardFrame.position.set(0, 2.4, -5.68);
+    root.add(boardFrame);
+
+    this.schoolBoardCanvas = document.createElement('canvas');
+    this.schoolBoardCanvas.width = 512;
+    this.schoolBoardCanvas.height = 224;
+    this.schoolBoardCtx = this.schoolBoardCanvas.getContext('2d')!;
+    this.schoolBoardTex = new THREE.CanvasTexture(this.schoolBoardCanvas);
+    this.schoolBoardTex.colorSpace = THREE.SRGBColorSpace;
+    this.drawSchoolBoard(0);
+
+    const boardFace = new THREE.Mesh(
+      new THREE.BoxGeometry(5.8, 2.25, 0.18),
+      new THREE.MeshStandardMaterial({ map: this.schoolBoardTex, roughness: 0.4 })
+    );
+    boardFace.position.set(0, 2.4, -5.60);
+    root.add(boardFace);
+
+    const tDesk = new THREE.Mesh(
+      new THREE.BoxGeometry(2.2, 1.0, 0.9),
+      new THREE.MeshStandardMaterial({ color: '#9a5b25', roughness: 0.55 })
+    );
+    tDesk.position.set(-2.8, 0.6, -4.6);
+    root.add(tDesk);
+    const apple = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), new THREE.MeshStandardMaterial({ color: '#ef4444' }));
+    apple.position.set(-2.2, 1.22, -4.6);
+    root.add(apple);
+
+    // 4 Student Desks (2x2 with wide center aisle)
+    const deskMat = new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.5 });
+    const chairMat = new THREE.MeshStandardMaterial({ color: '#3b82f6', roughness: 0.45 });
+    for (const dx of [-4.2, 4.2]) {
+      for (const dz of [0.8, 3.3]) {
+        const dTop = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.12, 0.85), deskMat);
+        dTop.position.set(dx, 0.82, dz);
+        root.add(dTop);
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.72, 0.55), new THREE.MeshStandardMaterial({ color: '#475569' }));
+        leg.position.set(dx, 0.42, dz);
+        root.add(leg);
+        const chair = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.68, 0.55), chairMat);
+        chair.position.set(dx, 0.46, dz + 0.72);
+        root.add(chair);
+      }
+    }
+
+    // 2. Wall School Bell (Left)
+    const bellGroup = new THREE.Group();
+    bellGroup.position.set(-7.5, 2.2, -3.4);
+    const bellMount = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.65, 0.65), new THREE.MeshStandardMaterial({ color: '#1e293b' }));
+    const bellDome = new THREE.Mesh(
+      new THREE.SphereGeometry(0.28, 12, 12),
+      new THREE.MeshStandardMaterial({ color: '#facc15', emissive: '#f59e0b', emissiveIntensity: 0.35, metalness: 0.65 })
+    );
+    bellDome.position.x = 0.18;
+    bellGroup.add(bellMount, bellDome);
+    this.schoolBellMesh = bellGroup;
+    root.add(bellGroup);
+
+    // 3. Yaramazlık Şakası Red Pedestal Button (Right)
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 1.0, 14), new THREE.MeshStandardMaterial({ color: '#1e293b' }));
+    ped.position.set(6.4, 0.62, -4.4);
+    root.add(ped);
+    this.schoolPrankMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.32, 14, 10),
+      new THREE.MeshStandardMaterial({ color: '#ff2a6d', emissive: '#ff2a6d', emissiveIntensity: 0.45 })
+    );
+    this.schoolPrankMesh.scale.set(1, 0.65, 1);
+    this.schoolPrankMesh.position.set(6.4, 1.18, -4.4);
+    root.add(this.schoolPrankMesh);
+
+    this.interactables.push(
+      {
+        id: 'sch_board',
+        buildingId: 'school',
+        pos: new THREE.Vector3(cx, 0.2, cz - 3.4),
+        radius: 2.4,
+        icon: '👩‍🏫',
+        label: 'Akıllı Tahta & Ders Başlat (+5 ⭐)',
+        ringMesh: this.createStationBeacon(cx, cz - 3.4, '#4cd97b')
+      },
+      {
+        id: 'sch_bell',
+        buildingId: 'school',
+        pos: new THREE.Vector3(cx - 5.6, 0.2, cz - 3.4),
+        radius: 2.3,
+        icon: '🔔',
+        label: 'Okul Zili & Teneffüs!',
+        ringMesh: this.createStationBeacon(cx - 5.6, cz - 3.4, '#fbbf24')
+      },
+      {
+        id: 'sch_prank',
+        buildingId: 'school',
+        pos: new THREE.Vector3(cx + 5.6, 0.2, cz - 3.4),
+        radius: 2.3,
+        icon: '🤡',
+        label: 'Yaramazlık Şakası!',
+        ringMesh: this.createStationBeacon(cx + 5.6, cz - 3.4, '#ff2a6d')
+      }
+    );
+  }
+
+  private buildMiniMarket(cx: number, cz: number) {
+    const tex = getTownTextures();
+    const { root, building } = this.buildShell({
+      id: 'market',
+      name: '🛒 Mini Market & Fırın',
+      cx,
+      cz,
+      w: 16,
+      d: 12,
+      h: 5.6,
+      facingZ: -1,
+      wallMat: tex.stuccoWhite,
+      trimColor: '#10b981',
+      floorMat: tex.hospitalTile,
+      label: '🛒 MİNİ MARKET & FIRIN (GİR)',
+      labelBg: '#10b981',
+      lightColor: '#fff3d6'
+    });
+
+    // Striped Mint/White Awning + Giant Frosted Rooftop Donut!
+    for (let i = 0; i < 7; i++) {
+      const strip = new THREE.Mesh(
+        new THREE.BoxGeometry(2.1, 0.14, 1.8),
+        new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? '#10b981' : '#ffffff' })
+      );
+      strip.position.set(-6.3 + i * 2.1, 3.6, -6.9);
+      strip.rotation.x = 0.24;
+      building.roofGroup.add(strip);
+    }
+    const donutBase = new THREE.Mesh(
+      new THREE.TorusGeometry(1.1, 0.44, 14, 24),
+      new THREE.MeshStandardMaterial({ color: '#e6a15c', roughness: 0.65 })
+    );
+    donutBase.position.set(4.2, 7.1, -4.8);
+    const donutIcing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.12, 0.34, 12, 22),
+      new THREE.MeshStandardMaterial({ color: '#ff5d9e', roughness: 0.32 })
+    );
+    donutIcing.position.set(4.2, 7.22, -4.8);
+    building.roofGroup.add(donutBase, donutIcing);
+
+    // 1. Süpermarket Kasası (Front-Left)
+    const counter = new THREE.Mesh(
+      new THREE.BoxGeometry(1.2, 1.05, 3.4),
+      new THREE.MeshStandardMaterial({ color: '#10b981', roughness: 0.4 })
+    );
+    counter.position.set(-5.2, 0.62, -2.6);
+    root.add(counter);
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.08, 2.2), new THREE.MeshStandardMaterial({ color: '#1e293b' }));
+    belt.position.set(-5.2, 1.18, -3.0);
+    root.add(belt);
+    this.marketRegisterMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.65, 0.48, 0.55),
+      new THREE.MeshStandardMaterial({ color: '#34d399', emissive: '#10b981', emissiveIntensity: 0.4 })
+    );
+    this.marketRegisterMesh.position.set(-5.2, 1.42, -1.5);
+    root.add(this.marketRegisterMesh);
+
+    // 2. Çılgın Fırıncı Donut Fırını (Back-Right)
+    const oven = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.7, 2.2), tex.brickRed);
+    oven.position.set(4.8, 1.45, 4.3);
+    root.add(oven);
+    this.marketOvenGlowMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1.8, 0.95, 0.2),
+      new THREE.MeshStandardMaterial({ color: '#ff8c42', emissive: '#ff5500', emissiveIntensity: 0.9 })
+    );
+    this.marketOvenGlowMesh.position.set(4.8, 1.35, 3.15);
+    root.add(this.marketOvenGlowMesh);
+    const display = new THREE.Mesh(
+      new THREE.BoxGeometry(3.2, 1.05, 1.1),
+      new THREE.MeshStandardMaterial({ color: '#fef3c7', roughness: 0.45 })
+    );
+    display.position.set(4.8, 0.62, 1.8);
+    root.add(display);
+    const donutCols = ['#ff5d9e', '#38bdf8', '#facc15', '#a855f7'];
+    donutCols.forEach((dc, i) => {
+      const d = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.075, 8, 16), new THREE.MeshStandardMaterial({ color: dc }));
+      d.rotation.x = Math.PI / 2;
+      d.position.set(3.75 + i * 0.7, 1.24, 1.8);
+      root.add(d);
+    });
+
+    // 3. Alışveriş Rafı & Fast-Food Tepsisi (Back-Left)
+    const shelf = new THREE.Mesh(
+      new THREE.BoxGeometry(4.4, 2.4, 1.1),
+      new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.45 })
+    );
+    shelf.position.set(-4.4, 1.3, 4.9);
+    root.add(shelf);
+    const snackCols = ['#ef4444', '#facc15', '#38bdf8', '#4cd97b', '#ec4899', '#a855f7'];
+    snackCols.forEach((sc, i) => {
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.42), new THREE.MeshStandardMaterial({ color: sc }));
+      box.position.set(-6.0 + i * 0.64, 1.85, 4.5);
+      root.add(box);
+    });
+    const trayCounter = new THREE.Mesh(
+      new THREE.BoxGeometry(2.8, 0.95, 1.0),
+      new THREE.MeshStandardMaterial({ color: '#f97316', roughness: 0.4 })
+    );
+    trayCounter.position.set(-4.4, 0.58, 3.6);
+    root.add(trayCounter);
+
+    this.interactables.push(
+      {
+        id: 'mkt_cashier',
+        buildingId: 'market',
+        pos: new THREE.Vector3(cx - 3.4, 0.2, cz - 2.6),
+        radius: 2.3,
+        icon: '💳',
+        label: 'Süpermarket Kasası & Ödeme (+5 ⭐)',
+        ringMesh: this.createStationBeacon(cx - 3.4, cz - 2.6, '#10b981')
+      },
+      {
+        id: 'mkt_bakery',
+        buildingId: 'market',
+        pos: new THREE.Vector3(cx + 4.6, 0.2, cz + 0.2),
+        radius: 2.4,
+        icon: '🍩',
+        label: 'Çılgın Fırıncı Donut Fırını (+5 ⭐)',
+        ringMesh: this.createStationBeacon(cx + 4.6, cz + 0.2, '#ff5d9e')
+      },
+      {
+        id: 'mkt_shelf',
+        buildingId: 'market',
+        pos: new THREE.Vector3(cx - 4.4, 0.2, cz + 2.2),
+        radius: 2.3,
+        icon: '🍔',
+        label: 'Fast-Food Tepsisi & Atıştırmalık Al!',
+        ringMesh: this.createStationBeacon(cx - 4.4, cz + 2.2, '#f59e0b')
+      }
+    );
+  }
+
+  public triggerSchoolLesson(): string {
+    this.schoolLessonIdx = (this.schoolLessonIdx + 1) % 4;
+    this.drawSchoolBoard(this.schoolLessonIdx);
+    const names = ['Matematik & Hoş Geldiniz', 'Sanat & Moda Dersi', 'Çılgın Bilim Deneyi', 'Teneffüs Zamanı!'];
+    return names[this.schoolLessonIdx];
+  }
+
+  public triggerSchoolBell() {
+    this.schoolBellUntil = performance.now() + 3500;
+  }
+
+  public triggerSchoolPrank() {
+    this.schoolPrankUntil = performance.now() + 3000;
+  }
+
+  public triggerMarketRegister() {
+    this.marketRegisterUntil = performance.now() + 2500;
+  }
+
+  public triggerDonutOven() {
+    this.marketOvenUntil = performance.now() + 3200;
+  }
+
   public triggerXrayFx() {
     this.xrayUntil = performance.now() + 3000;
   }
@@ -830,6 +1171,23 @@ export class InteriorSystem {
     if (this.pizzaFireMesh) {
       const flick = Math.sin(this.animTime * 11) * 0.08;
       this.pizzaFireMesh.scale.set(1 + flick, 1 - flick, 1);
+    }
+
+    // Animate School Bell & Prank Button
+    if (this.schoolBellMesh) {
+      this.schoolBellMesh.rotation.z = now < this.schoolBellUntil ? Math.sin(this.animTime * 28) * 0.35 : 0;
+    }
+    if (this.schoolPrankMesh) {
+      const mat = this.schoolPrankMesh.material as THREE.MeshStandardMaterial;
+      mat.emissiveIntensity = now < this.schoolPrankUntil ? 1.8 : 0.45;
+    }
+    if (this.marketRegisterMesh) {
+      const mat = this.marketRegisterMesh.material as THREE.MeshStandardMaterial;
+      mat.emissiveIntensity = now < this.marketRegisterUntil ? 1.9 : 0.4;
+    }
+    if (this.marketOvenGlowMesh) {
+      const mat = this.marketOvenGlowMesh.material as THREE.MeshStandardMaterial;
+      mat.emissiveIntensity = now < this.marketOvenUntil ? 2.2 : 0.9 + Math.sin(this.animTime * 8) * 0.2;
     }
   }
 }

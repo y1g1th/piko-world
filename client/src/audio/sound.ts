@@ -213,6 +213,38 @@ class SoundEngine {
   doorSwing() {
     this.playTone(310, 0.12, 'sine', 0.08, 420, 0);
   }
+
+  doorbell() {
+    this.playTone(659.25, 0.28, 'sine', 0.16);
+    this.playTone(523.25, 0.42, 'sine', 0.15, undefined, 0.22);
+  }
+
+  lockToggle(locked: boolean) {
+    this.playTone(locked ? 420 : 580, 0.08, 'square', 0.09, locked ? 240 : 760);
+  }
+
+  thunder() {
+    this.playTone(92, 0.48, 'sawtooth', 0.11, 44, 0);
+    this.playTone(68, 0.55, 'triangle', 0.12, 34, 0.14);
+  }
+
+  schoolBell() {
+    for (let i = 0; i < 6; i++) {
+      this.playTone(1180 + (i % 2) * 140, 0.09, 'square', 0.07, undefined, i * 0.085);
+    }
+  }
+
+  cashRegister() {
+    this.playTone(880, 0.08, 'square', 0.08, 1320, 0);
+    this.playTone(1760, 0.28, 'sine', 0.13, undefined, 0.09);
+  }
+
+  magicSparkle() {
+    const notes = [659.25, 880, 1174.66, 1567.98, 2093];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.18, 'sine', 0.11, n * 1.06, i * 0.055);
+    });
+  }
 }
 
 export const sound = new SoundEngine();

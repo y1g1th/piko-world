@@ -1,26 +1,37 @@
 import {
   AI_DIRECTOR_CHALLENGES,
+  AVATAR_AGE_CATALOG,
   BACK_CATALOG,
   CLOTHING_SWATCHES,
   COLOR_SWATCHES,
+  FACE_EMOTION_CATALOG,
   FURNITURE_CATALOG,
   HAT_CATALOG,
   PARKOUR_BLOCK_CATALOG,
   PET_CATALOG,
   PET_COLOR_SWATCHES,
   RP_ITEM_CATALOG,
+  RP_ROLE_CATALOG,
+  RP_STORY_SCENARIOS,
   SKIN_SWATCHES,
-  VEHICLE_CATALOG
+  VEHICLE_CATALOG,
+  WEATHER_CATALOG
 } from '../data/catalog';
 import {
   SAFE_CHAT_PHRASES,
+  type AvatarAgeId,
+  type CctvFeedId,
   type EmoteType,
+  type FaceEmotionId,
   type FurnitureId,
   type HeldItemId,
   type ParkourBlockType,
-  type VehicleId
+  type RpRoleId,
+  type TeleportPlaceId,
+  type VehicleId,
+  type WeatherId
 } from '../../../shared/types';
-import type { GameStateSnapshot, PikoGame } from '../engine/game';
+import { CCTV_FEEDS, type GameStateSnapshot, type PikoGame } from '../engine/game';
 import { VILLA_STYLE_CATALOG, type VillaStyleId } from '../engine/houses';
 import { sound } from '../audio/sound';
 
@@ -33,6 +44,7 @@ export class HudController {
 
   private chatOpen = false;
   private modal: ActiveModal = 'none';
+  private phoneTab: 'roles' | 'stories' | 'apps' = 'roles';
   private aiChallengeIdx = 0;
   private toastMsg = '';
   private toastTimer = 0;
@@ -109,6 +121,35 @@ export class HudController {
 
     const activeItemMeta = RP_ITEM_CATALOG.find((x) => x.id === s.heldItem);
 
+    // Live CCTV Security Camera Tablet Overlay!
+    if (s.cctvFeed) {
+      const feedMeta = CCTV_FEEDS[s.cctvFeed];
+      this.root.innerHTML = `
+        <div class="cctv-overlay">
+          <div class="cctv-top">
+            <div class="cctv-rec"><span class="rec-dot"></span> REC • CANLI GÜVENLİK KAMERASI</div>
+            <div class="cctv-label">${feedMeta.icon} ${feedMeta.label}</div>
+          </div>
+          <div class="center-banner">
+            ${this.toastMsg ? `<div class="toast">${this.toastMsg}</div>` : ''}
+          </div>
+          <div class="cctv-dock">
+            ${(['villa_front', 'villa_vault', 'town_square', 'school'] as CctvFeedId[])
+              .map((fid, i) => {
+                const f = CCTV_FEEDS[fid];
+                return `<button class="btn-toy ${s.cctvFeed === fid ? 'btn-green active' : 'btn-white'}" style="padding:7px 11px;font-size:12.5px" data-cctv="${fid}">${i + 1}. ${f.icon} ${f.label.split('• ')[1]}</button>`;
+              })
+              .join('')}
+            <button class="btn-toy ${s.frontDoorLocked ? 'btn-pink' : 'btn-blue'}" style="padding:7px 12px;font-size:12.5px" id="btn-cctv-lock">${s.frontDoorLocked ? '🔒 Kapı Kilitli' : '🔓 Kapı Açık'}</button>
+            <button class="btn-toy btn-yellow" style="padding:7px 11px;font-size:12.5px" id="btn-cctv-bell">🔔 Zil</button>
+            <button class="btn-toy btn-orange" style="padding:7px 12px;font-size:13px" id="btn-exit-cctv">✕ Kapat (ESC)</button>
+          </div>
+        </div>
+      `;
+      this.bindEvents();
+      return;
+    }
+
     // Clean Fullscreen Photo & Pose Studio Mode!
     if (s.photoMode) {
       this.root.innerHTML = `
@@ -140,6 +181,11 @@ export class HudController {
           ${s.activeBuildingName ? `<div class="pill-card interior-pill">${s.activeBuildingName}</div>` : ''}
         </div>
         <div class="top-right">
+          <div class="pill-card time-pill" title="Hava Durumu">
+            ${WEATHER_CATALOG.map(
+              (w) => `<button class="time-btn ${s.weather === w.id ? 'active' : ''}" data-weather="${w.id}" title="${w.label}">${w.icon}</button>`
+            ).join('')}
+          </div>
           <div class="pill-card time-pill">
             <button class="time-btn ${s.timePreset === 'day' ? 'active' : ''}" id="btn-time-day" title="Gündüz">☀️</button>
             <button class="time-btn ${s.timePreset === 'sunset' ? 'active' : ''}" id="btn-time-sunset" title="Gün Batımı">🌅</button>
@@ -151,8 +197,18 @@ export class HudController {
         </div>
       </div>
 
+      ${s.mode === 'plaza' ? this.renderNeedsAndStoryHud(s) : ''}
+
       <div class="center-banner">
         ${this.renderModeBanner(s)}
+        ${
+          s.doorbellRinging
+            ? `<div class="mode-chip" style="background:linear-gradient(135deg,#2563eb,#7c3aed)">
+                <span>🔔 Villa Kapı Zili Çalıyor!</span>
+                <button class="btn-toy btn-yellow" style="padding:4px 10px;font-size:12px" id="btn-doorbell-cam">📹 Ön Kapıya Bak</button>
+              </div>`
+            : ''
+        }
         ${this.toastMsg ? `<div class="toast">${this.toastMsg}</div>` : ''}
       </div>
 
@@ -250,6 +306,56 @@ export class HudController {
     `;
 
     this.bindEvents();
+  }
+
+  private renderNeedsAndStoryHud(s: GameStateSnapshot): string {
+    const n = s.needs;
+    const bars = [
+      { ic: '⚡', val: n.energy, col: '#facc15', title: 'Enerji (Yatak/Hastane)' },
+      { ic: '🍕', val: n.hunger, col: '#fb923c', title: 'Açlık (Market/Pizza/Buzdolabı)' },
+      { ic: '😊', val: n.happiness, col: '#f472b6', title: 'Mutluluk (Pet/Oyun/Piyano)' },
+      { ic: '🧼', val: n.hygiene, col: '#38bdf8', title: 'Temizlik (Jakuzi/Havuz)' }
+    ];
+
+    let storyCard = '';
+    if (s.activeStory) {
+      const sc = RP_STORY_SCENARIOS.find((x) => x.id === s.activeStory!.scenarioId);
+      if (sc) {
+        const step = sc.steps[s.activeStory.stepIndex];
+        storyCard = `
+          <div class="story-hud-card" style="border-color:${sc.accent}">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+              <b>${sc.icon} ${sc.title} (${Math.min(s.activeStory.stepIndex, sc.steps.length)}/${sc.steps.length})</b>
+              <button class="close-btn" style="width:22px;height:22px;font-size:12px" id="btn-stop-story">✕</button>
+            </div>
+            ${
+              s.activeStory.completed
+                ? `<div style="color:#16a34a;font-weight:800;margin-top:4px">🏆 Hikaye Tamamlandı! Yeni hikaye seç!</div>`
+                : `<div style="margin-top:4px;font-weight:700">${step.label}</div>
+                   <div style="font-size:11.5px;color:#64748b">${step.hint}</div>
+                   ${step.quickPlace ? `<button class="btn-toy btn-blue" style="margin-top:6px;padding:4px 10px;font-size:11.5px" data-place="${step.quickPlace}">📍 Oraya Git</button>` : ''}`
+            }
+          </div>
+        `;
+      }
+    }
+
+    return `
+      <div class="lifesim-stack">
+        <div class="needs-hud" title="Yaşam İhtiyaçları — Hepsi %75 üstündeyken +10% Süper Hız!">
+          ${bars
+            .map(
+              (b) => `<div class="need-item ${b.val < 25 ? 'low' : ''}" title="${b.title}">
+                <span>${b.ic}</span>
+                <div class="need-track"><div class="need-fill" style="width:${b.val}%;background:${b.col}"></div></div>
+              </div>`
+            )
+            .join('')}
+          ${n.wellbeingBoost ? `<span class="wellbeing-badge">✨ Hız+</span>` : ''}
+        </div>
+        ${storyCard}
+      </div>
+    `;
   }
 
   private renderModeBanner(s: GameStateSnapshot): string {
@@ -398,28 +504,63 @@ export class HudController {
       const claimed = s.claimedAiIndices.includes(normIdx);
       return `
         <div class="modal-backdrop" id="modal-backdrop">
-          <div class="modal-card">
+          <div class="modal-card" style="width:520px">
             <div class="panel-header">
-              <h3 class="panel-title">📱 PikoPhone — Galakxy & AI Direktör</h3>
+              <h3 class="panel-title">📱 PikoPhone — RP, Hikayeler & Güvenlik</h3>
               <button class="close-btn" id="btn-close-modal">✕</button>
             </div>
-            <div class="ai-director-box">
-              <div style="font-weight:800;font-size:15px;margin-bottom:4px">🤖 AI Günümü Yönetiyor: ${ch.title}</div>
-              <div style="font-size:13px;line-height:1.45;margin-bottom:10px">"${ch.quote}"</div>
-              <div class="editor-row" style="justify-content:flex-start">
-                <button class="btn-toy btn-purple" style="padding:7px 13px;font-size:13px" id="btn-apply-ai">${claimed ? '✅ Ödül Alındı • Kombini Giy' : `✨ Kombini Uygula (+${ch.reward} ⭐)`}</button>
-                <button class="btn-toy btn-white" style="padding:7px 12px;font-size:13px" id="btn-next-ai">🎲 Yeni Görev</button>
-              </div>
+            <div class="phone-tabs">
+              <button class="phone-tab ${this.phoneTab === 'roles' ? 'active' : ''}" data-phone-tab="roles">🎭 Roller (11)</button>
+              <button class="phone-tab ${this.phoneTab === 'stories' ? 'active' : ''}" data-phone-tab="stories">🎬 Hikayeler (6)</button>
+              <button class="phone-tab ${this.phoneTab === 'apps' ? 'active' : ''}" data-phone-tab="apps">📹 CCTV & AI</button>
             </div>
-            <label class="section-label">Hızlı Uygulamalar</label>
-            <div class="option-grid">
-              <button class="option-card" id="app-galakxy-house"><span class="icon">💜</span>Kromi Evi (2K)</button>
-              <button class="option-card" id="app-photo-mode"><span class="icon">📸</span>Fotoğraf & Poz</button>
-              <button class="option-card" id="app-lava-parkour"><span class="icon">🌋</span>Lav Parkuru</button>
-              <button class="option-card ${s.avatar.umbrellaMode ? 'selected' : ''}" id="app-umbrella"><span class="icon">🌂</span>${s.avatar.umbrellaMode ? 'Normal Ol' : 'Şemsiye Ol!'}</button>
-              <button class="option-card" id="app-monster"><span class="icon">🚚</span>Canavar Kamyon</button>
-              <button class="option-card" id="app-cyber"><span class="icon">🚀</span>Uçan Araba</button>
-            </div>
+
+            ${
+              this.phoneTab === 'roles'
+                ? `<label class="section-label">Tek Tıkla Rol Seç (Kostüm + Boyut + Yüz + Eşya!)</label>
+                   <div class="option-grid">
+                     ${RP_ROLE_CATALOG.map(
+                       (r) => `<button class="option-card ${s.avatar.roleId === r.id ? 'selected' : ''}" data-role="${r.id}">
+                         <span class="icon">${r.icon}</span>${r.label}
+                       </button>`
+                     ).join('')}
+                   </div>`
+                : this.phoneTab === 'stories'
+                  ? `<label class="section-label">Kübra Nisa Tarzı Canlı Görevli RP Hikayeleri</label>
+                     <div class="story-list">
+                       ${RP_STORY_SCENARIOS.map((sc) => {
+                         const done = s.completedStoryIds.includes(sc.id);
+                         const active = s.activeStory?.scenarioId === sc.id;
+                         return `<button class="story-card-btn ${active ? 'selected' : ''}" data-start-story="${sc.id}">
+                           <div style="font-size:24px">${sc.icon}</div>
+                           <div style="flex:1;text-align:left">
+                             <div style="font-weight:800;font-size:14px">${sc.title} ${done ? '✅' : `(+${sc.rewardStars} ⭐)`}</div>
+                             <div style="font-size:12px;color:#64748b">${sc.summary}</div>
+                           </div>
+                         </button>`;
+                       }).join('')}
+                     </div>`
+                  : `<div class="ai-director-box">
+                       <div style="font-weight:800;font-size:14.5px;margin-bottom:4px">🤖 AI Günümü Yönetiyor: ${ch.title}</div>
+                       <div style="font-size:12.5px;line-height:1.4;margin-bottom:8px">"${ch.quote}"</div>
+                       <div class="editor-row" style="justify-content:flex-start">
+                         <button class="btn-toy btn-purple" style="padding:6px 12px;font-size:12.5px" id="btn-apply-ai">${claimed ? '✅ Ödül Alındı • Giy' : `✨ Uygula (+${ch.reward} ⭐)`}</button>
+                         <button class="btn-toy btn-white" style="padding:6px 11px;font-size:12.5px" id="btn-next-ai">🎲 Yeni Görev</button>
+                       </div>
+                     </div>
+                     <label class="section-label">Ev Güvenlik & Hızlı Uygulamalar</label>
+                     <div class="option-grid">
+                       <button class="option-card" id="app-open-cctv"><span class="icon">📹</span>Canlı CCTV</button>
+                       <button class="option-card ${s.frontDoorLocked ? 'selected' : ''}" id="app-door-lock"><span class="icon">${s.frontDoorLocked ? '🔒' : '🔓'}</span>${s.frontDoorLocked ? 'Kapı Kilitli' : 'Kapıyı Kilitle'}</button>
+                       <button class="option-card" id="app-gold-house"><span class="icon">👑</span>Altın Malikâne</button>
+                       <button class="option-card" id="app-galakxy-house"><span class="icon">💜</span>Kromi Evi (2K)</button>
+                       <button class="option-card" id="app-photo-mode"><span class="icon">📸</span>Fotoğraf & Poz</button>
+                       <button class="option-card" id="app-lava-parkour"><span class="icon">🌋</span>Lav Parkuru</button>
+                       <button class="option-card ${s.avatar.umbrellaMode ? 'selected' : ''}" id="app-umbrella"><span class="icon">🌂</span>${s.avatar.umbrellaMode ? 'Normal Ol' : 'Şemsiye Ol!'}</button>
+                       <button class="option-card" id="app-gold-limo"><span class="icon">👑</span>Altın Limuzin</button>
+                       <button class="option-card" id="app-monster"><span class="icon">🚚</span>Canavar Kamyon</button>
+                     </div>`
+            }
           </div>
         </div>
       `;
@@ -470,14 +611,14 @@ export class HudController {
     if (this.modal === 'map') {
       const places = [
         { id: 'square', icon: '⛲', label: 'Kasaba Meydanı', tag: 'Müzikli Havuz' },
-        { id: 'house', icon: '🏠', label: 'Benim Villam', tag: '2 Katlı • Gizli Oda!' },
+        { id: 'house', icon: '👑', label: 'Benim Villam', tag: '2K Altın • Gizli Oda!' },
+        { id: 'school', icon: '🏫', label: 'Piko Okulu', tag: 'İçine Gir • Ders & Şaka!' },
+        { id: 'bank', icon: '🛒', label: 'Mini Market & Fırın', tag: 'İçine Gir • Donut & Kasa!' },
         { id: 'hospital', icon: '🏥', label: 'Hastane', tag: 'İçine Girilebilir!' },
         { id: 'police', icon: '🚓', label: 'Polis Merkezi', tag: 'İçine Girilebilir!' },
         { id: 'pizza', icon: '🍕', label: 'Pizza & Kafe', tag: 'İçine Girilebilir!' },
         { id: 'petpark', icon: '🐾', label: 'Pati Parkı', tag: 'Yeşil Park Alanı' },
-        { id: 'parkour', icon: '🌈', label: 'Gökyüzü Parkuru', tag: 'Bulut & Lav!' },
-        { id: 'school', icon: '🏫', label: 'Piko Okulu', tag: 'Kasaba Merkezi' },
-        { id: 'bank', icon: '🏦', label: 'Şehir Bankası', tag: 'Kasaba Merkezi' }
+        { id: 'parkour', icon: '🌈', label: 'Gökyüzü Parkuru', tag: 'Bulut & Lav!' }
       ];
       return `
         <div class="modal-backdrop" id="modal-backdrop">
@@ -513,6 +654,24 @@ export class HudController {
 
             <div class="editor-row" style="justify-content:flex-start;margin-top:10px">
               <button class="btn-toy btn-purple" style="padding:7px 13px;font-size:13px" id="btn-galakxy-preset">💜 Galakxy Stili (Lila Örgü + Gözlük + Sakız)</button>
+            </div>
+
+            <label class="section-label">Yaş & Boyut Ölçeği (RP)</label>
+            <div class="option-grid" style="grid-template-columns:repeat(4,1fr)">
+              ${AVATAR_AGE_CATALOG.map(
+                (a) => `<button class="option-card ${(s.avatar.age || 'teen') === a.id ? 'selected' : ''}" data-avatar-age="${a.id}">
+                  <span class="icon">${a.icon}</span>${a.label}
+                </button>`
+              ).join('')}
+            </div>
+
+            <label class="section-label">Yüz İfadesi (Canlı Tepki)</label>
+            <div class="option-grid" style="grid-template-columns:repeat(4,1fr)">
+              ${FACE_EMOTION_CATALOG.map(
+                (f) => `<button class="option-card ${(s.avatar.faceEmotion || 'normal') === f.id ? 'selected' : ''}" data-face-emotion="${f.id}">
+                  <span class="icon">${f.icon}</span>${f.label}
+                </button>`
+              ).join('')}
             </div>
 
             <label class="section-label">Saç Modeli & Gözlük / Sakız</label>
@@ -646,6 +805,65 @@ export class HudController {
     q('btn-time-night')?.addEventListener('click', () => this.game.setTimePreset('night'));
     q('btn-time-auto')?.addEventListener('click', () => this.game.toggleAutoTime());
 
+    this.root.querySelectorAll('[data-weather]').forEach((el) => {
+      el.addEventListener('click', () => this.game.setWeather((el as HTMLElement).dataset.weather as WeatherId));
+    });
+
+    // CCTV Tablet Overlay buttons
+    this.root.querySelectorAll('[data-cctv]').forEach((el) => {
+      el.addEventListener('click', () => this.game.setCctvFeed((el as HTMLElement).dataset.cctv as CctvFeedId));
+    });
+    q('btn-cctv-lock')?.addEventListener('click', () => this.game.toggleFrontDoorLock());
+    q('btn-cctv-bell')?.addEventListener('click', () => this.game.ringVillaDoorbell());
+    q('btn-exit-cctv')?.addEventListener('click', () => this.game.setCctvFeed(null));
+    q('btn-doorbell-cam')?.addEventListener('click', () => this.game.setCctvFeed('villa_front'));
+    q('btn-stop-story')?.addEventListener('click', () => this.game.stopStory());
+
+    // Phone Tabs, Roles & Stories
+    this.root.querySelectorAll('[data-phone-tab]').forEach((el) => {
+      el.addEventListener('click', () => {
+        this.phoneTab = (el as HTMLElement).dataset.phoneTab as 'roles' | 'stories' | 'apps';
+        sound.click();
+        this.render();
+      });
+    });
+    this.root.querySelectorAll('[data-role]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const rid = (el as HTMLElement).dataset.role as Exclude<RpRoleId, 'none'>;
+        this.modal = 'none';
+        this.game.applyRolePreset(rid, false);
+      });
+    });
+    this.root.querySelectorAll('[data-start-story]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const sid = (el as HTMLElement).dataset.startStory as Parameters<PikoGame['startStory']>[0];
+        this.modal = 'none';
+        this.game.startStory(sid);
+      });
+    });
+    q('app-open-cctv')?.addEventListener('click', () => {
+      this.modal = 'none';
+      this.game.setCctvFeed('villa_front');
+    });
+    q('app-door-lock')?.addEventListener('click', () => this.game.toggleFrontDoorLock());
+    q('app-gold-house')?.addEventListener('click', () => {
+      this.modal = 'none';
+      this.game.setVillaStyle('gold');
+      this.game.teleportToPlace('house');
+    });
+    q('app-gold-limo')?.addEventListener('click', () => {
+      this.modal = 'none';
+      this.game.setVehicle('gold_limo');
+    });
+
+    // Avatar Age & Face Emotions
+    this.root.querySelectorAll('[data-avatar-age]').forEach((el) => {
+      el.addEventListener('click', () => this.game.setAvatarAge((el as HTMLElement).dataset.avatarAge as AvatarAgeId));
+    });
+    this.root.querySelectorAll('[data-face-emotion]').forEach((el) => {
+      el.addEventListener('click', () => this.game.setFaceEmotion((el as HTMLElement).dataset.faceEmotion as FaceEmotionId));
+    });
+
     q('nav-phone')?.addEventListener('click', () => {
       this.modal = this.modal === 'phone' ? 'none' : 'phone';
       this.chatOpen = false;
@@ -757,7 +975,7 @@ export class HudController {
 
     this.root.querySelectorAll('[data-place]').forEach((el) => {
       el.addEventListener('click', () => {
-        const pId = (el as HTMLElement).dataset.place as Parameters<PikoGame['teleportToPlace']>[0];
+        const pId = (el as HTMLElement).dataset.place as TeleportPlaceId | 'parkour';
         this.modal = 'none';
         this.game.teleportToPlace(pId);
       });

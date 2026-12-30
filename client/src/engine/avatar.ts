@@ -1,7 +1,17 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { AvatarConfig, EmoteType, HeldItemId } from '../../../shared/types';
+import { AVATAR_AGE_CATALOG, FACE_EMOTION_CATALOG } from '../data/catalog';
 import { ChibiFaceRenderer, type FaceExpression } from './faceTexture';
+import {
+  buildCctvTabletMesh,
+  buildFoodTrayMesh,
+  buildMagicWandMesh,
+  buildMoneyBagMesh,
+  buildStrollerMesh,
+  buildSwaddledBabyMesh,
+  buildSyringeMesh
+} from './rpProps';
 
 // Singleton GLB Template Cache so player + multiplayer friends + NPCs share 100% of sculpted Blender geometry!
 let sharedChibiTemplate: THREE.Group | null = null;
@@ -263,6 +273,19 @@ export class AvatarMesh {
       this.bubbleMesh.visible = Boolean(cfg.bubblegum);
     }
 
+    // 3b. Avatar Age / Size Scaling (Bebek / Çocuk / Genç / Yetişkin!)
+    const ageSpec = AVATAR_AGE_CATALOG.find((a) => a.id === (cfg.age || 'teen')) || AVATAR_AGE_CATALOG[2];
+    this.visualRoot.scale.setScalar(ageSpec.scale);
+    if (this.headNode) {
+      this.headNode.scale.setScalar(ageSpec.headScaleBoost);
+    }
+    if (this.nameSprite) {
+      this.nameSprite.position.y = ageSpec.nametagY;
+    }
+    if (this.chatSprite) {
+      this.chatSprite.position.y = ageSpec.chatY;
+    }
+
     // 4. Rebuild Handheld RP Items & Skateboard
     this.buildHeldItem(cfg.heldItem || 'none', Boolean(cfg.flashlightOn));
   }
@@ -417,6 +440,20 @@ export class AvatarMesh {
       );
       gem.position.set(0, 0.12, 0.16);
       this.handMount.add(gem);
+    } else if (item === 'stroller') {
+      this.feetMount.add(buildStrollerMesh());
+    } else if (item === 'baby') {
+      this.handMount.add(buildSwaddledBabyMesh());
+    } else if (item === 'food_tray') {
+      this.handMount.add(buildFoodTrayMesh());
+    } else if (item === 'wand') {
+      this.handMount.add(buildMagicWandMesh());
+    } else if (item === 'syringe') {
+      this.handMount.add(buildSyringeMesh());
+    } else if (item === 'money_bag') {
+      this.handMount.add(buildMoneyBagMesh());
+    } else if (item === 'cctv_tablet') {
+      this.handMount.add(buildCctvTabletMesh());
     }
   }
 
@@ -443,16 +480,24 @@ export class AvatarMesh {
   private updateNameTag() {
     if (this.nameSprite) this.root.remove(this.nameSprite);
     const prefix = this.config.umbrellaMode ? '🌂 ' : '';
-    this.nameSprite = this.createTextSprite(`${prefix}${this.config.name || 'PikoKaşif'}`, '#27304d', 'rgba(255,255,255,0.92)', 24);
-    this.nameSprite.position.set(0, 2.38, 0);
+    const roleTag = this.config.roleTitle ? `${this.config.roleTitle} • ` : '';
+    const ageSpec = AVATAR_AGE_CATALOG.find((a) => a.id === (this.config.age || 'teen')) || AVATAR_AGE_CATALOG[2];
+    this.nameSprite = this.createTextSprite(
+      `${prefix}${roleTag}${this.config.name || 'PikoKaşif'}`,
+      '#27304d',
+      'rgba(255,255,255,0.92)',
+      24
+    );
+    this.nameSprite.position.set(0, ageSpec.nametagY, 0);
     this.root.add(this.nameSprite);
   }
 
   public showChat(text: string) {
     if (!text) return;
     if (this.chatSprite) this.root.remove(this.chatSprite);
+    const ageSpec = AVATAR_AGE_CATALOG.find((a) => a.id === (this.config.age || 'teen')) || AVATAR_AGE_CATALOG[2];
     this.chatSprite = this.createTextSprite(text, '#1f2b4d', 'rgba(255, 251, 224, 0.96)', 26);
-    this.chatSprite.position.set(0, 2.86, 0);
+    this.chatSprite.position.set(0, ageSpec.chatY, 0);
     this.root.add(this.chatSprite);
     this.chatHideAt = performance.now() + 4500;
   }
@@ -480,11 +525,13 @@ export class AvatarMesh {
     if (!this.glbReady || !this.pelvisNode) return;
 
     // 1. Live Emotional & Auto-Blinking Anime-Chibi Face!
-    let targetExpr: FaceExpression = 'normal';
+    const baseEmotion = this.config.faceEmotion || 'normal';
+    const emotionMeta = FACE_EMOTION_CATALOG.find((e) => e.id === baseEmotion);
+    let targetExpr: FaceExpression = baseEmotion;
     if (this.currentEmote === 'dance' || this.currentEmote === 'wave') targetExpr = 'happy';
     else if (this.currentEmote === 'cheer' || this.currentEmote === 'backflip') targetExpr = 'star';
     else if (this.currentEmote === 'heart') targetExpr = 'heart';
-    else {
+    else if (!emotionMeta?.pauseAutoBlink) {
       if (now >= this.nextBlinkAt) {
         this.blinkEndAt = now + 125;
         this.nextBlinkAt = now + 2600 + Math.random() * 2600;
@@ -588,18 +635,33 @@ export class AvatarMesh {
       this.pelvisNode.position.y += 0.16;
     }
 
-    // 6. Raise Right Arm cleanly when holding interactive RP items!
+    // 6. Raise Arms cleanly when holding interactive RP items or pushing Baby Stroller!
     const held = this.config.heldItem || 'none';
     if (
       this.currentEmote === 'none' &&
-      (held === 'flashlight' || held === 'pizza' || held === 'icecream' || held === 'whistle' || held === 'guitar' || held === 'diamond')
+      (held === 'flashlight' ||
+        held === 'pizza' ||
+        held === 'icecream' ||
+        held === 'whistle' ||
+        held === 'guitar' ||
+        held === 'diamond' ||
+        held === 'stroller' ||
+        held === 'baby' ||
+        held === 'food_tray' ||
+        held === 'wand' ||
+        held === 'syringe' ||
+        held === 'money_bag' ||
+        held === 'cctv_tablet')
     ) {
       if (this.armRNode) {
-        this.armRNode.rotation.x = held === 'guitar' ? -0.95 : -1.25;
+        this.armRNode.rotation.x = held === 'money_bag' ? -0.55 : held === 'guitar' ? -0.95 : -1.18;
         this.armRNode.rotation.z = -0.15;
       }
-      if ((held === 'pizza' || held === 'guitar') && this.armLNode) {
-        this.armLNode.rotation.x = -1.05;
+      if (
+        (held === 'pizza' || held === 'guitar' || held === 'stroller' || held === 'baby' || held === 'food_tray' || held === 'cctv_tablet') &&
+        this.armLNode
+      ) {
+        this.armLNode.rotation.x = -1.12;
         this.armLNode.rotation.z = 0.15;
       }
     }

@@ -1,4 +1,20 @@
-import type { BackId, FurnitureId, HatId, HeldItemId, ParkourBlockType, PetSpecies, VehicleId } from '../../../shared/types';
+import type {
+  AvatarAgeId,
+  AvatarConfig,
+  BackId,
+  EmoteType,
+  FaceEmotionId,
+  FurnitureId,
+  HatId,
+  HeldItemId,
+  ParkourBlockType,
+  PetSpecies,
+  RpRoleId,
+  TeleportPlaceId,
+  VehicleId,
+  WeatherId
+} from '../../../shared/types';
+import type { VillaStyleId } from '../engine/houses';
 
 export interface CatalogItem<T extends string> {
   id: T;
@@ -13,9 +29,9 @@ export const HAT_CATALOG: CatalogItem<HatId>[] = [
   { id: 'jester_ears', label: 'Kromi Kulak', icon: '😈', cost: 0 },
   { id: 'cat_ears', label: 'Kedi Kulağı', icon: '🐱', cost: 0 },
   { id: 'cap', label: 'Spor Şapka', icon: '⚾', cost: 0 },
-  { id: 'crown', label: 'Altın Taç', icon: '👑', cost: 25 },
-  { id: 'astro', label: 'Uzay Kaskı', icon: '👩‍🚀', cost: 40 },
-  { id: 'wizard', label: 'Büyücü', icon: '🧙', cost: 35 }
+  { id: 'crown', label: 'Altın Taç', icon: '👑', cost: 0 },
+  { id: 'astro', label: 'Uzay Kaskı', icon: '👩‍🚀', cost: 25 },
+  { id: 'wizard', label: 'Büyücü', icon: '🧙', cost: 25 }
 ];
 
 export const BACK_CATALOG: CatalogItem<BackId>[] = [
@@ -23,11 +39,59 @@ export const BACK_CATALOG: CatalogItem<BackId>[] = [
   { id: 'bat_wings', label: 'Yarasa Kanadı', icon: '🦇', cost: 0 },
   { id: 'wings', label: 'Melek Kanadı', icon: '🧚', cost: 0 },
   { id: 'backpack', label: 'Okul Çantası', icon: '🎒', cost: 0 },
-  { id: 'jetpack', label: 'Roket Çanta', icon: '🚀', cost: 45 }
+  { id: 'jetpack', label: 'Roket Çanta', icon: '🚀', cost: 30 }
+];
+
+export interface AvatarAgeSpec {
+  id: AvatarAgeId;
+  label: string;
+  icon: string;
+  scale: number;
+  headScaleBoost: number;
+  nametagY: number;
+  chatY: number;
+}
+
+export const AVATAR_AGE_CATALOG: AvatarAgeSpec[] = [
+  { id: 'baby', label: 'Bebek', icon: '👶', scale: 0.56, headScaleBoost: 1.22, nametagY: 1.56, chatY: 2.04 },
+  { id: 'kid', label: 'Çocuk', icon: '🧒', scale: 0.80, headScaleBoost: 1.08, nametagY: 2.02, chatY: 2.52 },
+  { id: 'teen', label: 'Genç', icon: '🧑', scale: 0.96, headScaleBoost: 1.00, nametagY: 2.38, chatY: 2.88 },
+  { id: 'adult', label: 'Yetişkin', icon: '👩', scale: 1.12, headScaleBoost: 0.96, nametagY: 2.74, chatY: 3.26 }
+];
+
+export interface FaceEmotionSpec {
+  id: FaceEmotionId;
+  label: string;
+  icon: string;
+  pauseAutoBlink: boolean;
+}
+
+export const FACE_EMOTION_CATALOG: FaceEmotionSpec[] = [
+  { id: 'normal', label: 'Normal', icon: '🙂', pauseAutoBlink: false },
+  { id: 'happy', label: 'Mutlu', icon: '😄', pauseAutoBlink: true },
+  { id: 'shocked', label: 'Şok!', icon: '😱', pauseAutoBlink: false },
+  { id: 'crying', label: 'Ağla', icon: '😭', pauseAutoBlink: true },
+  { id: 'angry', label: 'Kızgın', icon: '😡', pauseAutoBlink: false },
+  { id: 'star', label: 'Yıldız', icon: '🤩', pauseAutoBlink: false },
+  { id: 'heart', label: 'Kalp', icon: '😍', pauseAutoBlink: false }
+];
+
+export const WEATHER_CATALOG: { id: WeatherId; label: string; icon: string }[] = [
+  { id: 'sunny', label: 'Güneşli', icon: '☀️' },
+  { id: 'snow', label: 'Kar Yağışı', icon: '❄️' },
+  { id: 'rain', label: 'Yağmur', icon: '🌧️' },
+  { id: 'tornado', label: 'Tornado!', icon: '🌪️' }
 ];
 
 export const RP_ITEM_CATALOG: { id: HeldItemId; label: string; icon: string; actionLabel: string }[] = [
   { id: 'none', label: 'Boş El', icon: '✋', actionLabel: '' },
+  { id: 'stroller', label: 'Bebek Arabası', icon: '🛒', actionLabel: 'Pusetle Gezdir!' },
+  { id: 'baby', label: 'Kundaklı Bebek', icon: '👶', actionLabel: 'Bebeği Salla!' },
+  { id: 'food_tray', label: 'Fast-Food Tepsi', icon: '🍔', actionLabel: 'Servis Yap & Ye!' },
+  { id: 'wand', label: 'Prenses Asası', icon: '🪄', actionLabel: 'Sihir Yap!' },
+  { id: 'syringe', label: 'Doktor İğnesi', icon: '💉', actionLabel: 'Aşı & İyileştir!' },
+  { id: 'money_bag', label: 'Altın Çuvalı', icon: '💰', actionLabel: 'Altın Saç!' },
+  { id: 'cctv_tablet', label: 'CCTV Tableti', icon: '📹', actionLabel: 'Kameraları Aç!' },
   { id: 'flashlight', label: 'El Feneri', icon: '🔦', actionLabel: 'Işığı Aç/Kapa' },
   { id: 'pizza', label: 'Pizza Kutusu', icon: '🍕', actionLabel: 'Dilim Ye & Paylaş' },
   { id: 'skateboard', label: 'Kaykay', icon: '🛹', actionLabel: '360° Ollie!' },
@@ -40,12 +104,305 @@ export const RP_ITEM_CATALOG: { id: HeldItemId; label: string; icon: string; act
 
 export const VEHICLE_CATALOG: { id: VehicleId; label: string; icon: string; speed: number; cost: number; color: string }[] = [
   { id: 'none', label: 'Yürüyerek', icon: '🚶', speed: 8.6, cost: 0, color: '#ffffff' },
+  { id: 'gold_limo', label: 'Altın VIP Limuzin', icon: '👑', speed: 18.5, cost: 0, color: '#FACC15' },
   { id: 'monster_truck', label: 'Canavar Kamyon', icon: '🚚', speed: 17.5, cost: 0, color: '#1E293B' },
   { id: 'cyber_car', label: 'Mor Uçan Araba', icon: '🚀', speed: 19.5, cost: 0, color: '#9B6BFF' },
   { id: 'scooter', label: 'Scooter', icon: '🛴', speed: 13.5, cost: 0, color: '#FFD23F' },
   { id: 'suv', label: 'Aile SUV', icon: '🚙', speed: 15.0, cost: 0, color: '#4D96FF' },
   { id: 'sport', label: 'Spor Araba', icon: '🏎️', speed: 18.0, cost: 0, color: '#FF4757' },
   { id: 'police', label: 'Polis Arabası', icon: '🚓', speed: 17.5, cost: 0, color: '#1E293B' }
+];
+
+export interface RpRolePreset {
+  id: Exclude<RpRoleId, 'none'>;
+  label: string;
+  icon: string;
+  badgeColor: string;
+  tagline: string;
+  defaultAge: AvatarAgeId;
+  defaultFace: FaceEmotionId;
+  outfit: Pick<
+    AvatarConfig,
+    'shirtColor' | 'pantsColor' | 'hairColor' | 'hairStyle' | 'hat' | 'back' | 'glasses' | 'bubblegum'
+  >;
+  heldItem: HeldItemId;
+  vehicle: VehicleId;
+  recommendedPlace: TeleportPlaceId;
+}
+
+export const RP_ROLE_CATALOG: RpRolePreset[] = [
+  {
+    id: 'good_princess',
+    label: 'İyi Prenses',
+    icon: '👑',
+    badgeColor: '#FF6B9D',
+    tagline: 'Işıltılı asa ve melek kanatlarıyla herkesi mutlu et!',
+    defaultAge: 'teen',
+    defaultFace: 'star',
+    outfit: { shirtColor: '#FF6B9D', pantsColor: '#FFFFFF', hairColor: '#FFD23F', hairStyle: 'space_buns', hat: 'crown', back: 'wings', glasses: false, bubblegum: false },
+    heldItem: 'wand',
+    vehicle: 'gold_limo',
+    recommendedPlace: 'house'
+  },
+  {
+    id: 'evil_princess',
+    label: 'Kötü Prenses',
+    icon: '😈',
+    badgeColor: '#7C3AED',
+    tagline: 'Kromi tahtı ve yarasa kanatlarıyla kasabayı şaşırt!',
+    defaultAge: 'teen',
+    defaultFace: 'angry',
+    outfit: { shirtColor: '#1E1B2E', pantsColor: '#C084FC', hairColor: '#C8A2FF', hairStyle: 'space_buns', hat: 'jester_ears', back: 'bat_wings', glasses: true, bubblegum: true },
+    heldItem: 'wand',
+    vehicle: 'monster_truck',
+    recommendedPlace: 'house'
+  },
+  {
+    id: 'rich_family',
+    label: 'Zengin Aile',
+    icon: '💎',
+    badgeColor: '#F59E0B',
+    tagline: 'Altın malikâne, VIP limuzin ve gizli elmas kasası!',
+    defaultAge: 'adult',
+    defaultFace: 'star',
+    outfit: { shirtColor: '#FFFFFF', pantsColor: '#FFD23F', hairColor: '#5C3D2E', hairStyle: 'space_buns', hat: 'crown', back: 'none', glasses: true, bubblegum: false },
+    heldItem: 'money_bag',
+    vehicle: 'gold_limo',
+    recommendedPlace: 'house'
+  },
+  {
+    id: 'mom',
+    label: 'Anne',
+    icon: '🤱',
+    badgeColor: '#EC4899',
+    tagline: 'Bebeğini pusetle gezdir, sıcak yuva kur!',
+    defaultAge: 'adult',
+    defaultFace: 'heart',
+    outfit: { shirtColor: '#FF6B9D', pantsColor: '#FFFFFF', hairColor: '#5C3D2E', hairStyle: 'space_buns', hat: 'none', back: 'none', glasses: false, bubblegum: false },
+    heldItem: 'stroller',
+    vehicle: 'suv',
+    recommendedPlace: 'hospital'
+  },
+  {
+    id: 'dad',
+    label: 'Baba',
+    icon: '👨',
+    badgeColor: '#2563EB',
+    tagline: 'Aile SUV sürücüsü, süper kahraman baba!',
+    defaultAge: 'adult',
+    defaultFace: 'happy',
+    outfit: { shirtColor: '#4D96FF', pantsColor: '#1E1B2E', hairColor: '#5C3D2E', hairStyle: 'short', hat: 'cap', back: 'none', glasses: true, bubblegum: false },
+    heldItem: 'baby',
+    vehicle: 'suv',
+    recommendedPlace: 'house'
+  },
+  {
+    id: 'naughty_student',
+    label: 'Yaramaz Öğrenci',
+    icon: '😜',
+    badgeColor: '#FF8C42',
+    tagline: 'Derste şaka yap, kaykayla kaç, dondurma kap!',
+    defaultAge: 'kid',
+    defaultFace: 'shocked',
+    outfit: { shirtColor: '#FF8C42', pantsColor: '#1E1B2E', hairColor: '#5C3D2E', hairStyle: 'short', hat: 'reversed_cap', back: 'backpack', glasses: false, bubblegum: true },
+    heldItem: 'skateboard',
+    vehicle: 'scooter',
+    recommendedPlace: 'school'
+  },
+  {
+    id: 'teacher',
+    label: 'Öğretmen',
+    icon: '👩‍🏫',
+    badgeColor: '#10B981',
+    tagline: 'Akıllı tahtayı aç, okul zilini çal ve yıldız dağıt!',
+    defaultAge: 'adult',
+    defaultFace: 'normal',
+    outfit: { shirtColor: '#4CD97B', pantsColor: '#1E1B2E', hairColor: '#5C3D2E', hairStyle: 'space_buns', hat: 'none', back: 'none', glasses: true, bubblegum: false },
+    heldItem: 'whistle',
+    vehicle: 'suv',
+    recommendedPlace: 'school'
+  },
+  {
+    id: 'police',
+    label: 'Polis',
+    icon: '👮',
+    badgeColor: '#1D4ED8',
+    tagline: 'Canlı CCTV kameraları izle, hırsızı yakala!',
+    defaultAge: 'adult',
+    defaultFace: 'angry',
+    outfit: { shirtColor: '#4D96FF', pantsColor: '#1E1B2E', hairColor: '#1E1E24', hairStyle: 'short', hat: 'cap', back: 'none', glasses: true, bubblegum: false },
+    heldItem: 'cctv_tablet',
+    vehicle: 'police',
+    recommendedPlace: 'police'
+  },
+  {
+    id: 'thief',
+    label: 'Hırsız',
+    icon: '🥷',
+    badgeColor: '#334155',
+    tagline: 'Altın çuvalını kap, gizli kasayı aç, kameradan saklan!',
+    defaultAge: 'teen',
+    defaultFace: 'shocked',
+    outfit: { shirtColor: '#1E1B2E', pantsColor: '#312A48', hairColor: '#1E1E24', hairStyle: 'short', hat: 'reversed_cap', back: 'backpack', glasses: true, bubblegum: false },
+    heldItem: 'money_bag',
+    vehicle: 'scooter',
+    recommendedPlace: 'bank'
+  },
+  {
+    id: 'doctor_nurse',
+    label: 'Doktor / Hemşire',
+    icon: '🩺',
+    badgeColor: '#06B6D4',
+    tagline: 'Röntgen çek, şırıngayla iyileştir, acil ışığını yak!',
+    defaultAge: 'adult',
+    defaultFace: 'happy',
+    outfit: { shirtColor: '#FFFFFF', pantsColor: '#4D96FF', hairColor: '#5C3D2E', hairStyle: 'space_buns', hat: 'none', back: 'none', glasses: true, bubblegum: false },
+    heldItem: 'syringe',
+    vehicle: 'suv',
+    recommendedPlace: 'hospital'
+  },
+  {
+    id: 'baker_grocer',
+    label: 'Fırıncı / Marketçi',
+    icon: '🥐',
+    badgeColor: '#EA580C',
+    tagline: 'Mini Markette kasa yönet, sıcak donutlar pişir!',
+    defaultAge: 'adult',
+    defaultFace: 'happy',
+    outfit: { shirtColor: '#FF8C42', pantsColor: '#FFFFFF', hairColor: '#5C3D2E', hairStyle: 'short', hat: 'cap', back: 'none', glasses: false, bubblegum: false },
+    heldItem: 'food_tray',
+    vehicle: 'scooter',
+    recommendedPlace: 'bank'
+  }
+];
+
+export type StoryTrigger =
+  | { type: 'equip_role'; roleId: Exclude<RpRoleId, 'none'> }
+  | { type: 'set_face'; emotion: FaceEmotionId }
+  | { type: 'use_item'; itemId: HeldItemId }
+  | { type: 'reach_place'; place: TeleportPlaceId; radius?: number }
+  | { type: 'interact_station'; stationId: string }
+  | { type: 'set_villa'; style: VillaStyleId }
+  | { type: 'open_cctv' }
+  | { type: 'emote'; emote: EmoteType };
+
+export interface RpStoryStep {
+  id: string;
+  label: string;
+  hint: string;
+  quickPlace?: TeleportPlaceId;
+  trigger: StoryTrigger;
+}
+
+export interface RpStoryScenario {
+  id:
+    | 'anne_oldum'
+    | 'iyi_vs_kotu_prenses'
+    | 'okulda_yaramazlik'
+    | 'zengin_ailenin_altin_evi'
+    | 'gizli_kamerada_hirsiz'
+    | 'mini_market_patronu';
+  title: string;
+  icon: string;
+  accent: string;
+  summary: string;
+  starterRole: Exclude<RpRoleId, 'none'>;
+  starterPlace: TeleportPlaceId;
+  rewardStars: number;
+  steps: RpStoryStep[];
+}
+
+export const RP_STORY_SCENARIOS: RpStoryScenario[] = [
+  {
+    id: 'anne_oldum',
+    title: 'Anne Oldum!',
+    icon: '🍼',
+    accent: '#EC4899',
+    summary: 'Hastanede bebeğini al, pusetle eve dön ve sıcacık aile günü yaşa!',
+    starterRole: 'mom',
+    starterPlace: 'hospital',
+    rewardStars: 30,
+    steps: [
+      { id: 'm1', label: 'Hastane yatağında kontrol yaptır', hint: 'Hastane içinde [E] bas', quickPlace: 'hospital', trigger: { type: 'interact_station', stationId: 'hosp_bed' } },
+      { id: 'm2', label: 'Kundaklı Bebeği kucağına al ve salla', hint: 'Çantadan 👶 Bebek seç ve [F] bas', trigger: { type: 'use_item', itemId: 'baby' } },
+      { id: 'm3', label: 'Villana dön ve buzdolabından sürpriz çıkar', hint: 'Villa 1. kat buzdolabında [E] bas', quickPlace: 'house', trigger: { type: 'interact_station', stationId: 'villa_fridge' } }
+    ]
+  },
+  {
+    id: 'iyi_vs_kotu_prenses',
+    title: 'İyi vs Kötü Prenses',
+    icon: '👑',
+    accent: '#A855F7',
+    summary: 'İyi Prenses olarak sihir yap, sonra Kötü Prenses olup havuza kay!',
+    starterRole: 'good_princess',
+    starterPlace: 'house',
+    rewardStars: 35,
+    steps: [
+      { id: 'p1', label: 'Prenses Asasıyla sihir yap!', hint: '🪄 Asa elindeyken [F] tuşuna bas', trigger: { type: 'use_item', itemId: 'wand' } },
+      { id: 'p2', label: 'Kötü Prenses rolüne dönüş!', hint: 'Telefon -> Rollerden 😈 Kötü Prenses seç', trigger: { type: 'equip_role', roleId: 'evil_princess' } },
+      { id: 'p3', label: 'Üst kat balkon kaydırağından havuza atla!', hint: '2. kat balkon kaydırağında [E] bas', quickPlace: 'house', trigger: { type: 'interact_station', stationId: 'villa_slide' } }
+    ]
+  },
+  {
+    id: 'okulda_yaramazlik',
+    title: 'Okulda Yaramazlık!',
+    icon: '🏫',
+    accent: '#FF8C42',
+    summary: 'Piko Okuluna gir, yaramazlık şakası yap ve okul zilini çal!',
+    starterRole: 'naughty_student',
+    starterPlace: 'school',
+    rewardStars: 30,
+    steps: [
+      { id: 's1', label: 'Okul içinde 🤡 Yaramazlık Şakası butonuna bas!', hint: 'Piko Okulu sağ köşede [E] bas', quickPlace: 'school', trigger: { type: 'interact_station', stationId: 'sch_prank' } },
+      { id: 's2', label: '😱 Şok Oldum yüzü yap!', hint: 'Avatar / Yüz İfadelerinden 😱 seç', trigger: { type: 'set_face', emotion: 'shocked' } },
+      { id: 's3', label: 'Okul zilini çalıp teneffüs başlat!', hint: 'Okul sol köşedeki zilde [E] bas', quickPlace: 'school', trigger: { type: 'interact_station', stationId: 'sch_bell' } }
+    ]
+  },
+  {
+    id: 'zengin_ailenin_altin_evi',
+    title: 'Zengin Ailenin Altın Evi',
+    icon: '💰',
+    accent: '#F59E0B',
+    summary: 'Altın Malikâneyi kur, altın saç ve gizli elmas kasasını aç!',
+    starterRole: 'rich_family',
+    starterPlace: 'house',
+    rewardStars: 40,
+    steps: [
+      { id: 'r1', label: 'Altın Çuvalından altın parıltısı saç!', hint: '💰 Altın Çuvalı elindeyken [F] bas', trigger: { type: 'use_item', itemId: 'money_bag' } },
+      { id: 'r2', label: '2. katta Köpüklü Jakuzi keyfi yap', hint: 'Villanın üst katında jakuzide [E] bas', quickPlace: 'house', trigger: { type: 'interact_station', stationId: 'villa_jacuzzi' } },
+      { id: 'r3', label: 'Gizli Kitaplığı aç ve Altın Kasadan Elması al!', hint: '2. kat kitaplık -> Altın Kasa [E]', trigger: { type: 'interact_station', stationId: 'villa_safe' } }
+    ]
+  },
+  {
+    id: 'gizli_kamerada_hirsiz',
+    title: 'Gizli Kamerada Hırsız!',
+    icon: '📹',
+    accent: '#2563EB',
+    summary: 'Canlı CCTV Güvenlik Kamerasını aç, sireni çal ve hırsızı yakala!',
+    starterRole: 'police',
+    starterPlace: 'police',
+    rewardStars: 40,
+    steps: [
+      { id: 'c1', label: 'Canlı CCTV Güvenlik Kameralarını izle!', hint: '📱 Telefon -> CCTV veya 📹 Tablet [F]', trigger: { type: 'open_cctv' } },
+      { id: 'c2', label: 'Polis Merkezinde alarm sirenini çalıştır!', hint: 'Karakolda siren masasında [E] bas', quickPlace: 'police', trigger: { type: 'interact_station', stationId: 'pol_siren' } },
+      { id: 'c3', label: 'Sabıka fotoğrafı çek!', hint: 'Karakolda 📸 Fotoğraf istasyonunda [E] bas', quickPlace: 'police', trigger: { type: 'interact_station', stationId: 'pol_mugshot' } }
+    ]
+  },
+  {
+    id: 'mini_market_patronu',
+    title: 'Mini Market & Fırın Patronu',
+    icon: '🍩',
+    accent: '#10B981',
+    summary: 'Mini Markete gir, sıcak donut pişir, kasadan ödeme al ve zengin ol!',
+    starterRole: 'baker_grocer',
+    starterPlace: 'bank',
+    rewardStars: 35,
+    steps: [
+      { id: 'b1', label: 'Çılgın Fırıncı Donut Fırınında donut pişir!', hint: 'Mini Market sağ arka fırında [E] bas', quickPlace: 'bank', trigger: { type: 'interact_station', stationId: 'mkt_bakery' } },
+      { id: 'b2', label: 'Fast-Food Tepsisi ile servis yap!', hint: '🍔 Tepsi elindeyken [F] bas', trigger: { type: 'use_item', itemId: 'food_tray' } },
+      { id: 'b3', label: 'Süpermarket Kasasında müşteri ödemesi al!', hint: 'Mini Market sol ön kasada [E] bas', quickPlace: 'bank', trigger: { type: 'interact_station', stationId: 'mkt_cashier' } }
+    ]
+  }
 ];
 
 export interface AiChallenge {
@@ -83,19 +440,19 @@ export const AI_DIRECTOR_CHALLENGES: AiChallenge[] = [
     reward: 20
   },
   {
-    title: '🧚 Gökyüzü Meleği & Lav Parkuru!',
-    quote: 'Bugün melek kanatlarını ve altın tacını tak, Mor Uçan Araba ile hava at ve Lav Parkurunda rekor kır!',
+    title: '👑 Altın Prenses & VIP Limuzin Günü!',
+    quote: 'Bugün Altın Tacını ve Melek Kanatlarını tak, Altın VIP Limuzin ile kasabada tur at ve Mini Marketten donut ısmarla!',
     outfit: {
       shirtColor: '#FF6B9D',
       pantsColor: '#FFFFFF',
       hairColor: '#FFD23F',
       hairStyle: 'space_buns',
-      hat: 'jester_ears',
+      hat: 'crown',
       back: 'wings',
-      glasses: true,
-      bubblegum: true
+      glasses: false,
+      bubblegum: false
     },
-    vehicle: 'cyber_car',
+    vehicle: 'gold_limo',
     reward: 25
   },
   {
@@ -111,7 +468,7 @@ export const AI_DIRECTOR_CHALLENGES: AiChallenge[] = [
       glasses: false,
       bubblegum: true
     },
-    vehicle: 'monster_truck',
+    vehicle: 'cyber_car',
     reward: 20
   }
 ];
@@ -135,8 +492,8 @@ export const FURNITURE_CATALOG: CatalogItem<FurnitureId>[] = [
   { id: 'lamp', label: 'Lambader', icon: '💡', cost: 0 },
   { id: 'plant', label: 'Çiçek', icon: '🪴', cost: 0 },
   { id: 'rug', label: 'Halı', icon: '🟣', cost: 0 },
-  { id: 'trampoline', label: 'Ev Trambolini', icon: '🤸', cost: 15 },
-  { id: 'star_lamp', label: 'Yıldız Lamba', icon: '⭐', cost: 20 }
+  { id: 'trampoline', label: 'Ev Trambolini', icon: '🤸', cost: 0 },
+  { id: 'star_lamp', label: 'Yıldız Lamba', icon: '⭐', cost: 0 }
 ];
 
 export const PARKOUR_BLOCK_CATALOG: { id: ParkourBlockType; label: string; icon: string; defaultColor: string }[] = [

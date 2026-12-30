@@ -1,0 +1,380 @@
+import * as THREE from 'three';
+import type { ParkourBlock, ParkourBlockType, ParkourData } from '../../../shared/types';
+import { STARTER_PARKOUR } from '../data/presets';
+
+const STORAGE_KEY = 'piko_world_parkour_v1';
+export const PARKOUR_ORIGIN = new THREE.Vector3(0, 48, 0);
+
+interface RuntimeBlock {
+  data: ParkourBlock;
+  mesh: THREE.Group;
+  basePos: THREE.Vector3;
+  currentPos: THREE.Vector3;
+  collected?: boolean;
+}
+
+export class ParkourSystem {
+  public readonly group = new THREE.Group();
+  public data: ParkourData;
+  private runtimeBlocks: RuntimeBlock[] = [];
+
+  // Play state
+  public spawnPos = new THREE.Vector3(0, 49.4, 0);
+  public checkpointPos = new THREE.Vector3(0, 49.4, 0);
+  public startTime = 0;
+  public finished = false;
+  public elapsedSec = 0;
+
+  // UGC Builder helpers
+  private gridHelper: THREE.GridHelper;
+  private buildPlane: THREE.Mesh;
+  private ghostGroup = new THREE.Group();
+  public buildY = 0;
+  public selectedType: ParkourBlockType = 'platform';
+  public selectedColor = '#4D96FF';
+  public deleteMode = false;
+
+  private animTime = 0;
+
+  constructor() {
+    this.data = this.load();
+
+    this.gridHelper = new THREE.GridHelper(64, 32, '#ffd23f', '#ffffff');
+    this.gridHelper.position.set(PARKOUR_ORIGIN.x, PARKOUR_ORIGIN.y + 0.05, PARKOUR_ORIGIN.z - 22);
+    this.gridHelper.visible = false;
+    this.group.add(this.gridHelper);
+
+    this.buildPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(72, 72),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    this.buildPlane.rotation.x = -Math.PI / 2;
+    this.buildPlane.position.set(PARKOUR_ORIGIN.x, PARKOUR_ORIGIN.y, PARKOUR_ORIGIN.z - 22);
+    this.group.add(this.buildPlane);
+
+    this.ghostGroup.visible = false;
+    this.group.add(this.ghostGroup);
+    this.rebuildGhost();
+    this.rebuildCourse();
+  }
+
+  private load(): ParkourData {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as ParkourData;
+        if (parsed && parsed.schemaVersion === 1 && Array.isArray(parsed.blocks) && parsed.blocks.length > 0) {
+          return parsed;
+        }
+      }
+    } catch {
+      // fallback
+    }
+    return structuredClone(STARTER_PARKOUR);
+  }
+
+  public save() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
+    } catch {
+      // ignore
+    }
+  }
+
+  public resetToStarter() {
+    this.data = structuredClone(STARTER_PARKOUR);
+    this.save();
+    this.rebuildCourse();
+  }
+
+  public exportShareCode(): string {
+    const json = JSON.stringify(this.data);
+    return btoa(unescape(encodeURIComponent(json)));
+  }
+
+  public importShareCode(code: string): boolean {
+    try {
+      const json = decodeURIComponent(escape(atob(code.trim())));
+      const parsed = JSON.parse(json) as ParkourData;
+      if (parsed && parsed.schemaVersion === 1 && Array.isArray(parsed.blocks) && parsed.blocks.length > 0 && parsed.blocks.length <= 120) {
+        this.data = parsed;
+        this.save();
+        this.rebuildCourse();
+        return true;
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  }
+
+  public setBuildMode(enabled: boolean) {
+    this.gridHelper.visible = enabled;
+    this.ghostGroup.visible = enabled && !this.deleteMode;
+    this.updateBuildHeight(this.buildY);
+  }
+
+  public updateBuildHeight(y: number) {
+    this.buildY = Math.max(0, Math.min(24, y));
+    this.gridHelper.position.y = PARKOUR_ORIGIN.y + this.buildY + 0.05;
+    this.buildPlane.position.y = PARKOUR_ORIGIN.y + this.buildY;
+  }
+
+  public setTool(type: ParkourBlockType, color: string, deleteMode: boolean) {
+    this.selectedType = type;
+    this.selectedColor = color;
+    this.deleteMode = deleteMode;
+    this.rebuildGhost();
+  }
+
+  private rebuildGhost() {
+    this.ghostGroup.clear();
+    this.ghostGroup.add(this.createBlockMesh(this.selectedType, this.selectedColor, true));
+  }
+
+  public updateGhostFromRay(raycaster: THREE.Raycaster, active: boolean) {
+    if (!active || this.deleteMode) {
+      this.ghostGroup.visible = false;
+      return;
+    }
+    const hits = raycaster.intersectObject(this.buildPlane);
+    if (hits.length > 0) {
+      const p = hits[0].point;
+      const gx = Math.round((p.x - PARKOUR_ORIGIN.x) / 2) * 2;
+      const gz = Math.round((p.z - PARKOUR_ORIGIN.z) / 2) * 2;
+      this.ghostGroup.position.set(PARKOUR_ORIGIN.x + gx, PARKOUR_ORIGIN.y + this.buildY, PARKOUR_ORIGIN.z + gz);
+      this.ghostGroup.visible = true;
+    } else {
+      this.ghostGroup.visible = false;
+    }
+  }
+
+  public handleBuildClick(raycaster: THREE.Raycaster, forceDelete: boolean): 'placed' | 'deleted' | 'none' {
+    if (forceDelete || this.deleteMode) {
+      const targets = this.runtimeBlocks.map((b) => b.mesh);
+      const hits = raycaster.intersectObjects(targets, true);
+      if (hits.length > 0) {
+        let obj: THREE.Object3D | null = hits[0].object;
+        while (obj && !obj.userData.parkourBlockId) {
+          obj = obj.parent;
+        }
+        if (obj?.userData.parkourBlockId && this.data.blocks.length > 1) {
+          const id = obj.userData.parkourBlockId as string;
+          this.data.blocks = this.data.blocks.filter((b) => b.id !== id);
+          this.save();
+          this.rebuildCourse();
+          return 'deleted';
+        }
+      }
+      return 'none';
+    }
+
+    const hits = raycaster.intersectObject(this.buildPlane);
+    if (hits.length > 0 && this.data.blocks.length < 120) {
+      const p = hits[0].point;
+      const gx = Math.round((p.x - PARKOUR_ORIGIN.x) / 2) * 2;
+      const gz = Math.round((p.z - PARKOUR_ORIGIN.z) / 2) * 2;
+      const block: ParkourBlock = {
+        id: 'pb_' + Math.random().toString(36).slice(2, 8),
+        type: this.selectedType,
+        pos: [gx, this.buildY, gz],
+        color: this.selectedColor
+      };
+      this.data.blocks.push(block);
+      this.save();
+      this.rebuildCourse();
+      return 'placed';
+    }
+    return 'none';
+  }
+
+  public startRun() {
+    this.finished = false;
+    this.startTime = performance.now();
+    this.elapsedSec = 0;
+
+    // Pick first solid platform as spawn
+    const first = this.runtimeBlocks.find((b) => b.data.type === 'platform') || this.runtimeBlocks[0];
+    if (first) {
+      this.spawnPos.set(first.basePos.x, first.basePos.y + 1.2, first.basePos.z);
+    } else {
+      this.spawnPos.set(PARKOUR_ORIGIN.x, PARKOUR_ORIGIN.y + 1.2, PARKOUR_ORIGIN.z);
+    }
+    this.checkpointPos.copy(this.spawnPos);
+
+    for (const b of this.runtimeBlocks) {
+      if (b.data.type === 'star') {
+        b.collected = false;
+        b.mesh.visible = true;
+      }
+    }
+  }
+
+  public rebuildCourse() {
+    for (const b of this.runtimeBlocks) {
+      this.group.remove(b.mesh);
+    }
+    this.runtimeBlocks = [];
+
+    for (const block of this.data.blocks) {
+      const mesh = this.createBlockMesh(block.type, block.color, false);
+      const basePos = new THREE.Vector3(
+        PARKOUR_ORIGIN.x + block.pos[0],
+        PARKOUR_ORIGIN.y + block.pos[1],
+        PARKOUR_ORIGIN.z + block.pos[2]
+      );
+      mesh.position.copy(basePos);
+      mesh.userData.parkourBlockId = block.id;
+      this.group.add(mesh);
+      this.runtimeBlocks.push({
+        data: block,
+        mesh,
+        basePos,
+        currentPos: basePos.clone(),
+        collected: false
+      });
+    }
+  }
+
+  public update(dt: number) {
+    this.animTime += dt;
+    if (!this.finished && this.startTime > 0) {
+      this.elapsedSec = (performance.now() - this.startTime) / 1000;
+    }
+
+    for (const b of this.runtimeBlocks) {
+      if (b.data.type === 'moving') {
+        const offsetX = Math.sin(this.animTime * 1.8 + b.basePos.z * 0.25) * 3.2;
+        b.currentPos.set(b.basePos.x + offsetX, b.basePos.y, b.basePos.z);
+        b.mesh.position.copy(b.currentPos);
+      } else if (b.data.type === 'star' && !b.collected) {
+        b.mesh.rotation.y += dt * 2.8;
+        b.mesh.position.y = b.basePos.y + Math.sin(this.animTime * 4) * 0.25;
+      }
+    }
+  }
+
+  public resolvePhysics(
+    playerPos: THREE.Vector3,
+    velY: number,
+    callbacks: {
+      onTrampoline: () => void;
+      onCheckpoint: (pos: THREE.Vector3) => void;
+      onStar: () => void;
+      onFinish: (timeSec: number) => void;
+      onFall: () => void;
+    }
+  ): { groundY: number | null; carryDeltaX: number } {
+    let groundY: number | null = null;
+    const carryDeltaX = 0;
+
+    for (const b of this.runtimeBlocks) {
+      const dx = Math.abs(playerPos.x - b.currentPos.x);
+      const dz = Math.abs(playerPos.z - b.currentPos.z);
+
+      if (b.data.type === 'platform' || b.data.type === 'moving' || b.data.type === 'trampoline') {
+        const half = 1.65;
+        const topY = b.currentPos.y + 0.4;
+        if (dx < half && dz < half && playerPos.y >= topY - 0.85 && playerPos.y <= topY + 0.5 && velY <= 0.5) {
+          if (groundY === null || topY > groundY) {
+            groundY = topY;
+          }
+          if (b.data.type === 'trampoline' && playerPos.y <= topY + 0.2) {
+            callbacks.onTrampoline();
+          }
+        }
+      } else if (b.data.type === 'checkpoint') {
+        if (dx < 1.5 && dz < 1.5 && Math.abs(playerPos.y - b.currentPos.y) < 2.2) {
+          const newCp = new THREE.Vector3(b.currentPos.x, b.currentPos.y + 0.7, b.currentPos.z);
+          if (this.checkpointPos.distanceTo(newCp) > 0.6) {
+            this.checkpointPos.copy(newCp);
+            callbacks.onCheckpoint(newCp);
+          }
+        }
+      } else if (b.data.type === 'star' && !b.collected) {
+        if (playerPos.distanceTo(new THREE.Vector3(b.currentPos.x, b.currentPos.y - 0.7, b.currentPos.z)) < 1.6) {
+          b.collected = true;
+          b.mesh.visible = false;
+          callbacks.onStar();
+        }
+      } else if (b.data.type === 'finish' && !this.finished) {
+        if (dx < 1.9 && dz < 1.9 && Math.abs(playerPos.y - b.currentPos.y) < 2.6) {
+          this.finished = true;
+          callbacks.onFinish(this.elapsedSec);
+        }
+      }
+    }
+
+    // Fell below parkour sky floor
+    if (playerPos.y < PARKOUR_ORIGIN.y - 10) {
+      callbacks.onFall();
+    }
+
+    return { groundY, carryDeltaX };
+  }
+
+  private createBlockMesh(type: ParkourBlockType, color: string, isGhost: boolean): THREE.Group {
+    const g = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({
+      color,
+      roughness: 0.42,
+      transparent: isGhost,
+      opacity: isGhost ? 0.55 : 1
+    });
+
+    if (type === 'platform' || type === 'moving') {
+      const box = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.75, 2.8), mat);
+      box.castShadow = !isGhost;
+      box.receiveShadow = !isGhost;
+      g.add(box);
+      const topTrim = new THREE.Mesh(
+        new THREE.BoxGeometry(2.5, 0.1, 2.5),
+        new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.35, transparent: isGhost, opacity: isGhost ? 0.5 : 0.9 })
+      );
+      topTrim.position.y = 0.38;
+      g.add(topTrim);
+    } else if (type === 'trampoline') {
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.55, 0.75, 20), mat);
+      base.castShadow = !isGhost;
+      g.add(base);
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(1.15, 0.15, 10, 20),
+        new THREE.MeshStandardMaterial({ color: '#ffe169', emissive: '#ffd23f', emissiveIntensity: 0.25 })
+      );
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.4;
+      g.add(ring);
+    } else if (type === 'checkpoint') {
+      const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08, 0.08, 2.2, 8),
+        new THREE.MeshStandardMaterial({ color: '#ffffff' })
+      );
+      pole.position.y = 1.1;
+      g.add(pole);
+      const flag = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.65, 0.12), mat);
+      flag.position.set(0.55, 1.85, 0);
+      g.add(flag);
+    } else if (type === 'star') {
+      const star = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.55, 0),
+        new THREE.MeshStandardMaterial({ color: '#ffd23f', emissive: '#ffb703', emissiveIntensity: 0.45 })
+      );
+      g.add(star);
+    } else if (type === 'finish') {
+      const arch = new THREE.Mesh(
+        new THREE.TorusGeometry(1.75, 0.24, 12, 28, Math.PI),
+        new THREE.MeshStandardMaterial({ color: '#ff5d9e', emissive: '#ff5d9e', emissiveIntensity: 0.35 })
+      );
+      arch.position.y = 0.2;
+      g.add(arch);
+      const crown = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.45, 0),
+        new THREE.MeshStandardMaterial({ color: '#ffd23f', emissive: '#ffd23f', emissiveIntensity: 0.5 })
+      );
+      crown.position.y = 2.2;
+      g.add(crown);
+    }
+
+    return g;
+  }
+}

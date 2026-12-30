@@ -122,6 +122,116 @@ export function buildGoldMansionTemplate(): THREE.Group {
     return m;
   };
 
+  // Reusable Gold Mansion Interior Decor Helpers!
+  const addChandelier = (prefix: string, bx: number, by: number, ceilBz: number, scale = 1.0) => {
+    const cg = new THREE.Group();
+    cg.name = `${prefix}Group`;
+    cg.position.set(...bPos(bx, by, ceilBz));
+    cg.scale.setScalar(scale);
+    const canopy = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.28, 0.08, 12), mGold);
+    canopy.position.y = -0.04;
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.62, 8), mGold);
+    stem.position.y = -0.35;
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 10), mGoldLt);
+    orb.position.y = -0.72;
+    cg.add(canopy, stem, orb);
+
+    for (const [ry, rad, count] of [
+      [-0.66, 0.68, 8],
+      [-0.42, 0.42, 4]
+    ] as [number, number, number][]) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(rad, 0.04, 8, 20), mGold);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = ry;
+      cg.add(ring);
+      for (let i = 0; i < count; i++) {
+        const a = (i / count) * Math.PI * 2;
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), mGlow);
+        bulb.position.set(Math.cos(a) * rad, ry + 0.08, Math.sin(a) * rad);
+        const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.075, 0), mGlass);
+        crystal.position.set(Math.cos(a) * rad, ry - 0.12, Math.sin(a) * rad);
+        cg.add(bulb, crystal);
+      }
+    }
+    root.add(cg);
+  };
+
+  const addGildedPainting = (
+    name: string,
+    bx: number,
+    by: number,
+    bz: number,
+    w: number,
+    h: number,
+    rotY: number,
+    drawFn: (ctx: CanvasRenderingContext2D, cw: number, ch: number) => void
+  ) => {
+    const pg = new THREE.Group();
+    pg.name = name;
+    pg.position.set(...bPos(bx, by, bz));
+    pg.rotation.y = rotY;
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.22, h + 0.22, 0.08), mGold);
+    pg.add(frame);
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 192;
+    drawFn(c.getContext('2d')!, 256, 192);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const art = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.4 }));
+    art.position.z = 0.045;
+    pg.add(art);
+    root.add(pg);
+  };
+
+  const addPlushCurtainPair = (prefix: string, winBx: number, innerBy: number, winBz: number, winW: number, winH: number) => {
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, winW + 0.92, 8), mGold);
+    rod.name = `${prefix}Rod`;
+    rod.rotation.z = Math.PI / 2;
+    rod.position.set(...bPos(winBx, innerBy + 0.1, winBz + winH / 2 + 0.16));
+    root.add(rod);
+    for (const side of [-1, 1]) {
+      addBox(`${prefix}Drape_${side}`, winBx + side * (winW / 2 + 0.15), innerBy + 0.12, winBz, 0.4, 0.14, winH + 0.52, mPink);
+      addBox(`${prefix}Tie_${side}`, winBx + side * (winW / 2 + 0.15), innerBy + 0.19, winBz - 0.18, 0.44, 0.06, 0.12, mGold);
+    }
+    addBox(`${prefix}Valance`, winBx, innerBy + 0.14, winBz + winH / 2 + 0.12, winW + 0.72, 0.12, 0.24, mHotPink);
+  };
+
+  const addGoldPlant = (name: string, bx: number, by: number, bz: number) => {
+    const pg = new THREE.Group();
+    pg.name = name;
+    pg.position.set(...bPos(bx, by, bz));
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.2, 0.42, 10), mGold);
+    pot.position.y = 0.21;
+    pg.add(pot);
+    const leafMat = new THREE.MeshStandardMaterial({ color: '#16a34a', roughness: 0.65 });
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), leafMat);
+      leaf.scale.set(1, 0.14, 1.35);
+      leaf.position.set(Math.cos(a) * 0.22, 0.58 + (i % 2) * 0.14, Math.sin(a) * 0.22);
+      leaf.rotation.set(0.55, a, 0);
+      pg.add(leaf);
+    }
+    root.add(pg);
+  };
+
+  const addGoldBarPyramid = (prefix: string, cx: number, cy: number, baseBz: number) => {
+    addBox(`${prefix}Pallet`, cx, cy, baseBz + 0.06, 1.35, 0.95, 0.12, mMahog);
+    let idx = 0;
+    for (let tier = 0; tier < 3; tier++) {
+      const n = 3 - tier;
+      for (let ix = 0; ix < n; ix++) {
+        for (let iy = 0; iy < 2; iy++) {
+          const bx = cx + (ix - (n - 1) / 2) * 0.4;
+          const by = cy + (iy - 0.5) * 0.3;
+          const bz = baseBz + 0.19 + tier * 0.14;
+          addBox(`${prefix}Bar_${idx++}`, bx, by, bz, 0.36, 0.22, 0.13, idx % 2 === 0 ? mGold : mGoldLt);
+        }
+      }
+    }
+  };
+
   // ==========================================================
   // A. FLOOR 1 STRUCTURE, RED CARPET STEPS, COLUMNS, FOUNTAIN, #09 SIGN
   // ==========================================================
@@ -303,6 +413,48 @@ export function buildGoldMansionTemplate(): THREE.Group {
     addSph(`Bowling_Ball_${idx}`, -2.2, byb as number, 1.12, 0.11, cm as THREE.Material);
   });
 
+  // 1F STORYBOOK LUXURY DECOR: Chandelier, Gilded Paintings, Plush Pink Curtains, Luxury Rug & Gold Plants!
+  addChandelier('F1_Chandelier_', -0.35, -0.35, 3.62, 1.05);
+  addBox('F1_LivingRug', -4.35, -0.2, 0.422, 3.5, 4.2, 0.016, mPink);
+  addBox('F1_LivingRugBorder', -4.35, -0.2, 0.42, 3.72, 4.42, 0.012, mGoldLt);
+  addPlushCurtainPair('F1_CurtainL_', -4.4, -5.2, 2.1, 2.8, 1.8);
+  addPlushCurtainPair('F1_CurtainR_', 4.4, -5.2, 2.1, 2.8, 1.8);
+  addGoldPlant('F1_Plant_1', -6.45, -4.55, 0.415);
+  addGoldPlant('F1_Plant_2', 2.35, -4.7, 0.415);
+  addGoldPlant('F1_Plant_3', 6.55, 1.75, 0.415);
+  addGildedPainting('F1_Painting_Crown', -7.14, -1.85, 2.28, 1.55, 1.15, Math.PI / 2, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#fdf2f8');
+    g.addColorStop(1, '#fce7f3');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#f59e0b';
+    ctx.font = '700 72px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('👑', w / 2, h * 0.56);
+    ctx.fillStyle = '#9d174d';
+    ctx.font = '700 22px Fredoka, sans-serif';
+    ctx.fillText('ALTIN SARAY', w / 2, h * 0.84);
+  });
+  addGildedPainting('F1_Painting_Garden', 7.14, 1.25, 2.15, 2.0, 1.3, -Math.PI / 2, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#bae6fd');
+    g.addColorStop(0.65, '#bbf7d0');
+    g.addColorStop(1, '#4ade80');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.arc(200, 44, 24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ff5d9e';
+    for (const fx of [48, 96, 152, 206]) {
+      ctx.beginPath();
+      ctx.arc(fx, 148, 12, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+
   // ==========================================================
   // D. BACKYARD DECK & INFINITY POOL
   // ==========================================================
@@ -402,6 +554,59 @@ export function buildGoldMansionTemplate(): THREE.Group {
   dia.scale.set(0.85, 1.3, 0.85);
   dia.position.set(...bPos(4.8, -0.8, 5.12));
   root.add(dia);
+
+  // 2F STORYBOOK LUXURY DECOR (ALL PREFIXED Floor2Cutaway_!): Chandeliers, Curtains, Nursery Mural/Clouds, Vault Gold Bars!
+  addChandelier('Floor2Cutaway_Chandelier2F_', -2.25, -0.85, 7.32, 1.0);
+  addChandelier('Floor2Cutaway_ChandelierVault_', 4.65, -0.8, 7.32, 0.65);
+  addPlushCurtainPair('Floor2Cutaway_CurtainL_', -4.4, -5.2, 5.65, 2.6, 1.75);
+  addPlushCurtainPair('Floor2Cutaway_CurtainC_', 0.0, -5.2, 5.65, 2.6, 1.75);
+  addPlushCurtainPair('Floor2Cutaway_CurtainR_', 4.4, -5.2, 5.65, 2.6, 1.75);
+  addGoldPlant('Floor2Cutaway_Plant_2F', -6.55, -4.55, 3.86);
+  addBox('Floor2Cutaway_VaultRug', 4.2, -0.5, 3.875, 3.2, 2.0, 0.016, mCarpet);
+  addGoldBarPyramid('Floor2Cutaway_VaultGold1_', 5.95, -3.65, 3.86);
+  addGoldBarPyramid('Floor2Cutaway_VaultGold2_', 6.05, 1.75, 3.86);
+
+  // Pastel Nursery Wall Mural + 3D Puffy Wall Clouds & Glowing Stars!
+  addGildedPainting('Floor2Cutaway_NurseryMural', 2.08, -4.32, 5.78, 1.45, 1.25, -Math.PI / 2, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#fbcfe8');
+    g.addColorStop(1, '#e0f2fe');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    ctx.font = '700 54px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('🌙✨🌈', w / 2, h * 0.52);
+    ctx.fillStyle = '#9d174d';
+    ctx.font = '700 22px Fredoka, sans-serif';
+    ctx.fillText('TATLI RÜYALAR', w / 2, h * 0.84);
+  });
+  for (const [cx, cy, cz] of [
+    [-1.15, -5.12, 6.82],
+    [1.05, -5.12, 6.76]
+  ]) {
+    addSph(`Floor2Cutaway_NurseryCloudA_${cx}`, cx, cy, cz, 0.24, mWhite, [1.5, 0.35, 0.9]);
+    addSph(`Floor2Cutaway_NurseryCloudB_${cx}`, cx - 0.26, cy, cz - 0.04, 0.18, mWhite, [1.2, 0.35, 0.85]);
+    addSph(`Floor2Cutaway_NurseryCloudC_${cx}`, cx + 0.26, cy, cz - 0.04, 0.18, mWhite, [1.2, 0.35, 0.85]);
+  }
+  for (const [sx, sy, sz] of [
+    [-0.45, -5.12, 6.95],
+    [0.42, -5.12, 6.88],
+    [-1.55, -5.12, 6.52],
+    [1.52, -5.12, 6.55]
+  ]) {
+    addSph(`Floor2Cutaway_NurseryStar_${sx}`, sx, sy, sz, 0.09, mGlow);
+  }
+  addGildedPainting('Floor2Cutaway_Painting_Piano', -7.14, -3.45, 5.75, 1.85, 1.3, Math.PI / 2, (ctx, w, h) => {
+    ctx.fillStyle = '#1e1b4b';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#fde047';
+    ctx.font = '700 58px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('🎹✨🎵', w / 2, h * 0.56);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '700 20px Fredoka, sans-serif';
+    ctx.fillText('YILDIZLI KONSER', w / 2, h * 0.84);
+  });
 
   // 2F Balcony Telescope & Curved Gold-Rimmed Water Slide!
   addCyl('Floor2Cutaway_TelescopeTripod', -3.6, 7.4, 4.45, 0.07, 1.15, mGold, 8);

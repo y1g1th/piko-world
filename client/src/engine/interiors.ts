@@ -1,5 +1,13 @@
 import * as THREE from 'three';
 import { getTownTextures } from './textures';
+import {
+  addAreaRug,
+  addHangingStringLights,
+  addInteriorWainscoting,
+  addPennantBunting,
+  addPottedMonstera,
+  addWallPoster
+} from './interiorDecor';
 
 export interface WallAABB {
   minX: number;
@@ -76,6 +84,23 @@ export class InteriorSystem {
   private marketOvenGlowMesh: THREE.Mesh | null = null;
   private marketOvenUntil = 0;
 
+  // Upgraded architectural exterior & animated rooftop landmark refs
+  private sconceGlowMat = new THREE.MeshStandardMaterial({ color: '#fff4cc', emissive: '#ffb347', emissiveIntensity: 0.4 });
+  private sconceHaloMat = new THREE.MeshBasicMaterial({
+    color: '#ffbe6b',
+    transparent: true,
+    opacity: 0.08,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  private hospRoofBeaconMesh: THREE.Mesh | null = null;
+  private policeRadarGroup: THREE.Group | null = null;
+  private pizzaSignGroup: THREE.Group | null = null;
+  private pizzaSmokePuffs: THREE.Mesh[] = [];
+  private schoolClockHand: THREE.Mesh | null = null;
+  private schoolRoofBellMesh: THREE.Mesh | null = null;
+  private marketDonutGroup: THREE.Group | null = null;
+
   private animTime = 0;
 
   constructor() {
@@ -139,6 +164,11 @@ export class InteriorSystem {
     label: string;
     labelBg: string;
     lightColor: string;
+    porticoStyle?: 'modern_flat' | 'arched_pediment' | 'striped_awning';
+    awningStripeColor?: string;
+    shutterColor?: string;
+    hasFlowerBoxes?: boolean;
+    plinthColor?: string;
   }): { root: THREE.Group; building: EnterableBuilding } {
     const tex = getTownTextures();
     const root = new THREE.Group();
@@ -149,6 +179,7 @@ export class InteriorSystem {
     const hd = opts.d / 2;
     const wallT = 0.45;
     const doorHalf = 1.75; // Wide 3.5m welcoming sliding double doors!
+    const f = opts.facingZ;
 
     // Sidewalk apron around building
     const apron = new THREE.Mesh(
@@ -167,9 +198,12 @@ export class InteriorSystem {
 
     const trimMat = new THREE.MeshStandardMaterial({ color: opts.trimColor, roughness: 0.45 });
     const pilasterMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5 });
+    const plinthMat = new THREE.MeshStandardMaterial({ color: opts.plinthColor ?? '#cbd5e1', roughness: 0.78 });
+    const plinthCapMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.68 });
+    const darkIronMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.45, metalness: 0.35 });
 
     // Back Wall (opposite entrance)
-    const backZ = -opts.facingZ * hd;
+    const backZ = -f * hd;
     const backWall = new THREE.Mesh(new THREE.BoxGeometry(opts.w, opts.h, wallT), opts.wallMat);
     backWall.position.set(0, opts.h / 2 + 0.15, backZ);
     backWall.castShadow = true;
@@ -190,7 +224,7 @@ export class InteriorSystem {
     root.add(rightWall);
 
     // Front Wall split left & right around the automatic sliding doorway!
-    const frontZ = opts.facingZ * hd;
+    const frontZ = f * hd;
     const sideSpan = hw - doorHalf;
     const frontLeft = new THREE.Mesh(new THREE.BoxGeometry(sideSpan, opts.h, wallT), opts.wallMat);
     frontLeft.position.set(-doorHalf - sideSpan / 2, opts.h / 2 + 0.15, frontZ);
@@ -204,26 +238,131 @@ export class InteriorSystem {
     frontRight.receiveShadow = true;
     root.add(frontRight);
 
-    // Corner Architectural Pilasters (breaks flat box silhouette!)
+    // Base Stone Plinth & Foundation Molding (breaks box base!)
+    const backPlinth = new THREE.Mesh(new THREE.BoxGeometry(opts.w + 0.24, 0.62, 0.18), plinthMat);
+    backPlinth.position.set(0, 0.47, backZ - f * 0.24);
+    const leftPlinth = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.62, opts.d + 0.24), plinthMat);
+    leftPlinth.position.set(-(hw + 0.24), 0.47, 0);
+    const rightPlinth = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.62, opts.d + 0.24), plinthMat);
+    rightPlinth.position.set(hw + 0.24, 0.47, 0);
+    root.add(backPlinth, leftPlinth, rightPlinth);
+
+    for (const side of [-1, 1]) {
+      const fx = side * (doorHalf + sideSpan / 2);
+      const fp = new THREE.Mesh(new THREE.BoxGeometry(sideSpan - 0.04, 0.62, 0.18), plinthMat);
+      fp.position.set(fx, 0.47, frontZ + f * 0.24);
+      const fc = new THREE.Mesh(new THREE.BoxGeometry(sideSpan + 0.04, 0.1, 0.22), plinthCapMat);
+      fc.position.set(fx, 0.83, frontZ + f * 0.25);
+      root.add(fp, fc);
+    }
+
+    // Welcome Threshold Mat + Brass Door Sill
+    const matMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(doorHalf * 2 + 0.4, 0.04, 1.3),
+      new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.9 })
+    );
+    matMesh.position.set(0, 0.18, frontZ + f * 0.55);
+    const sill = new THREE.Mesh(
+      new THREE.BoxGeometry(doorHalf * 2, 0.05, 0.14),
+      new THREE.MeshStandardMaterial({ color: '#f59e0b', metalness: 0.6, roughness: 0.3 })
+    );
+    sill.position.set(0, 0.185, frontZ);
+    root.add(matMesh, sill);
+
+    // Corner Architectural Pilasters with Pedestals & Capitals
     for (const px of [-hw, hw]) {
       for (const pz of [-hd, hd]) {
         const pil = new THREE.Mesh(new THREE.BoxGeometry(0.68, opts.h + 0.2, 0.68), pilasterMat);
         pil.position.set(px, opts.h / 2 + 0.15, pz);
-        root.add(pil);
+        const ped = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.72, 0.84), plinthMat);
+        ped.position.set(px, 0.52, pz);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.26, 0.84), pilasterMat);
+        cap.position.set(px, opts.h + 0.04, pz);
+        root.add(pil, ped, cap);
       }
     }
 
-    // Large Glowing Mullioned Windows on Front Side Panels
-    const winZ = frontZ + opts.facingZ * 0.26;
+    // Recessed 3D Front Window Boxes with Lintel Cornices, Sills, Shutters & Flower Ledges!
+    const winW = sideSpan * 0.54;
+    const winH = 2.15;
+    const wy = 2.55;
     for (const side of [-1, 1]) {
-      const wx = side * (doorHalf + sideSpan / 2);
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(sideSpan * 0.72 + 0.24, 2.5, 0.12), pilasterMat);
-      frame.position.set(wx, 2.6, winZ - opts.facingZ * 0.04);
-      root.add(frame);
+      const wx = side * (doorHalf + sideSpan * 0.52);
+      const backplate = new THREE.Mesh(new THREE.BoxGeometry(winW + 0.08, winH + 0.08, 0.06), darkIronMat);
+      backplate.position.set(wx, wy, frontZ + f * 0.23);
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(winW - 0.14, winH - 0.14, 0.06), tex.windowMat);
+      glass.position.set(wx, wy, frontZ + f * 0.26);
+      const header = new THREE.Mesh(new THREE.BoxGeometry(winW + 0.28, 0.18, 0.22), pilasterMat);
+      header.position.set(wx, wy + winH / 2 + 0.07, frontZ + f * 0.31);
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(winW + 0.44, 0.14, 0.3), trimMat);
+      lintel.position.set(wx, wy + winH / 2 + 0.21, frontZ + f * 0.35);
+      const wSill = new THREE.Mesh(new THREE.BoxGeometry(winW + 0.42, 0.14, 0.36), plinthCapMat);
+      wSill.position.set(wx, wy - winH / 2 - 0.07, frontZ + f * 0.38);
+      root.add(backplate, glass, header, lintel, wSill);
 
-      const glass = new THREE.Mesh(new THREE.BoxGeometry(sideSpan * 0.72, 2.25, 0.12), tex.windowMat);
-      glass.position.set(wx, 2.6, winZ);
-      root.add(glass);
+      for (const js of [-1, 1]) {
+        const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.16, winH + 0.1, 0.2), pilasterMat);
+        jamb.position.set(wx + js * (winW / 2 + 0.06), wy, frontZ + f * 0.3);
+        root.add(jamb);
+        if (opts.shutterColor) {
+          const shut = new THREE.Mesh(
+            new THREE.BoxGeometry(0.46, winH, 0.08),
+            new THREE.MeshStandardMaterial({ color: opts.shutterColor, roughness: 0.55 })
+          );
+          shut.position.set(wx + js * (winW / 2 + 0.35), wy, frontZ + f * 0.27);
+          shut.rotation.y = -js * f * 0.12;
+          root.add(shut);
+        }
+      }
+
+      if (opts.hasFlowerBoxes) {
+        const box = new THREE.Mesh(
+          new THREE.BoxGeometry(winW * 0.78, 0.28, 0.32),
+          new THREE.MeshStandardMaterial({ color: '#9a5b25', roughness: 0.7 })
+        );
+        box.position.set(wx, wy - winH / 2 + 0.13, frontZ + f * 0.44);
+        const green = new THREE.Mesh(
+          new THREE.BoxGeometry(winW * 0.72, 0.18, 0.22),
+          new THREE.MeshStandardMaterial({ color: '#22c55e', roughness: 0.8 })
+        );
+        green.position.set(wx, wy - winH / 2 + 0.28, frontZ + f * 0.44);
+        root.add(box, green);
+        const flCols = ['#ff5d9e', '#facc15', '#a855f7', '#fb7185', '#38bdf8'];
+        for (let k = 0; k < 5; k++) {
+          const fl = new THREE.Mesh(
+            new THREE.SphereGeometry(0.105, 6, 6),
+            new THREE.MeshStandardMaterial({ color: flCols[k % flCols.length] })
+          );
+          fl.position.set(wx - winW * 0.28 + (k / 4) * winW * 0.56, wy - winH / 2 + 0.4, frontZ + f * 0.44);
+          root.add(fl);
+        }
+      }
+    }
+
+    // Exterior Side-Wall Recessed Windows (2 per side wall!)
+    for (const sx of [-1, 1]) {
+      for (const sz of [-2.8, 2.8]) {
+        const sf = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.05, 2.55), pilasterMat);
+        sf.position.set(sx * (hw + 0.23), 2.6, sz);
+        const sg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.85, 2.3), tex.windowMat);
+        sg.position.set(sx * (hw + 0.26), 2.6, sz);
+        const ss = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 2.75), plinthCapMat);
+        ss.position.set(sx * (hw + 0.3), 1.56, sz);
+        root.add(sf, sg, ss);
+      }
+    }
+
+    // Warm Glowing Exterior Entrance Wall Sconces flanking the doorway!
+    for (const sx of [-(doorHalf + 0.42), doorHalf + 0.42]) {
+      const bp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.4, 0.08), darkIronMat);
+      bp.position.set(sx, 2.68, frontZ + f * 0.24);
+      const hood = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.16, 6), darkIronMat);
+      hood.position.set(sx, 2.84, frontZ + f * 0.38);
+      const globe = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.1, 0.26, 8), this.sconceGlowMat);
+      globe.position.set(sx, 2.62, frontZ + f * 0.38);
+      const halo = new THREE.Mesh(new THREE.SphereGeometry(0.36, 8, 8), this.sconceHaloMat);
+      halo.position.set(sx, 2.62, frontZ + f * 0.38);
+      root.add(bp, hood, globe, halo);
     }
 
     // Automatic Sliding Glass Double Doors
@@ -245,7 +384,7 @@ export class InteriorSystem {
     doorRight.position.set(doorBaseRightX, 1.82, frontZ);
     root.add(doorRight);
 
-    // Roof + Upper Door Header + Overhanging Eave Trim (grouped in roofGroup for instant smooth cutaway!)
+    // Roof + Stepped Parapet + Cornice + Entrance Portico Canopy (grouped in roofGroup for instant smooth cutaway!)
     const roofGroup = new THREE.Group();
     const headerH = opts.h - 3.3;
     if (headerH > 0.2) {
@@ -254,19 +393,103 @@ export class InteriorSystem {
       roofGroup.add(header);
     }
 
-    const roofSlab = new THREE.Mesh(new THREE.BoxGeometry(opts.w + 0.6, 0.4, opts.d + 0.6), opts.wallMat);
-    roofSlab.position.y = opts.h + 0.3;
-    roofSlab.castShadow = true;
-    roofGroup.add(roofSlab);
+    const roofSlab = new THREE.Mesh(
+      new THREE.BoxGeometry(opts.w - 0.1, 0.16, opts.d - 0.1),
+      new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.88 })
+    );
+    roofSlab.position.y = opts.h + 0.7;
+    const frieze = new THREE.Mesh(new THREE.BoxGeometry(opts.w + 0.66, 0.28, opts.d + 0.66), pilasterMat);
+    frieze.position.y = opts.h + 0.28;
+    const cornice = new THREE.Mesh(new THREE.BoxGeometry(opts.w + 1.24, 0.24, opts.d + 1.24), trimMat);
+    cornice.position.y = opts.h + 0.54;
+    cornice.castShadow = true;
+    roofGroup.add(roofSlab, frieze, cornice);
 
-    const roofTrim = new THREE.Mesh(new THREE.BoxGeometry(opts.w + 1.1, 0.55, opts.d + 1.1), trimMat);
-    roofTrim.position.y = opts.h + 0.65;
-    roofTrim.castShadow = true;
-    roofGroup.add(roofTrim);
+    // Stepped Center Front Pediment & Corner Parapet Piers
+    const parF = new THREE.Mesh(new THREE.BoxGeometry(opts.w + 0.84, 0.6, 0.34), opts.wallMat);
+    parF.position.set(0, opts.h + 0.96, frontZ + f * 0.18);
+    const parB = new THREE.Mesh(new THREE.BoxGeometry(opts.w + 0.84, 0.5, 0.34), opts.wallMat);
+    parB.position.set(0, opts.h + 0.91, backZ - f * 0.18);
+    const parL = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.5, opts.d + 0.84), opts.wallMat);
+    parL.position.set(-(hw + 0.18), opts.h + 0.91, 0);
+    const parR = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.5, opts.d + 0.84), opts.wallMat);
+    parR.position.set(hw + 0.18, opts.h + 0.91, 0);
+    const ped = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.48, 0.42), opts.wallMat);
+    ped.position.set(0, opts.h + 1.42, frontZ + f * 0.2);
+    const pedCap = new THREE.Mesh(new THREE.BoxGeometry(7.1, 0.14, 0.54), pilasterMat);
+    pedCap.position.set(0, opts.h + 1.71, frontZ + f * 0.2);
+    roofGroup.add(parF, parB, parL, parR, ped, pedCap);
+
+    for (const px of [-(hw + 0.14), hw + 0.14]) {
+      for (const pz of [-(hd + 0.14), hd + 0.14]) {
+        const pier = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.76, 0.84), opts.wallMat);
+        pier.position.set(px, opts.h + 1.04, pz);
+        const pCap = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.14, 0.96), trimMat);
+        pCap.position.set(px, opts.h + 1.48, pz);
+        roofGroup.add(pier, pCap);
+      }
+    }
+
+    // Entrance Portico Columns & Canopy (4.6m wide clear span around 3.5m doorway!)
+    const pStyle = opts.porticoStyle ?? 'modern_flat';
+    for (const cx of [-2.45, 2.45]) {
+      const cBase = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.48, 0.46), plinthMat);
+      cBase.position.set(cx, 0.4, frontZ + f * 1.85);
+      const cShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.18, 2.85, 10), pilasterMat);
+      cShaft.position.set(cx, 2.05, frontZ + f * 1.85);
+      cShaft.castShadow = true;
+      const cCap = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.22, 0.44), pilasterMat);
+      cCap.position.set(cx, 3.55, frontZ + f * 1.85);
+      roofGroup.add(cBase, cShaft, cCap);
+    }
+
+    if (pStyle === 'modern_flat') {
+      const slab = new THREE.Mesh(
+        new THREE.BoxGeometry(5.8, 0.26, 2.2),
+        new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.45 })
+      );
+      slab.position.set(0, 3.74, frontZ + f * 1.15);
+      const band = new THREE.Mesh(new THREE.BoxGeometry(5.92, 0.12, 2.3), trimMat);
+      band.position.set(0, 3.92, frontZ + f * 1.15);
+      roofGroup.add(slab, band);
+    } else if (pStyle === 'arched_pediment') {
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.24, 2.15), pilasterMat);
+      beam.position.set(0, 3.72, frontZ + f * 1.15);
+      const eaveL = new THREE.Mesh(new THREE.BoxGeometry(3.15, 0.16, 2.28), trimMat);
+      eaveL.position.set(-1.42, 4.08, frontZ + f * 1.15);
+      eaveL.rotation.z = 0.26;
+      const eaveR = new THREE.Mesh(new THREE.BoxGeometry(3.15, 0.16, 2.28), trimMat);
+      eaveR.position.set(1.42, 4.08, frontZ + f * 1.15);
+      eaveR.rotation.z = -0.26;
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.1, 8, 16, Math.PI), pilasterMat);
+      arch.position.set(0, 3.84, frontZ + f * 2.18);
+      roofGroup.add(beam, eaveL, eaveR, arch);
+    } else if (pStyle === 'striped_awning') {
+      const stripeCol = opts.awningStripeColor ?? opts.trimColor;
+      const matA = new THREE.MeshStandardMaterial({ color: stripeCol, roughness: 0.55 });
+      const matB = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.55 });
+      for (let i = -3; i <= 3; i++) {
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.14, 2.25), Math.abs(i) % 2 === 0 ? matA : matB);
+        stripe.position.set(i * 0.78, 3.82, frontZ + f * 1.18);
+        stripe.rotation.x = f * 0.26; // Downward slope away from building wall!
+        roofGroup.add(stripe);
+      }
+      // Matching mini striped awnings over both front windows
+      for (const side of [-1, 1]) {
+        const wx = side * (doorHalf + sideSpan * 0.52);
+        for (let k = -2; k <= 2; k++) {
+          const sw = winW / 5;
+          const ms = new THREE.Mesh(new THREE.BoxGeometry(sw, 0.1, 0.92), Math.abs(k) % 2 === 0 ? matA : matB);
+          ms.position.set(wx + k * sw, 3.78, frontZ + f * 0.65);
+          ms.rotation.x = f * 0.3;
+          roofGroup.add(ms);
+        }
+      }
+    }
 
     const banner = this.createSignBanner(opts.label, opts.labelBg);
-    banner.position.set(0, opts.h - 0.25, frontZ + opts.facingZ * 0.35);
-    if (opts.facingZ === -1) banner.rotation.y = Math.PI;
+    banner.position.set(0, opts.h - 0.12, frontZ + f * 0.44);
+    if (f === -1) banner.rotation.y = Math.PI;
     roofGroup.add(banner);
 
     root.add(roofGroup);
@@ -328,23 +551,139 @@ export class InteriorSystem {
       floorMat: tex.hospitalTile,
       label: '🏥 HASTANE (GİR)',
       labelBg: '#ef4444',
-      lightColor: '#e8f6ff'
+      lightColor: '#e8f6ff',
+      porticoStyle: 'modern_flat',
+      shutterColor: '#cbd5e1',
+      hasFlowerBoxes: true,
+      plinthColor: '#cbd5e1'
     });
 
-    // Red Cross Roof Emblem & Emergency Entrance Canopy
-    const redMat = new THREE.MeshStandardMaterial({ color: '#ef4444', emissive: '#dc2626', emissiveIntensity: 0.25 });
-    const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.7, 2.1, 0.2), redMat);
-    vBar.position.set(0, 7.2, 6.2);
-    const hBar = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.7, 0.2), redMat);
-    hBar.position.set(0, 7.2, 6.2);
-    building.roofGroup.add(vBar, hBar);
-
-    const canopy = new THREE.Mesh(
-      new THREE.BoxGeometry(5.6, 0.3, 2.8),
-      new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.5 })
+    // ROOFTOP LANDMARKS: Painted Helipad 'H' + Strobe Pods + Windsock + 3D Red Cross Lightbox + Beacon + HVAC!
+    const heliCanvas = document.createElement('canvas');
+    heliCanvas.width = 256;
+    heliCanvas.height = 256;
+    const hctx = heliCanvas.getContext('2d')!;
+    hctx.fillStyle = '#334155';
+    hctx.fillRect(0, 0, 256, 256);
+    hctx.strokeStyle = '#facc15';
+    hctx.lineWidth = 14;
+    hctx.beginPath();
+    hctx.arc(128, 128, 108, 0, Math.PI * 2);
+    hctx.stroke();
+    hctx.fillStyle = '#facc15';
+    hctx.font = '900 130px Fredoka, sans-serif';
+    hctx.textAlign = 'center';
+    hctx.textBaseline = 'middle';
+    hctx.fillText('H', 128, 134);
+    const heliTex = new THREE.CanvasTexture(heliCanvas);
+    heliTex.colorSpace = THREE.SRGBColorSpace;
+    const heliPad = new THREE.Mesh(
+      new THREE.CylinderGeometry(4.1, 4.3, 0.2, 24),
+      [
+        new THREE.MeshStandardMaterial({ color: '#334155' }),
+        new THREE.MeshStandardMaterial({ map: heliTex, roughness: 0.75 }),
+        new THREE.MeshStandardMaterial({ color: '#334155' })
+      ]
     );
-    canopy.position.set(0, 3.6, 7.4);
-    building.roofGroup.add(canopy);
+    heliPad.position.set(0, 6.72, -0.4);
+    building.roofGroup.add(heliPad);
+
+    const strobeMat = new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#38bdf8', emissiveIntensity: 1.2 });
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const pod = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), strobeMat);
+      pod.position.set(Math.cos(a) * 4.1, 6.88, -0.4 + Math.sin(a) * 4.1);
+      building.roofGroup.add(pod);
+    }
+
+    const redMat = new THREE.MeshStandardMaterial({ color: '#ef4444', emissive: '#dc2626', emissiveIntensity: 0.55 });
+    const crossBox = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.6, 0.44), new THREE.MeshStandardMaterial({ color: '#f8fafc' }));
+    crossBox.position.set(0, 8.35, 6.18);
+    const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.68, 2.0, 0.54), redMat);
+    vBar.position.set(0, 8.35, 6.2);
+    const hBar = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.68, 0.54), redMat);
+    hBar.position.set(0, 8.35, 6.2);
+    this.hospRoofBeaconMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.28, 12, 10),
+      new THREE.MeshStandardMaterial({ color: '#ef4444', emissive: '#ff1e42', emissiveIntensity: 1.2 })
+    );
+    this.hospRoofBeaconMesh.position.set(0, 9.92, 6.18);
+    building.roofGroup.add(crossBox, vBar, hBar, this.hospRoofBeaconMesh);
+
+    const hvac = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.0, 1.7), new THREE.MeshStandardMaterial({ color: '#94a3b8' }));
+    hvac.position.set(5.2, 7.1, -3.6);
+    building.roofGroup.add(hvac);
+
+    // STORYBOOK HOSPITAL INTERIOR DECOR
+    addInteriorWainscoting(root, 16, 12, 1, '#d8f1f8', '#ffffff', 1.24);
+    addAreaRug(root, 5.0, 3.35, 4.2, 3.4, { base: '#e0f2fe', border: '#38bdf8', pattern: 'dots' });
+    addAreaRug(root, 0, 3.9, 2.6, 1.6, { base: '#f0f9ff', border: '#ef4444', pattern: 'stripes' });
+    addPottedMonstera(root, -7.05, 5.05, 0.95, '#ffffff');
+    addPottedMonstera(root, -2.35, -5.1, 0.85, '#38bdf8');
+    addPottedMonstera(root, 7.15, 0.55, 0.9, '#ffffff');
+    addWallPoster(root, {
+      lx: -0.85, ly: 2.65, lz: -5.7, w: 1.35, h: 1.75, rotY: 0, frameColor: '#0284c7', cw: 256, ch: 320,
+      draw: (ctx, w, h) => {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#0284c7';
+        ctx.font = '700 22px Fredoka, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('👁️ GÖZ TESTİ', w / 2, 38);
+        ctx.fillStyle = '#0f172a';
+        const rows = [['E', 66, 108], ['F  P', 44, 160], ['T O Z', 32, 206], ['L P E D', 24, 246], ['P E C F D', 18, 282]] as [string, number, number][];
+        rows.forEach(([txt, sz, y]) => {
+          ctx.font = `900 ${sz}px monospace`;
+          ctx.fillText(txt, w / 2, y);
+        });
+        ctx.fillStyle = '#22c55e';
+        ctx.fillRect(28, 218, w - 56, 6);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(28, 256, w - 56, 6);
+      }
+    });
+    addWallPoster(root, {
+      lx: 4.05, ly: 2.75, lz: -5.7, w: 2.2, h: 1.25, rotY: 0, frameColor: '#1e293b', emissiveIntensity: 0.45,
+      draw: (ctx, w, h) => {
+        ctx.fillStyle = '#0b192c';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#4ade80';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(16, h * 0.55);
+        ctx.lineTo(110, h * 0.55);
+        ctx.lineTo(140, h * 0.2);
+        ctx.lineTo(170, h * 0.85);
+        ctx.lineTo(205, h * 0.45);
+        ctx.lineTo(w - 16, h * 0.55);
+        ctx.stroke();
+        ctx.fillStyle = '#4ade80';
+        ctx.font = '700 28px Fredoka, sans-serif';
+        ctx.fillText('❤️ 78 BPM • %99 SAĞLIKLI', 24, 46);
+      }
+    });
+    // Waiting Room Blue Sofas + Magazine Table + Medicine Cabinet + Privacy Curtain Divider
+    const sofaA = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.46, 2.8), new THREE.MeshStandardMaterial({ color: '#38bdf8' }));
+    sofaA.position.set(6.95, 0.44, 3.15);
+    const sofaABack = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.72, 2.8), new THREE.MeshStandardMaterial({ color: '#0284c7' }));
+    sofaABack.position.set(7.36, 0.8, 3.15);
+    const sofaB = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.46, 1.05), new THREE.MeshStandardMaterial({ color: '#38bdf8' }));
+    sofaB.position.set(4.55, 0.44, 5.05);
+    const magTbl = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.48, 1.0), new THREE.MeshStandardMaterial({ color: '#ffffff' }));
+    magTbl.position.set(4.85, 0.45, 3.15);
+    const medCab = new THREE.Mesh(new THREE.BoxGeometry(0.52, 2.05, 1.65), new THREE.MeshStandardMaterial({ color: '#ffffff' }));
+    medCab.position.set(-7.45, 1.24, 0.15);
+    const medGlass = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 1.65, 1.45),
+      new THREE.MeshStandardMaterial({ color: '#bae6fd', transparent: true, opacity: 0.42 })
+    );
+    medGlass.position.set(-7.17, 1.24, 0.15);
+    const curtain = new THREE.Mesh(
+      new THREE.BoxGeometry(0.12, 2.1, 2.5),
+      new THREE.MeshStandardMaterial({ color: '#99f6e4', roughness: 0.8 })
+    );
+    curtain.position.set(4.05, 1.52, -3.65);
+    root.add(sofaA, sofaABack, sofaB, magTbl, medCab, medGlass, curtain);
 
     // --- HOSPITAL INTERIOR FURNISHINGS ---
     // 1. Reception Desk (front-left) + Glowing Monitor + Emergency Bell
@@ -461,21 +800,117 @@ export class InteriorSystem {
       floorMat: tex.policeTile,
       label: '🚓 POLİS MERKEZİ (GİR)',
       labelBg: '#1d4ed8',
-      lightColor: '#dce9ff'
+      lightColor: '#dce9ff',
+      porticoStyle: 'modern_flat',
+      shutterColor: '#334155',
+      hasFlowerBoxes: false,
+      plinthColor: '#94a3b8'
     });
 
-    // Rooftop Red & Blue Siren Beacons
-    this.policeSirenRed = new THREE.Mesh(
-      new THREE.BoxGeometry(2.2, 0.55, 0.65),
-      new THREE.MeshBasicMaterial({ color: '#ff2a4b' })
+    // ROOFTOP LANDMARKS: Lattice Radio Tower + Rotating Radar Dish + Twin Siren Bar + Gold Shield!
+    const towerMat = new THREE.MeshStandardMaterial({ color: '#64748b', metalness: 0.55, roughness: 0.35 });
+    const rPad = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.42, 2.8), towerMat);
+    rPad.position.set(0, 6.8, -1.8);
+    building.roofGroup.add(rPad);
+    for (const sx of [-0.7, 0.7]) {
+      for (const sz of [-0.7, 0.7]) {
+        const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 4.3, 6), towerMat);
+        strut.position.set(sx, 9.0, -1.8 + sz);
+        building.roofGroup.add(strut);
+      }
+    }
+    this.policeRadarGroup = new THREE.Group();
+    this.policeRadarGroup.position.set(0, 11.35, -1.8);
+    const dish = new THREE.Mesh(
+      new THREE.SphereGeometry(0.95, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.42),
+      new THREE.MeshStandardMaterial({ color: '#e2e8f0', side: THREE.DoubleSide, metalness: 0.35, roughness: 0.25 })
     );
-    this.policeSirenRed.position.set(-1.2, 6.95, 5.5);
-    this.policeSirenBlue = new THREE.Mesh(
-      new THREE.BoxGeometry(2.2, 0.55, 0.65),
-      new THREE.MeshBasicMaterial({ color: '#2563eb' })
+    dish.rotation.x = 1.15;
+    const feed = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.9, 6), towerMat);
+    feed.rotation.x = Math.PI / 2;
+    feed.position.z = 0.55;
+    this.policeRadarGroup.add(dish, feed);
+    building.roofGroup.add(this.policeRadarGroup);
+
+    const lightbarBase = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.24, 0.85), new THREE.MeshStandardMaterial({ color: '#1e293b' }));
+    lightbarBase.position.set(0, 7.72, 6.1);
+    this.policeSirenRed = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.52, 0.65), new THREE.MeshBasicMaterial({ color: '#ff2a4b' }));
+    this.policeSirenRed.position.set(-1.45, 8.06, 6.1);
+    this.policeSirenBlue = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.52, 0.65), new THREE.MeshBasicMaterial({ color: '#2563eb' }));
+    this.policeSirenBlue.position.set(1.45, 8.06, 6.1);
+    const shield = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.65, 0.65, 0.14, 6),
+      new THREE.MeshStandardMaterial({ color: '#facc15', metalness: 0.65, roughness: 0.25 })
     );
-    this.policeSirenBlue.position.set(1.2, 6.95, 5.5);
-    building.roofGroup.add(this.policeSirenRed, this.policeSirenBlue);
+    shield.rotation.x = Math.PI / 2;
+    shield.position.set(0, 7.05, 6.48);
+    building.roofGroup.add(lightbarBase, this.policeSirenRed, this.policeSirenBlue, shield);
+
+    // STORYBOOK POLICE INTERIOR DECOR
+    addInteriorWainscoting(root, 16, 12, 1, '#334155', '#cbd5e1', 1.24);
+    addAreaRug(root, 0, 1.6, 3.2, 3.2, { base: '#1e3a8a', border: '#facc15', pattern: 'medallion', shape: 'round' });
+    addPottedMonstera(root, -7.1, 5.05, 0.9, '#334155');
+    addPottedMonstera(root, 6.95, 5.0, 0.95, '#1e3a8a');
+    addWallPoster(root, {
+      lx: -7.7, ly: 2.6, lz: -1.35, w: 2.5, h: 1.75, rotY: Math.PI / 2, frameColor: '#92400e',
+      draw: (ctx, w, h) => {
+        ctx.fillStyle = '#c4956a';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#dc2626';
+        ctx.fillRect(16, 14, w - 32, 42);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '700 26px Fredoka, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('🚨 ARANANLAR / WANTED', w / 2, 44);
+        const cards = ['🐱 MİYAV', '🍩 DONUT', '🛸 UZAYLI'];
+        cards.forEach((lbl, i) => {
+          const cx = 24 + i * 116;
+          ctx.fillStyle = '#fffbeb';
+          ctx.fillRect(cx, 72, 102, 152);
+          ctx.fillStyle = '#1e293b';
+          ctx.font = '700 20px Fredoka, sans-serif';
+          ctx.fillText(lbl, cx + 51, 145);
+          ctx.fillStyle = '#ef4444';
+          ctx.font = '700 16px Fredoka, sans-serif';
+          ctx.fillText('500 ⭐', cx + 51, 198);
+        });
+      }
+    });
+    addWallPoster(root, {
+      lx: -0.95, ly: 2.7, lz: -5.7, w: 2.7, h: 1.75, rotY: 0, frameColor: '#1e3a8a', emissiveIntensity: 0.35,
+      draw: (ctx, w, h) => {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(w / 2, 44);
+        ctx.lineTo(w / 2, h - 18);
+        ctx.moveTo(24, h / 2 + 12);
+        ctx.lineTo(w - 24, h / 2 + 12);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(56,189,248,0.45)';
+        ctx.beginPath();
+        ctx.arc(w / 2, h / 2 + 12, 68, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#fde047';
+        ctx.font = '700 22px Fredoka, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('📡 PİKO KASABA TAKİP HARİTASI', w / 2, 32);
+      }
+    });
+    // Coffee & Donut Break Desk + 4 Steel Evidence Lockers (100% clear of sliding jail gate!)
+    const breakDesk = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.92, 0.95), new THREE.MeshStandardMaterial({ color: '#78350f' }));
+    breakDesk.position.set(4.45, 0.67, 4.85);
+    const dBox = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.14, 0.55), new THREE.MeshStandardMaterial({ color: '#fbcfe8' }));
+    dBox.position.set(4.65, 1.22, 4.8);
+    root.add(breakDesk, dBox);
+    const lockerMat = new THREE.MeshStandardMaterial({ color: '#475569', metalness: 0.35, roughness: 0.45 });
+    for (let i = 0; i < 4; i++) {
+      const bay = new THREE.Mesh(new THREE.BoxGeometry(0.62, 2.35, 0.68), lockerMat);
+      bay.position.set(7.36, 1.38, 0.95 + i * 0.73);
+      root.add(bay);
+    }
 
     // --- POLICE INTERIOR FURNISHINGS ---
     // 1. Dispatch Desk + CCTV Screen (front-left)
@@ -603,19 +1038,98 @@ export class InteriorSystem {
       floorMat: tex.checkerFloor,
       label: '🍕 PİZZA & KAFE (GİR)',
       labelBg: '#ea580c',
-      lightColor: '#ffcf87'
+      lightColor: '#ffcf87',
+      porticoStyle: 'striped_awning',
+      awningStripeColor: '#ef4444',
+      shutterColor: '#16a34a',
+      hasFlowerBoxes: true,
+      plinthColor: '#d6c4a8'
     });
 
-    // Classic Red & White Striped Cafe Awning on Entrance
-    for (let i = -3; i <= 3; i++) {
-      const stripe = new THREE.Mesh(
-        new THREE.BoxGeometry(1.5, 0.22, 2.3),
-        new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? '#ef4444' : '#ffffff', roughness: 0.6 })
-      );
-      stripe.position.set(i * 1.5, 3.6, -6.9);
-      stripe.rotation.x = 0.24;
-      building.roofGroup.add(stripe);
+    // ROOFTOP LANDMARKS: Swaying 3D Neon Pizza Slice Sign + Brick Chimney with Rising Smoke Puffs!
+    const signStrutL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.8, 0.14), new THREE.MeshStandardMaterial({ color: '#334155' }));
+    signStrutL.position.set(-1.1, 7.5, -5.85);
+    const signStrutR = signStrutL.clone();
+    signStrutR.position.x = 1.1;
+    building.roofGroup.add(signStrutL, signStrutR);
+
+    this.pizzaSignGroup = new THREE.Group();
+    this.pizzaSignGroup.position.set(0, 8.9, -5.85);
+    const wedge = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.95, 1.95, 0.32, 3),
+      new THREE.MeshStandardMaterial({ color: '#fbbf24', emissive: '#f59e0b', emissiveIntensity: 0.45, roughness: 0.35 })
+    );
+    wedge.rotation.set(Math.PI / 2, 0, Math.PI);
+    const crust = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.26, 0.26, 3.3, 12),
+      new THREE.MeshStandardMaterial({ color: '#d97706', roughness: 0.65 })
+    );
+    crust.rotation.z = Math.PI / 2;
+    crust.position.y = 0.98;
+    this.pizzaSignGroup.add(wedge, crust);
+    const pepMat = new THREE.MeshStandardMaterial({ color: '#dc2626' });
+    for (const [px, py] of [[-0.55, 0.35], [0.55, 0.35], [0, -0.2], [-0.35, -0.7], [0.35, -0.7]]) {
+      const pep = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.1, 10), pepMat);
+      pep.rotation.x = Math.PI / 2;
+      pep.position.set(px, py, -0.2);
+      this.pizzaSignGroup.add(pep);
     }
+    building.roofGroup.add(this.pizzaSignGroup);
+
+    // Brick Chimney aligned above interior oven + 3 animated smoke puffs!
+    const chim = new THREE.Mesh(new THREE.BoxGeometry(1.65, 2.8, 1.65), tex.brickRed);
+    chim.position.set(-4.5, 7.68, 4.2);
+    const chimCap = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.24, 1.95), new THREE.MeshStandardMaterial({ color: '#e2e8f0' }));
+    chimCap.position.set(-4.5, 9.15, 4.2);
+    building.roofGroup.add(chim, chimCap);
+    for (let i = 0; i < 3; i++) {
+      const puff = new THREE.Mesh(
+        new THREE.SphereGeometry(0.42, 10, 8),
+        new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.65 })
+      );
+      puff.position.set(-4.5, 9.8 + i * 0.9, 4.2);
+      this.pizzaSmokePuffs.push(puff);
+      building.roofGroup.add(puff);
+    }
+
+    // STORYBOOK PIZZA CAFE INTERIOR DECOR
+    addInteriorWainscoting(root, 15, 12, -1, '#b45309', '#fef3c7', 1.2);
+    addAreaRug(root, 0, -3.8, 2.8, 1.7, { base: '#fef3c7', border: '#dc2626', pattern: 'check' });
+    addHangingStringLights(root, -7.0, 7.0, -3.6, 4.75, 0.5, 9);
+    addHangingStringLights(root, -7.0, 7.0, 1.6, 4.75, 0.48, 9);
+    addPottedMonstera(root, -6.5, -5.0, 0.92, '#c2410c');
+    addPottedMonstera(root, 6.5, -5.0, 0.92, '#c2410c');
+    addWallPoster(root, {
+      lx: 0.2, ly: 2.9, lz: 5.7, w: 3.6, h: 1.95, rotY: Math.PI, frameColor: '#78350f', cw: 420, ch: 240,
+      draw: (ctx, w, h) => {
+        ctx.fillStyle = '#1f2937';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#16a34a';
+        ctx.fillRect(0, 0, w / 3, 12);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(w / 3, 0, w / 3, 12);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect((2 * w) / 3, 0, w / 3, 12);
+        ctx.fillStyle = '#fde047';
+        ctx.font = '700 30px Fredoka, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('🍕 PİKO TRATTORIA MENÜ', w / 2, 54);
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = '700 22px Nunito, sans-serif';
+        ctx.fillText('• Margarita & Sucuklu Pizza — BEDAVA!', w / 2, 112);
+        ctx.fillText('• Çilekli & Antep Fıstıklı Gelato 🍦', w / 2, 154);
+        ctx.fillText('• Sıcacık Taş Fırın Lezzeti! ✨', w / 2, 196);
+      }
+    });
+    // Pastry Glass Dome Cloche on Counter
+    const cakeStand = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.34, 0.14, 14), new THREE.MeshStandardMaterial({ color: '#d8ae76' }));
+    cakeStand.position.set(1.45, 1.26, 2.75);
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(0.4, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: '#e0f2fe', transparent: true, opacity: 0.4, roughness: 0.08 })
+    );
+    dome.position.set(1.45, 1.32, 2.75);
+    root.add(cakeStand, dome);
 
     // --- PIZZA & ICE CREAM CAFE INTERIOR ---
     // 1. Brick Stone Pizza Oven (back-left, +Z is back since facingZ = -1)
@@ -695,16 +1209,33 @@ export class InteriorSystem {
       ringMesh: this.createStationBeacon(cx + 4.6, cz + 1.8, '#ff5d9e')
     });
 
-    // Cozy Diner Tables & Booths inside
-    const tableMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.45 });
-    const seatMat = new THREE.MeshStandardMaterial({ color: '#ef4444', roughness: 0.55 });
+    // Cozy Diner Tables with Red Checkered Tablecloths & Stools
+    const clothCanvas = document.createElement('canvas');
+    clothCanvas.width = 128;
+    clothCanvas.height = 128;
+    const cctx = clothCanvas.getContext('2d')!;
+    for (let x = 0; x < 4; x++) {
+      for (let y = 0; y < 4; y++) {
+        cctx.fillStyle = (x + y) % 2 === 0 ? '#ef4444' : '#ffffff';
+        cctx.fillRect(x * 32, y * 32, 32, 32);
+      }
+    }
+    const clothTex = new THREE.CanvasTexture(clothCanvas);
+    clothTex.colorSpace = THREE.SRGBColorSpace;
+    const clothMat = new THREE.MeshStandardMaterial({ map: clothTex, roughness: 0.65 });
+    const seatMat = new THREE.MeshStandardMaterial({ color: '#ef4444', roughness: 0.5 });
     for (const tx of [-4.2, 4.2]) {
-      const tbl = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.12, 16), tableMat);
-      tbl.position.set(tx, 0.82, -2.5);
+      const tbl = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.88, 0.14, 16), clothMat);
+      tbl.position.set(tx, 0.84, -2.5);
       root.add(tbl);
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 0.8, 8), seatMat);
       leg.position.set(tx, 0.4, -2.5);
       root.add(leg);
+      for (const sz of [-3.65, -1.35]) {
+        const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.24, 0.46, 12), seatMat);
+        stool.position.set(tx, 0.44, sz);
+        root.add(stool);
+      }
     }
   }
 
@@ -749,26 +1280,141 @@ export class InteriorSystem {
       floorMat: tex.woodFloor,
       label: '🏫 PİKO OKULU (GİR)',
       labelBg: '#d97706',
-      lightColor: '#fff6d6'
+      lightColor: '#fff6d6',
+      porticoStyle: 'arched_pediment',
+      shutterColor: '#1e3a8a',
+      hasFlowerBoxes: true,
+      plinthColor: '#d6cfc2'
     });
 
-    // Rooftop Brick Clock Tower + Golden School Bell (attached to roofGroup for clean cutaway!)
-    const tower = new THREE.Mesh(new THREE.BoxGeometry(3.8, 3.0, 3.8), tex.brickRed);
-    tower.position.set(0, 8.2, 2.2);
+    // ROOFTOP LANDMARKS: Pitched Terracotta Hip Roof + Skylight + Ornate Belfry Clock Tower with Ticking Hands & Swinging Bell!
+    const hipRoof = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.58, 1.0, 2.15, 4),
+      new THREE.MeshStandardMaterial({ color: '#b45309', roughness: 0.78 })
+    );
+    hipRoof.rotation.y = Math.PI / 4;
+    hipRoof.scale.set(16.8 / Math.SQRT2, 1, 12.8 / Math.SQRT2);
+    hipRoof.position.set(0, 8.05, 0);
+    building.roofGroup.add(hipRoof);
+
+    const skyPaneL = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.12, 1.6), tex.windowMat);
+    skyPaneL.position.set(0, 9.55, -2.15);
+    skyPaneL.rotation.x = 0.42;
+    const skyPaneR = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.12, 1.6), tex.windowMat);
+    skyPaneR.position.set(0, 9.55, -0.85);
+    skyPaneR.rotation.x = -0.42;
+    building.roofGroup.add(skyPaneL, skyPaneR);
+
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(3.8, 3.1, 3.8), tex.brickRed);
+    tower.position.set(0, 10.15, 2.2);
     building.roofGroup.add(tower);
     const clock = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.95, 0.95, 0.16, 18),
+      new THREE.CylinderGeometry(1.04, 1.04, 0.18, 20),
       new THREE.MeshStandardMaterial({ color: '#ffffff' })
     );
     clock.rotation.x = Math.PI / 2;
-    clock.position.set(0, 8.4, 4.15);
+    clock.position.set(0, 10.35, 4.16);
     building.roofGroup.add(clock);
-    const roofBell = new THREE.Mesh(
-      new THREE.ConeGeometry(0.55, 0.65, 14),
-      new THREE.MeshStandardMaterial({ color: '#facc15', metalness: 0.6, roughness: 0.25 })
+    this.schoolClockHand = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.78, 0.06),
+      new THREE.MeshStandardMaterial({ color: '#1e293b' })
     );
-    roofBell.position.set(0, 10.0, 2.2);
-    building.roofGroup.add(roofBell);
+    this.schoolClockHand.position.set(0, 10.35, 4.28);
+    building.roofGroup.add(this.schoolClockHand);
+
+    // Open columned belfry + Swinging Golden Bell + Spire!
+    const belfryLedge = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.24, 4.2), new THREE.MeshStandardMaterial({ color: '#ffffff' }));
+    belfryLedge.position.set(0, 11.82, 2.2);
+    building.roofGroup.add(belfryLedge);
+    for (const bx of [-1.35, 1.35]) {
+      for (const bz of [-1.35, 1.35]) {
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 1.45, 8), new THREE.MeshStandardMaterial({ color: '#ffffff' }));
+        col.position.set(bx, 12.65, 2.2 + bz);
+        building.roofGroup.add(col);
+      }
+    }
+    this.schoolRoofBellMesh = new THREE.Mesh(
+      new THREE.ConeGeometry(0.55, 0.72, 14),
+      new THREE.MeshStandardMaterial({ color: '#facc15', metalness: 0.65, roughness: 0.25 })
+    );
+    this.schoolRoofBellMesh.position.set(0, 12.7, 2.2);
+    const spire = new THREE.Mesh(
+      new THREE.ConeGeometry(2.65, 2.15, 4),
+      new THREE.MeshStandardMaterial({ color: '#1e3a5f', roughness: 0.55 })
+    );
+    spire.rotation.y = Math.PI / 4;
+    spire.position.set(0, 14.38, 2.2);
+    building.roofGroup.add(this.schoolRoofBellMesh, spire);
+
+    // STORYBOOK SCHOOL INTERIOR DECOR
+    addInteriorWainscoting(root, 16, 12, 1, '#fde68a', '#9a5b25', 1.2);
+    addAreaRug(root, 0, 1.9, 3.1, 4.4, { base: '#fef3c7', border: '#f59e0b', pattern: 'stripes' });
+    addPottedMonstera(root, -7.0, 5.05, 0.9, '#d97706');
+    addPottedMonstera(root, 6.95, 5.05, 0.9, '#3b82f6');
+    addWallPoster(root, {
+      lx: -7.7, ly: 2.75, lz: 0.25, w: 2.5, h: 1.75, rotY: Math.PI / 2, frameColor: '#f59e0b',
+      draw: (ctx, w, h) => {
+        ctx.fillStyle = '#fffbeb';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#d97706';
+        ctx.font = '700 28px Fredoka, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('🔤 PİKO ALFABESİ', w / 2, 46);
+        const letters = 'A B C Ç D E F G H I İ J K L M N O Ö P R S Ş T U Ü V Y Z'.split(' ');
+        const cols = ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#a855f7', '#ec4899'];
+        letters.forEach((lt, i) => {
+          ctx.fillStyle = cols[i % cols.length];
+          ctx.font = '900 26px Fredoka, sans-serif';
+          ctx.fillText(lt, 34 + (i % 7) * 52, 96 + Math.floor(i / 7) * 42);
+        });
+      }
+    });
+    addWallPoster(root, {
+      lx: -7.7, ly: 2.75, lz: 3.35, w: 2.5, h: 1.75, rotY: Math.PI / 2, frameColor: '#1e3a8a', emissiveIntensity: 0.22,
+      draw: (ctx, w, h) => {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#fde047';
+        ctx.font = '700 24px Fredoka, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('🪐 GÜNEŞ SİSTEMİ', w / 2, 38);
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.arc(64, 148, 34, 0, Math.PI * 2);
+        ctx.fill();
+        const planets: [number, number, string][] = [[130, 12, '#94a3b8'], [172, 16, '#fb923c'], [220, 18, '#38bdf8'], [278, 24, '#f59e0b'], [338, 16, '#a855f7']];
+        planets.forEach(([px, r, col]) => {
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(px, 148, r, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+    });
+    // 6 Blue Student Lockers along East Wall + Teacher Bookshelf + Classroom Globe!
+    const lockerCols = ['#3b82f6', '#60a5fa', '#38bdf8'];
+    for (let i = 0; i < 6; i++) {
+      const bay = new THREE.Mesh(
+        new THREE.BoxGeometry(0.56, 2.22, 0.68),
+        new THREE.MeshStandardMaterial({ color: lockerCols[i % 3], roughness: 0.45 })
+      );
+      bay.position.set(7.45, 1.32, i * 0.72);
+      root.add(bay);
+    }
+    const shelf = new THREE.Mesh(new THREE.BoxGeometry(1.85, 2.3, 0.56), new THREE.MeshStandardMaterial({ color: '#9a5b25' }));
+    shelf.position.set(4.35, 1.36, -5.4);
+    root.add(shelf);
+    const bkCols = ['#ef4444', '#3b82f6', '#22c55e', '#facc15', '#ec4899', '#a855f7'];
+    for (let row = 0; row < 3; row++) {
+      for (let b = 0; b < 6; b++) {
+        const bk = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.34, 0.32), new THREE.MeshStandardMaterial({ color: bkCols[(row + b) % 6] }));
+        bk.position.set(3.68 + b * 0.26, 0.8 + row * 0.58, -5.24);
+        root.add(bk);
+      }
+    }
+    const globe = new THREE.Mesh(new THREE.SphereGeometry(0.21, 12, 10), new THREE.MeshStandardMaterial({ color: '#0ea5e9', roughness: 0.35 }));
+    globe.position.set(-3.45, 1.32, -4.6);
+    root.add(globe);
 
     // 1. Akıllı Tahta (Smart Chalkboard) + Teacher Desk
     const boardFrame = new THREE.Mesh(
@@ -892,30 +1538,98 @@ export class InteriorSystem {
       floorMat: tex.hospitalTile,
       label: '🛒 MİNİ MARKET & FIRIN (GİR)',
       labelBg: '#10b981',
-      lightColor: '#fff3d6'
+      lightColor: '#fff3d6',
+      porticoStyle: 'striped_awning',
+      awningStripeColor: '#10b981',
+      shutterColor: '#10b981',
+      hasFlowerBoxes: true,
+      plinthColor: '#cbd5e1'
     });
 
-    // Striped Mint/White Awning + Giant Frosted Rooftop Donut!
-    for (let i = 0; i < 7; i++) {
-      const strip = new THREE.Mesh(
-        new THREE.BoxGeometry(2.1, 0.14, 1.8),
-        new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? '#10b981' : '#ffffff' })
-      );
-      strip.position.set(-6.3 + i * 2.1, 3.6, -6.9);
-      strip.rotation.x = 0.24;
-      building.roofGroup.add(strip);
-    }
+    // ROOFTOP LANDMARKS: Giant Rotating Sprinkled Donut + Festive Bunting Flags + Bakery Chimney!
+    const dPed = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.6, 0.72, 16), new THREE.MeshStandardMaterial({ color: '#fef3c7' }));
+    dPed.position.set(3.8, 6.76, -3.2);
+    building.roofGroup.add(dPed);
+    this.marketDonutGroup = new THREE.Group();
+    this.marketDonutGroup.position.set(3.8, 8.5, -3.2);
     const donutBase = new THREE.Mesh(
-      new THREE.TorusGeometry(1.1, 0.44, 14, 24),
-      new THREE.MeshStandardMaterial({ color: '#e6a15c', roughness: 0.65 })
+      new THREE.TorusGeometry(1.32, 0.54, 14, 24),
+      new THREE.MeshStandardMaterial({ color: '#e6a15c', roughness: 0.62 })
     );
-    donutBase.position.set(4.2, 7.1, -4.8);
-    const donutIcing = new THREE.Mesh(
-      new THREE.TorusGeometry(1.12, 0.34, 12, 22),
-      new THREE.MeshStandardMaterial({ color: '#ff5d9e', roughness: 0.32 })
+    const donutIcingF = new THREE.Mesh(
+      new THREE.TorusGeometry(1.34, 0.45, 12, 24),
+      new THREE.MeshStandardMaterial({ color: '#ff5d9e', roughness: 0.22 })
     );
-    donutIcing.position.set(4.2, 7.22, -4.8);
-    building.roofGroup.add(donutBase, donutIcing);
+    donutIcingF.position.set(0, 0.06, -0.1);
+    const donutIcingB = donutIcingF.clone();
+    donutIcingB.position.z = 0.1;
+    this.marketDonutGroup.add(donutBase, donutIcingF, donutIcingB);
+    const spCols = ['#facc15', '#38bdf8', '#ffffff', '#4cd97b', '#a855f7'];
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const sp = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.28, 0.08), new THREE.MeshStandardMaterial({ color: spCols[i % 5] }));
+      sp.position.set(Math.cos(a) * 1.34, Math.sin(a) * 1.34 + 0.06, i % 2 === 0 ? -0.52 : 0.52);
+      sp.rotation.z = a + 0.6;
+      this.marketDonutGroup.add(sp);
+    }
+    building.roofGroup.add(this.marketDonutGroup);
+
+    // Festive Rooftop Bunting Pennants + Bakery Chimney
+    addPennantBunting(building.roofGroup, -7.5, 7.5, -5.95, 8.45, 0.55, 14);
+    const mChim = new THREE.Mesh(new THREE.BoxGeometry(1.25, 1.9, 1.25), tex.brickRed);
+    mChim.position.set(4.8, 7.35, 4.3);
+    building.roofGroup.add(mChim);
+
+    // STORYBOOK MINI MARKET INTERIOR DECOR
+    addInteriorWainscoting(root, 16, 12, -1, '#d1fae5', '#10b981', 1.15);
+    addAreaRug(root, 0, -4.2, 2.9, 1.6, { base: '#ecfdf5', border: '#10b981', pattern: 'stripes' });
+    addPennantBunting(root, -7.3, 7.3, -2.0, 4.75, 0.36, 12);
+    addPottedMonstera(root, -7.05, -5.0, 0.9, '#10b981');
+    addPottedMonstera(root, 2.35, 5.1, 0.9, '#10b981');
+    addWallPoster(root, {
+      lx: 0.25, ly: 3.25, lz: 5.7, w: 3.8, h: 1.45, rotY: Math.PI, frameColor: '#ef4444', cw: 420, ch: 180,
+      draw: (ctx, w, h) => {
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#dc2626';
+        ctx.font = '900 38px Fredoka, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('💥 SÜPER İNDİRİM! %50 💥', w / 2, 74);
+        ctx.fillStyle = '#1e293b';
+        ctx.font = '700 22px Nunito, sans-serif';
+        ctx.fillText('🍩 Taze Donut • 🥤 Soğuk İçecek • 🍔 Tepsi', w / 2, 134);
+      }
+    });
+    // Stocked Multi-Tier Grocery Gondola Aisle (center-back) + Refrigerated Beverage Cooler (East Wall)!
+    const gondola = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.75, 2.8), new THREE.MeshStandardMaterial({ color: '#10b981' }));
+    gondola.position.set(0.25, 1.08, 2.65);
+    root.add(gondola);
+    const gCols = ['#ef4444', '#facc15', '#38bdf8', '#ec4899', '#a855f7', '#fb923c'];
+    for (let s = 0; s < 3; s++) {
+      for (let k = 0; k < 5; k++) {
+        for (const side of [-0.52, 0.52]) {
+          const item = new THREE.Mesh(
+            new THREE.BoxGeometry(0.22, 0.28, 0.34),
+            new THREE.MeshStandardMaterial({ color: gCols[(s + k + (side > 0 ? 2 : 0)) % 6] })
+          );
+          item.position.set(0.25 + side, 0.65 + s * 0.48, 1.65 + k * 0.5);
+          root.add(item);
+        }
+      }
+    }
+    const cooler = new THREE.Mesh(new THREE.BoxGeometry(0.92, 2.45, 3.4), new THREE.MeshStandardMaterial({ color: '#ffffff' }));
+    cooler.position.set(7.28, 1.44, -3.05);
+    const coolGlow = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 2.0, 3.05),
+      new THREE.MeshStandardMaterial({ color: '#bae6fd', emissive: '#38bdf8', emissiveIntensity: 0.75 })
+    );
+    coolGlow.position.set(7.1, 1.44, -3.05);
+    const coolGlass = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 2.1, 3.1),
+      new THREE.MeshStandardMaterial({ color: '#e0f2fe', transparent: true, opacity: 0.32, roughness: 0.08 })
+    );
+    coolGlass.position.set(6.8, 1.44, -3.05);
+    root.add(cooler, coolGlow, coolGlass);
 
     // 1. Süpermarket Kasası (Front-Left)
     const counter = new THREE.Mesh(
@@ -1171,6 +1885,39 @@ export class InteriorSystem {
     if (this.pizzaFireMesh) {
       const flick = Math.sin(this.animTime * 11) * 0.08;
       this.pizzaFireMesh.scale.set(1 + flick, 1 - flick, 1);
+    }
+
+    // Animate exterior sconces & animated rooftop storytelling landmarks!
+    this.sconceGlowMat.emissiveIntensity = 0.35 + nightFactor * 1.45;
+    this.sconceHaloMat.opacity = 0.05 + nightFactor * 0.24;
+
+    if (this.hospRoofBeaconMesh) {
+      const boost = now < this.hospAlarmUntil ? 12 : 3;
+      const mat = this.hospRoofBeaconMesh.material as THREE.MeshStandardMaterial;
+      mat.emissiveIntensity = Math.sin(this.animTime * boost) > 0 ? 1.8 : 0.35;
+    }
+    if (this.policeRadarGroup) {
+      this.policeRadarGroup.rotation.y += dt * 1.4;
+    }
+    if (this.pizzaSignGroup) {
+      this.pizzaSignGroup.rotation.z = Math.sin(this.animTime * 1.6) * 0.045;
+    }
+    for (let i = 0; i < this.pizzaSmokePuffs.length; i++) {
+      const puff = this.pizzaSmokePuffs[i];
+      const phase = (this.animTime * 0.38 + i / 3) % 1;
+      puff.position.y = 9.75 + phase * 2.8;
+      puff.position.x = -4.5 + Math.sin(this.animTime * 1.4 + i) * 0.28 * phase;
+      puff.scale.setScalar(0.65 + phase * 1.1);
+      (puff.material as THREE.MeshBasicMaterial).opacity = (1 - phase) * 0.58;
+    }
+    if (this.schoolClockHand) {
+      this.schoolClockHand.rotation.z -= dt * 0.25;
+    }
+    if (this.schoolRoofBellMesh) {
+      this.schoolRoofBellMesh.rotation.z = now < this.schoolBellUntil ? Math.sin(this.animTime * 22) * 0.4 : 0;
+    }
+    if (this.marketDonutGroup) {
+      this.marketDonutGroup.rotation.y += dt * 0.65;
     }
 
     // Animate School Bell & Prank Button

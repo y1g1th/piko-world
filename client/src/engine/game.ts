@@ -177,6 +177,7 @@ export class PikoGame {
   public completedStoryIds = new Set<string>();
   private tornadoShake = 0;
   private lastDoorbellState = false;
+  private envRenderTarget: THREE.WebGLRenderTarget | null = null;
 
   public avatarConfig: AvatarConfig;
   public petConfig: PetConfig;
@@ -242,18 +243,26 @@ export class PikoGame {
     this.stars = loaded.stars;
     loaded.unlocked.forEach((id: string) => this.unlockedIds.add(id));
 
-    // Scene & crisp bright Brookhaven daytime sky
+    // Scene & crisp bright Brookhaven daytime sky (fallback behind gradient sky dome)
     this.scene.background = new THREE.Color('#7ec8f8');
-    this.scene.fog = new THREE.Fog('#b8e4ff', 75, 195);
+    this.scene.fog = new THREE.Fog('#cdeeff', 72, 198);
 
-    this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.1, 300);
+    this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.1, 420);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.container.appendChild(this.renderer.domElement);
+
+    // One-time startup HDR Sky + Sun + Studio Softbox PMREM IBL (makes gold, glass & water gleam at 0ms/frame!)
+    this.envRenderTarget = this.createProceduralSkyEnvMap();
+    this.scene.environment = this.envRenderTarget.texture;
+    this.scene.environmentIntensity = 0.92;
 
     this.atmosphere = new AtmosphereSystem(this.scene);
     this.scene.add(this.weather.group);
@@ -279,6 +288,57 @@ export class PikoGame {
     this.connectMultiplayer();
     this.emitState();
     this.animate();
+  }
+
+  private createProceduralSkyEnvMap(): THREE.WebGLRenderTarget {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    pmrem.compileCubemapShader();
+
+    const envScene = new THREE.Scene();
+    const disposables: { dispose: () => void }[] = [];
+
+    const domeGeo = new THREE.SphereGeometry(20, 20, 14);
+    const posAttr = domeGeo.attributes.position;
+    const colors = new Float32Array(posAttr.count * 3);
+    const zenith = new THREE.Color('#3b98ff');
+    const horizon = new THREE.Color('#eef7ff');
+    const ground = new THREE.Color('#c8bfa8');
+    const tmp = new THREE.Color();
+
+    for (let i = 0; i < posAttr.count; i++) {
+      const ny = THREE.MathUtils.clamp(posAttr.getY(i) / 20, -1, 1);
+      if (ny >= 0) tmp.copy(horizon).lerp(zenith, Math.pow(ny, 0.65));
+      else tmp.copy(horizon).lerp(ground, Math.pow(-ny, 0.5));
+      colors[i * 3] = tmp.r;
+      colors[i * 3 + 1] = tmp.g;
+      colors[i * 3 + 2] = tmp.b;
+    }
+    domeGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const domeMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide });
+    envScene.add(new THREE.Mesh(domeGeo, domeMat));
+    disposables.push(domeGeo, domeMat);
+
+    const addLightCard = (hex: string, intensity: number, w: number, h: number, pos: [number, number, number]) => {
+      const geo = new THREE.PlaneGeometry(w, h);
+      const col = new THREE.Color(hex).multiplyScalar(intensity);
+      const mat = new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide });
+      const card = new THREE.Mesh(geo, mat);
+      card.position.set(pos[0], pos[1], pos[2]);
+      card.lookAt(0, 0, 0);
+      envScene.add(card);
+      disposables.push(geo, mat);
+    };
+
+    addLightCard('#fff3cf', 5.8, 7.5, 7.5, [10, 12, 7]);
+    addLightCard('#ffffff', 2.4, 14, 5, [0, 16, -2]);
+    addLightCard('#9cd6ff', 2.8, 12, 6, [-12, 8, -8]);
+    addLightCard('#ffe3b3', 2.1, 14, 3.2, [11, 2.5, -10]);
+    addLightCard('#ffe9c2', 1.9, 12, 3.0, [-10, 2.2, 11]);
+
+    const envRT = pmrem.fromScene(envScene, 0.04);
+    for (const d of disposables) d.dispose();
+    pmrem.dispose();
+    return envRT;
   }
 
   private loadProfile() {
@@ -1721,7 +1781,7 @@ export class PikoGame {
       this.playerPos,
       this.world.streetLamps,
       tex.windowMat,
-      Boolean(this.world.interiors.activeBuildingId),
+      isIndoors,
       this.weather.mod
     );
     const nf = this.atmosphere.nightFactor;

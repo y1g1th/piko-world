@@ -329,6 +329,8 @@ export class PikoGame {
   private rafId = 0;
   private paused = false;
   private contextLost = false;
+  private bgLeaveTimer = 0;
+  private leftOnBackground = false;
 
   // Physics & movement (wide plaza fountain ring avoids stacking & flower beds when 20 players join!)
   private playerPos = (() => {
@@ -1110,6 +1112,13 @@ export class PikoGame {
       window.setTimeout(handleViewportResize, 150);
     });
 
+    window.addEventListener('pagehide', () => {
+      this.net.disconnectGraceful();
+    });
+    window.addEventListener('beforeunload', () => {
+      this.net.disconnectGraceful();
+    });
+
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         this.paused = true;
@@ -1123,13 +1132,35 @@ export class PikoGame {
         this.camPointers.clear();
         this.pinchPrevDist = null;
         this.mobileMove = { x: 0, y: 0 };
+
+        // Drop cleanly from server if app/tab stays backgrounded > 4s (prevents mobile ghost players!)
+        if (this.bgLeaveTimer) window.clearTimeout(this.bgLeaveTimer);
+        if (this.net.connected) {
+          this.bgLeaveTimer = window.setTimeout(() => {
+            this.bgLeaveTimer = 0;
+            if (document.hidden && this.net.connected) {
+              this.leftOnBackground = true;
+              this.net.disconnectGraceful();
+            }
+          }, 4000);
+        }
       } else {
+        if (this.bgLeaveTimer) {
+          window.clearTimeout(this.bgLeaveTimer);
+          this.bgLeaveTimer = 0;
+        }
         this.paused = false;
         this.clock.start();
         this.clock.getDelta();
         sound.resume();
         if (!this.contextLost && !this.rafId) {
           this.animate();
+        }
+        if (this.leftOnBackground) {
+          this.leftOnBackground = false;
+          void this.net
+            .switchRoom(this.net.roomCode, this.avatarConfig, this.petConfig, this.world.houses.currentPlayerStyle)
+            .then(() => this.emitState());
         }
       }
     });

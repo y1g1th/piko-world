@@ -164,16 +164,18 @@ class HubRoom extends Room<HubState> {
   maxClients = 20;
 
   private rateMap = new Map<string, Map<string, number>>();
+  private lastSeenMap = new Map<string, number>();
   private partyTimers = new Map<number, { clear: () => void }>();
   private worldFinishes = new Map<AdventureWorldId, PodiumEntry[]>();
 
   private allowRate(sessionId: string, key: string, minMs: number): boolean {
+    const now = Date.now();
+    this.lastSeenMap.set(sessionId, now);
     let perClient = this.rateMap.get(sessionId);
     if (!perClient) {
       perClient = new Map<string, number>();
       this.rateMap.set(sessionId, perClient);
     }
-    const now = Date.now();
     const last = perClient.get(key) ?? 0;
     if (now - last < minMs) return false;
     perClient.set(key, now);
@@ -315,6 +317,21 @@ class HubRoom extends Room<HubState> {
     this.setState(state);
     this.setMetadata({ roomCode: state.roomCode });
     this.setPatchRate(80); // ~12.5 Hz smooth social hub sync
+
+    // Application-level heartbeat + 10s stale-client reaper (eliminates mobile/proxy ghost players!)
+    this.onMessage('hb', (client) => {
+      this.lastSeenMap.set(client.sessionId, Date.now());
+    });
+    this.clock.setInterval(() => {
+      const now = Date.now();
+      for (const client of this.clients) {
+        const last = this.lastSeenMap.get(client.sessionId) ?? now;
+        if (now - last > 10_000) {
+          console.log(`[PikoHaven Hub:${this.state.roomCode}] Zaman aşımı düşürülüyor: ${client.sessionId}`);
+          client.leave(4000);
+        }
+      }
+    }, 3000);
 
     this.onMessage('move', (client, data: MovePayload) => {
       const p = this.state.players.get(client.sessionId);
@@ -749,6 +766,7 @@ class HubRoom extends Room<HubState> {
         : 'gold';
     this.claimPlotForPlayer(p, 0, preferredStyle);
 
+    this.lastSeenMap.set(client.sessionId, Date.now());
     this.state.players.set(client.sessionId, p);
     console.log(
       `[PikoHaven Hub:${this.state.roomCode}] Oyuncu katıldı: ${p.name} (${client.sessionId}) [Arsa #${p.plotId || '-'}]`
@@ -762,6 +780,7 @@ class HubRoom extends Room<HubState> {
     }
     this.ejectRiders(client.sessionId);
     this.rateMap.delete(client.sessionId);
+    this.lastSeenMap.delete(client.sessionId);
     this.state.players.delete(client.sessionId);
     console.log(`[PikoHaven Hub:${this.state.roomCode}] Oyuncu ayrıldı: ${client.sessionId}`);
   }
@@ -770,6 +789,7 @@ class HubRoom extends Room<HubState> {
     this.partyTimers.forEach((timer) => timer.clear());
     this.partyTimers.clear();
     this.rateMap.clear();
+    this.lastSeenMap.clear();
     this.worldFinishes.clear();
   }
 }
@@ -803,7 +823,11 @@ if (clientDistDir) {
 
 const httpServer = http.createServer(app);
 const gameServer = new Server({
-  transport: new WebSocketTransport({ server: httpServer })
+  transport: new WebSocketTransport({
+    server: httpServer,
+    pingInterval: 3000,
+    pingMaxRetries: 2
+  })
 });
 
 gameServer.define('piko_hub', HubRoom).filterBy(['roomCode']);

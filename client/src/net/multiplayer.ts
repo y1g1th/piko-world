@@ -87,6 +87,50 @@ export class MultiplayerClient {
   public activeServerUrl = '';
 
   private lastSend = 0;
+  private heartbeatTimer: number | null = null;
+
+  private stopHeartbeat() {
+    if (this.heartbeatTimer !== null) {
+      window.clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+  }
+
+  private startHeartbeat(room: Room) {
+    this.stopHeartbeat();
+    this.heartbeatTimer = window.setInterval(() => {
+      if (this.room !== room || !this.connected) {
+        this.stopHeartbeat();
+        return;
+      }
+      if (typeof document !== 'undefined' && document.hidden) return;
+      try {
+        room.send('hb');
+      } catch {
+        // ignore
+      }
+    }, 3000);
+  }
+
+  public disconnectGraceful(): void {
+    this.stopHeartbeat();
+    const prev = this.room;
+    if (!prev) return;
+    this.connectSeq++;
+    this.room = null;
+    this.connected = false;
+    this.connectionMode = 'offline';
+    this.mySessionId = '';
+    this.playerCount = 1;
+    this.plots.clear();
+    try {
+      void prev.leave(true);
+    } catch {
+      // ignore
+    }
+    this.callbacks?.onRoomReset?.();
+    this.callbacks?.onStatusChange(false, 1);
+  }
 
   public normalizeServerUrl(raw: string): string | null {
     const trimmed = raw.trim().replace(/\/+$/, '');
@@ -432,15 +476,18 @@ export class MultiplayerClient {
 
       room.onLeave(() => {
         if (seq !== this.connectSeq || this.room !== room) return;
+        this.stopHeartbeat();
         this.connected = false;
         this.connectionMode = 'offline';
         this.room = null;
         this.mySessionId = '';
         this.playerCount = 1;
         this.plots.clear();
+        callbacks.onRoomReset?.();
         callbacks.onStatusChange(false, 1);
       });
 
+      this.startHeartbeat(room);
       updateCount();
       return true;
     } catch {
@@ -487,6 +534,7 @@ export class MultiplayerClient {
     villaStyle?: VillaStyleId
   ): Promise<boolean> {
     const seq = ++this.connectSeq;
+    this.stopHeartbeat();
     const prevRoom = this.room;
     this.room = null;
     this.connected = false;

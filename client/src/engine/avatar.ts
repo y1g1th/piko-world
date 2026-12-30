@@ -78,7 +78,9 @@ export class AvatarMesh {
   private nameSprite: THREE.Sprite | null = null;
   private chatSprite: THREE.Sprite | null = null;
   private chatHideAt = 0;
-  private labelsVisible = true;
+  private photoHidden = false;
+  private lodNameVisible = true;
+  private shadowCasting = true;
 
   private animTime = Math.random() * 10;
   private nextBlinkAt = performance.now() + 2000 + Math.random() * 2500;
@@ -222,6 +224,7 @@ export class AvatarMesh {
         this.umbrellaGroup.add(s);
       }
       this.umbrellaGroup.add(pole, canopy);
+      if (!this.shadowCasting) this.applyShadowCasting();
       return;
     }
 
@@ -289,6 +292,7 @@ export class AvatarMesh {
 
     // 4. Rebuild Handheld RP Items & Skateboard
     this.buildHeldItem(cfg.heldItem || 'none', Boolean(cfg.flashlightOn));
+    if (!this.shadowCasting) this.applyShadowCasting();
   }
 
   private buildHeldItem(item: HeldItemId, flashlightOn: boolean) {
@@ -479,9 +483,38 @@ export class AvatarMesh {
   }
 
   public setLabelsVisible(visible: boolean) {
-    this.labelsVisible = visible;
-    if (this.nameSprite) this.nameSprite.visible = visible;
-    if (this.chatSprite) this.chatSprite.visible = visible;
+    this.photoHidden = !visible;
+    this.syncLabelVisibility();
+  }
+
+  public setNametagLodVisible(visible: boolean) {
+    if (this.lodNameVisible === visible) return;
+    this.lodNameVisible = visible;
+    this.syncLabelVisibility();
+  }
+
+  private syncLabelVisibility() {
+    if (this.nameSprite) {
+      this.nameSprite.visible = !this.photoHidden && this.lodNameVisible;
+    }
+    if (this.chatSprite) {
+      this.chatSprite.visible = !this.photoHidden;
+    }
+  }
+
+  public setShadowCasting(enabled: boolean): void {
+    if (this.shadowCasting === enabled) return;
+    this.shadowCasting = enabled;
+    this.applyShadowCasting();
+  }
+
+  private applyShadowCasting(): void {
+    this.root.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        if (obj.name === 'FacePlate' || obj === this.flashCone) return;
+        (obj as THREE.Mesh).castShadow = this.shadowCasting;
+      }
+    });
   }
 
   private updateNameTag() {
@@ -496,7 +529,7 @@ export class AvatarMesh {
       24
     );
     this.nameSprite.position.set(0, ageSpec.nametagY, 0);
-    this.nameSprite.visible = this.labelsVisible;
+    this.nameSprite.visible = !this.photoHidden && this.lodNameVisible;
     this.root.add(this.nameSprite);
   }
 
@@ -506,7 +539,7 @@ export class AvatarMesh {
     const ageSpec = AVATAR_AGE_CATALOG.find((a) => a.id === (this.config.age || 'teen')) || AVATAR_AGE_CATALOG[2];
     this.chatSprite = this.createTextSprite(text, '#1f2b4d', 'rgba(255, 251, 224, 0.96)', 26);
     this.chatSprite.position.set(0, ageSpec.chatY, 0);
-    this.chatSprite.visible = this.labelsVisible;
+    this.chatSprite.visible = !this.photoHidden;
     this.root.add(this.chatSprite);
     this.chatHideAt = performance.now() + 4500;
   }

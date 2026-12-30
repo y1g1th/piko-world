@@ -2,30 +2,45 @@ import * as THREE from 'three';
 import {
   DEFAULT_AVATAR,
   DEFAULT_PET,
+  ROOM_CODE_PUBLIC,
   SAFE_CHAT_PHRASES,
+  TOWN_PLOTS,
+  formatRoomCode,
+  getTownPlot,
+  normalizeRoomCode,
+  type AdventureWorldId,
   type AvatarAgeId,
   type AvatarConfig,
   type CctvFeedId,
+  type DoorbellEvent,
   type EmoteType,
+  type EnvChangedEvent,
   type FaceEmotionId,
   type GameMode,
   type HeldItemId,
   type HousePresetId,
+  type PartyInviteEvent,
   type PetConfig,
   type PetTrickId,
+  type PlotSnapshot,
+  type RpActionEvent,
   type RpRoleId,
   type TeleportPlaceId,
+  type TimePreset,
+  type ValidPlotId,
   type VehicleId,
-  type WeatherId
+  type VillaStyleId,
+  type WeatherId,
+  type WorldFinishEvent
 } from '../../../shared/types';
 import { AvatarMesh } from './avatar';
 import { PetCompanion } from './pet';
 import { VehicleMesh } from './vehicle';
-import { AtmosphereSystem, type TimePreset } from './atmosphere';
+import { AtmosphereSystem } from './atmosphere';
 import { NeedsSystem, type NeedsState } from './needs';
 import { WeatherSystem } from './weather';
 import { getTownTextures, setTextureAnisotropy } from './textures';
-import { VILLA_STYLE_CATALOG, type VillaStyleId } from './houses';
+import { VILLA_STYLE_CATALOG } from './houses';
 import {
   BANK_POS,
   HOME_CENTER,
@@ -54,7 +69,7 @@ import {
 import { HouseSystem } from './houseEditor';
 import { HOUSE_PRESETS } from '../data/presets';
 import { AdventureSystem, ADVENTURE_ORIGIN, PORTAL_SLOTS } from './worlds/adventureSystem';
-import type { AdventureWorldId, WorldContext, WorldHudInfo } from './worlds/types';
+import type { WorldContext, WorldHudInfo } from './worlds/types';
 import { PARKOUR_ORIGIN, ParkourSystem } from './parkour';
 import { MultiplayerClient, type ConnectionMode, type RemotePlayerSnapshot } from '../net/multiplayer';
 import { sound } from '../audio/sound';
@@ -66,6 +81,9 @@ interface Particle {
 }
 
 interface RemoteEntity {
+  sessionId: string;
+  name: string;
+  roleTitle: string;
   avatar: AvatarMesh;
   pet: PetCompanion;
   vehicle: VehicleMesh;
@@ -74,9 +92,16 @@ interface RemoteEntity {
   targetRotY: number;
   isMoving: boolean;
   isJumping: boolean;
+  mode: string;
+  worldId: string;
+  plotId: number;
+  ridingDriverId: string;
   lastChatTs: number;
   lastAvatarJson: string;
   lastPetJson: string;
+  visibleInWorld: boolean;
+  lodNametagNear: boolean;
+  lodDetailNear: boolean;
 }
 
 export const CCTV_FEEDS: Record<
@@ -159,6 +184,19 @@ export interface GameStateSnapshot {
   online: boolean;
   connectionMode: ConnectionMode;
   playerCount: number;
+  roomCode: string;
+  myPlotId: ValidPlotId;
+  plots: PlotSnapshot[];
+  ridingDriverId: string;
+  onlinePlayers: {
+    sessionId: string;
+    name: string;
+    roleTitle: string;
+    plotId: number;
+    worldId: string;
+    isSelf: boolean;
+  }[];
+  partyBanner: PartyInviteEvent | null;
   graphicsQuality: GraphicsQuality;
   resolvedQuality: 'low' | 'high';
   editorTouchMode: EditorTouchMode;
@@ -249,7 +287,20 @@ export class PikoGame {
   private lastPetStarFindAt = 0;
   public speedBoostUntil = 0;
   public jumpBoostUntil = 0;
-  private nearestStation: { id: string; icon: string; label: string; kind: 'town' | 'villa' } | null = null;
+  public myPlotId: ValidPlotId = 1;
+  public plotsMap = new Map<ValidPlotId, PlotSnapshot>();
+  public partyBanner: PartyInviteEvent | null = null;
+  private partyBannerTimer = 0;
+  private localPartyEndsAt = 0;
+  public ridingDriverId = '';
+  private nearestStation: {
+    id: string;
+    icon: string;
+    label: string;
+    kind: 'town' | 'villa' | 'plot_sign' | 'vehicle';
+    plotId?: ValidPlotId;
+    driverSessionId?: string;
+  } | null = null;
   private lastStationId = '';
   private lastBuildingName = '';
   private lastPresetSent: TimePreset = 'day';
@@ -266,22 +317,30 @@ export class PikoGame {
   private readonly particleGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
   private readonly particleMats = new Map<string, THREE.MeshBasicMaterial>();
 
-  // Pre-allocated camera scratch vectors (zero per-frame GC allocation)
+  // Pre-allocated camera & passenger scratch vectors (zero per-frame GC allocation)
   private readonly tmpCamFocus = new THREE.Vector3();
   private readonly tmpCamDesired = new THREE.Vector3();
   private readonly tmpCamDir = new THREE.Vector3();
   private readonly tmpAxisY = new THREE.Vector3(0, 1, 0);
+  private readonly tmpSeatOffset = new THREE.Vector3();
 
   // Lifecycle & context loss state
   private rafId = 0;
   private paused = false;
   private contextLost = false;
 
-  // Physics & movement (small random plaza ring offset prevents Z-fighting when 2 tabs join!)
+  // Physics & movement (wide plaza fountain ring avoids stacking & flower beds when 20 players join!)
   private playerPos = (() => {
-    const a = Math.random() * Math.PI * 2;
-    const r = 1.6 + Math.random() * 2.2;
-    return new THREE.Vector3(Math.cos(a) * r, 0.14, 11.5 + Math.sin(a) * 1.4);
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 5.0 + Math.random() * 3.5;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      if (!(Math.abs(x) > 5.2 && Math.abs(z) > 5.2)) {
+        return new THREE.Vector3(x, 0.14, z);
+      }
+    }
+    return new THREE.Vector3(0, 0.14, 6.8);
   })();
   private playerVelY = 0;
   private playerRotY = Math.PI;
@@ -367,7 +426,11 @@ export class PikoGame {
 
     // Add world systems
     this.scene.add(this.world.group);
+    this.initDefaultPlots();
+    this.world.houses.setLocalPlot(this.myPlotId, this.world.houses.currentPlayerStyle);
+    this.house.setActivePlot(this.myPlotId);
     this.house.setVillaStyle(this.world.houses.currentPlayerStyle);
+    this.syncWorldPlots();
     this.scene.add(this.house.group);
     this.scene.add(this.parkour.group);
     this.world.group.add(this.adventure.townGates);
@@ -382,8 +445,16 @@ export class PikoGame {
         this.addStars(amount);
       },
       markCleared: () => {
-        if (!this.adventure.active) return;
-        const res = this.adventure.markCleared(this.adventure.active.id);
+        const active = this.adventure.active;
+        if (!active) return;
+        const res = this.adventure.markCleared(active.id);
+        const hud = active.getHud();
+        const metricText = hud.status || 'Tamamlandı!';
+        const timeMatch = metricText.match(/(\d+(?:\.\d+)?)\s*sn/i);
+        const numMatch = metricText.match(/(\d+(?:\.\d+)?)/);
+        const lowerIsBetter = Boolean(timeMatch);
+        const metricValue = timeMatch ? parseFloat(timeMatch[1]) : numMatch ? parseFloat(numMatch[1]) : 1;
+        this.net.sendWorldFinish(active.id, metricValue, lowerIsBetter, metricText);
         if (res.allClearedNow) {
           this.addStars(100);
           sound.victory();
@@ -523,13 +594,165 @@ export class PikoGame {
     }
   }
 
+  public get myWorldId(): string {
+    return this.mode === 'adventure' && this.adventure.active ? this.adventure.active.id : '';
+  }
+
+  private initDefaultPlots() {
+    this.plotsMap.clear();
+    const localId = this.net.mySessionId || 'local';
+    for (const def of TOWN_PLOTS) {
+      const isMine = def.plotId === this.myPlotId;
+      this.plotsMap.set(def.plotId, {
+        plotId: def.plotId,
+        ownerSessionId: isMine ? localId : '',
+        ownerName: isMine ? this.avatarConfig.name || 'PikoKaşif' : '',
+        style: isMine ? this.world.houses.currentPlayerStyle : 'gold',
+        locked: isMine ? this.world.houses.frontDoorLocked : false,
+        partyActive: false,
+        partyTitle: ''
+      });
+    }
+  }
+
+  private getPlotsArray(): PlotSnapshot[] {
+    const out: PlotSnapshot[] = [];
+    for (const def of TOWN_PLOTS) {
+      const p = this.plotsMap.get(def.plotId);
+      if (p) {
+        out.push(p);
+      } else {
+        out.push({
+          plotId: def.plotId,
+          ownerSessionId: '',
+          ownerName: '',
+          style: 'gold',
+          locked: false,
+          partyActive: false,
+          partyTitle: ''
+        });
+      }
+    }
+    return out;
+  }
+
+  private isLocalPlotOwner(plot: PlotSnapshot): boolean {
+    const localId = this.net.mySessionId || 'local';
+    return Boolean(plot.ownerSessionId) && (plot.ownerSessionId === localId || (!this.net.connected && plot.plotId === this.myPlotId));
+  }
+
+  private syncWorldPlots() {
+    const plotsArr = this.getPlotsArray();
+    const localId = this.net.mySessionId || 'local';
+    this.world.houses.syncPlots(plotsArr, localId);
+    for (const p of plotsArr) {
+      this.world.updatePlotSign(p, this.isLocalPlotOwner(p));
+    }
+  }
+
+  private clearAllRemotePlayers() {
+    for (const ent of this.remotePlayers.values()) {
+      this.scene.remove(ent.avatar.root);
+      this.scene.remove(ent.pet.root);
+      this.scene.remove(ent.vehicle.root);
+    }
+    this.remotePlayers.clear();
+  }
+
   private connectMultiplayer() {
-    this.net.connect(this.avatarConfig, this.petConfig, {
-      onPlayerAdd: (id, data) => this.spawnRemotePlayer(id, data),
-      onPlayerUpdate: (id, data) => this.updateRemotePlayer(id, data),
-      onPlayerRemove: (id) => this.removeRemotePlayer(id),
-      onStatusChange: () => this.emitState()
-    });
+    this.net.connect(
+      this.avatarConfig,
+      this.petConfig,
+      {
+        onPlayerAdd: (id, data) => this.spawnRemotePlayer(id, data),
+        onPlayerUpdate: (id, data) => this.updateRemotePlayer(id, data),
+        onPlayerRemove: (id) => this.removeRemotePlayer(id),
+        onStatusChange: (connected) => {
+          if (!connected) {
+            if (this.ridingDriverId !== '') this.exitPassengerSeat(true);
+            this.clearAllRemotePlayers();
+            this.partyBanner = null;
+            this.partyBannerTimer = 0;
+            this.initDefaultPlots();
+            this.syncWorldPlots();
+          }
+          this.emitState();
+        },
+        onRoomReset: () => {
+          if (this.ridingDriverId !== '') this.exitPassengerSeat(true);
+          this.clearAllRemotePlayers();
+          this.partyBanner = null;
+          this.partyBannerTimer = 0;
+          this.initDefaultPlots();
+          this.syncWorldPlots();
+          this.emitState();
+        },
+        onLocalStateSync: (data) => {
+          let changed = false;
+          if (data.plotId >= 1 && data.plotId <= 8 && data.plotId !== this.myPlotId) {
+            const pid = data.plotId as ValidPlotId;
+            this.myPlotId = pid;
+            this.world.houses.setLocalPlot(pid, this.world.houses.currentPlayerStyle);
+            this.house.setActivePlot(pid);
+            this.house.setVillaStyle(this.world.houses.currentPlayerStyle);
+            this.syncWorldPlots();
+            changed = true;
+          }
+          if (data.ridingDriverId !== this.ridingDriverId) {
+            if (!data.ridingDriverId && this.ridingDriverId !== '') {
+              this.exitPassengerSeat(true);
+            } else if (data.ridingDriverId) {
+              this.ridingDriverId = data.ridingDriverId;
+            }
+            changed = true;
+          }
+          if (changed) this.emitState();
+        },
+        onPlotChange: (plot) => {
+          this.plotsMap.set(plot.plotId, plot);
+          if (plot.ownerSessionId && plot.ownerSessionId === this.net.mySessionId) {
+            if (plot.plotId !== this.myPlotId) {
+              this.myPlotId = plot.plotId;
+              this.world.houses.setLocalPlot(plot.plotId, plot.style);
+              this.house.setActivePlot(plot.plotId);
+              this.house.setVillaStyle(plot.style);
+            }
+            this.world.houses.frontDoorLocked = plot.locked;
+          }
+          this.syncWorldPlots();
+          this.emitState();
+        },
+        onPartyInvite: (ev) => {
+          this.partyBanner = ev;
+          this.partyBannerTimer = 18;
+          if (ev.hostSessionId !== this.net.mySessionId) {
+            sound.bellDing();
+            const def = getTownPlot(ev.plotId);
+            this.notify(`🎉 ${ev.hostName} Arsa #${def.code} villasında parti başlattı!`);
+          }
+          this.emitState();
+        },
+        onDoorbell: (ev) => {
+          if (ev.ringerId === this.net.mySessionId) return;
+          const def = getTownPlot(ev.plotId);
+          const bellPos = new THREE.Vector3(def.frontDoorPos[0], def.frontDoorPos[1] + 1.5, def.frontDoorPos[2]);
+          const isMyVilla = ev.plotId === this.myPlotId || ev.ownerSessionId === this.net.mySessionId;
+          if (isMyVilla || this.playerPos.distanceTo(bellPos) < 22) {
+            this.world.houses.doorbellRingingUntil = performance.now() + 4800;
+            sound.doorbell();
+            this.spawnBurst(bellPos, '#ffd23f', 16);
+          }
+          if (isMyVilla) {
+            this.notify(`🔔 DİNG-DONG! ${ev.ringerName} villanın (Arsa #${def.code}) kapı zilini çaldı!`);
+            this.emitState();
+          }
+        },
+        onRpAction: (ev) => this.handleRpActionEvent(ev),
+        onWorldFinish: (ev) => this.handleWorldFinishEvent(ev),
+        onEnvChanged: (ev) => this.handleEnvChangedEvent(ev)
+      },
+      { villaStyle: this.world.houses.currentPlayerStyle }
+    );
   }
 
   private spawnRemotePlayer(id: string, data: RemotePlayerSnapshot) {
@@ -557,7 +780,26 @@ export class PikoGame {
     vehicle.root.position.set(data.x, data.y, data.z);
     this.scene.add(vehicle.root);
 
+    const worldId = data.worldId || '';
+    const visibleInWorld = worldId === this.myWorldId;
+    const dist = this.playerPos.distanceTo(avatar.root.position);
+    const lodNametagNear = dist < 18;
+    const lodDetailNear = dist < 32;
+    const allowShadow = this.resolvedQuality !== 'low' && lodDetailNear;
+
+    avatar.setNametagLodVisible(lodNametagNear);
+    avatar.setShadowCasting(allowShadow);
+    vehicle.setShadowCasting(allowShadow);
+    pet.setShadowCasting(allowShadow);
+
+    avatar.root.visible = visibleInWorld;
+    vehicle.root.visible = visibleInWorld && vId !== 'none';
+    pet.root.visible = visibleInWorld && lodDetailNear;
+
     this.remotePlayers.set(id, {
+      sessionId: id,
+      name: data.name || cfg.name || 'Arkadaş',
+      roleTitle: data.roleTitle || cfg.roleTitle || '',
       avatar,
       pet,
       vehicle,
@@ -566,19 +808,39 @@ export class PikoGame {
       targetRotY: data.rotY,
       isMoving: data.isMoving,
       isJumping: data.isJumping,
+      mode: data.mode || 'plaza',
+      worldId,
+      plotId: data.plotId || 0,
+      ridingDriverId: data.ridingDriverId || '',
       lastChatTs: data.chatTimestamp || 0,
       lastAvatarJson: data.avatarJson || '',
-      lastPetJson: data.petJson || ''
+      lastPetJson: data.petJson || '',
+      visibleInWorld,
+      lodNametagNear,
+      lodDetailNear
     });
+    this.emitState();
   }
 
   private updateRemotePlayer(id: string, data: RemotePlayerSnapshot) {
     const ent = this.remotePlayers.get(id);
     if (!ent) return;
+    const metaChanged =
+      ent.name !== (data.name || ent.name) ||
+      ent.roleTitle !== (data.roleTitle || '') ||
+      ent.worldId !== (data.worldId || '') ||
+      ent.plotId !== (data.plotId || 0);
+
+    ent.name = data.name || ent.name;
+    ent.roleTitle = data.roleTitle || ent.roleTitle;
     ent.targetPos.set(data.x, data.y, data.z);
     ent.targetRotY = data.rotY;
     ent.isMoving = data.isMoving;
     ent.isJumping = data.isJumping;
+    ent.mode = data.mode || 'plaza';
+    ent.worldId = data.worldId || '';
+    ent.plotId = data.plotId || 0;
+    ent.ridingDriverId = data.ridingDriverId || '';
 
     if (data.emote && data.emote !== 'none' && ent.avatar.currentEmote !== data.emote) {
       ent.avatar.playEmote(data.emote, 2.2);
@@ -592,11 +854,18 @@ export class PikoGame {
       ent.lastAvatarJson = data.avatarJson;
       try {
         const parsed = { ...DEFAULT_AVATAR, ...JSON.parse(data.avatarJson) };
+        ent.name = parsed.name || ent.name;
+        ent.roleTitle = parsed.roleTitle || '';
         ent.avatar.rebuild(parsed);
         const vId = (parsed.vehicle || 'none') as VehicleId;
         if (vId !== ent.vehicleId) {
           ent.vehicleId = vId;
           ent.vehicle.setVehicle(vId, parsed.vehicleColor || null);
+          const allowShadow = this.resolvedQuality !== 'low' && ent.lodDetailNear;
+          ent.vehicle.setShadowCasting(allowShadow);
+          if (this.ridingDriverId === id && ent.vehicle.getMaxPassengers() <= 0) {
+            this.exitPassengerSeat(false);
+          }
         } else {
           ent.vehicle.setColor(parsed.vehicleColor || null);
         }
@@ -612,6 +881,9 @@ export class PikoGame {
         // ignore
       }
     }
+    if (metaChanged) {
+      this.emitState();
+    }
   }
 
   private removeRemotePlayer(id: string) {
@@ -621,6 +893,97 @@ export class PikoGame {
     this.scene.remove(ent.pet.root);
     this.scene.remove(ent.vehicle.root);
     this.remotePlayers.delete(id);
+    if (this.ridingDriverId === id) {
+      this.exitPassengerSeat(false);
+    }
+    this.emitState();
+  }
+
+  private handleRpActionEvent(ev: RpActionEvent) {
+    const myId = this.net.mySessionId;
+    if (ev.actorId === myId) {
+      if (ev.targetId && ev.targetName) {
+        if (ev.action === 'heal') this.notify(`🩺 ${ev.targetName} oyuncusunu iyileştirdin!`);
+        else if (ev.action === 'treat') this.notify(`🍕 ${ev.targetName} oyuncusuna ikramda bulundun!`);
+        else if (ev.action === 'magic') this.notify(`🪄 ${ev.targetName} oyuncusuna sihir yaptın!`);
+      }
+      return;
+    }
+
+    const actorEnt = this.remotePlayers.get(ev.actorId);
+    const isTargetMe = Boolean(myId) && ev.targetId === myId;
+    if (actorEnt && !actorEnt.visibleInWorld && !isTargetMe) return;
+
+    const targetEnt = ev.targetId ? this.remotePlayers.get(ev.targetId) : undefined;
+    const fxPos = isTargetMe
+      ? this.playerPos.clone()
+      : targetEnt
+        ? targetEnt.avatar.root.position.clone()
+        : new THREE.Vector3(ev.x, ev.y, ev.z);
+
+    if (ev.action === 'heal') {
+      this.spawnBurst(fxPos.add(new THREE.Vector3(0, 1.5, 0)), '#4cd97b', 20);
+      if (isTargetMe) {
+        sound.healChime();
+        this.needs.apply({ energy: 35, hygiene: 20 });
+        this.jumpBoostUntil = performance.now() + 9000;
+        this.playerAvatar.playEmote('cheer', 1.8);
+        this.notify(`🩺 ${ev.actorName} seni iyileştirdi! (+Enerji & Süper Zıplama)`);
+        this.emitState();
+      }
+    } else if (ev.action === 'treat') {
+      this.spawnBurst(fxPos.add(new THREE.Vector3(0, 1.5, 0)), '#ff8c42', 18, true);
+      if (isTargetMe) {
+        sound.munch();
+        this.needs.apply({ hunger: 32, happiness: 18 });
+        this.playerAvatar.playEmote('heart', 1.8);
+        this.notify(`🍕 ${ev.actorName} sana ikram verdi! (+Açlık & Mutluluk)`);
+        this.emitState();
+      }
+    } else if (ev.action === 'whistle') {
+      if (this.playerPos.distanceTo(fxPos) <= 16) {
+        sound.whistle();
+        this.spawnBurst(fxPos.add(new THREE.Vector3(0, 2.0, 0)), '#3b82f6', 14);
+        this.notify(`🚨 ${ev.actorName} düdük çaldı: Herkes dursun!`);
+      }
+    } else if (ev.action === 'magic') {
+      this.spawnBurst(fxPos.add(new THREE.Vector3(0, 1.6, 0)), '#c084fc', 26, true);
+      if (isTargetMe) {
+        sound.magicSparkle();
+        this.needs.apply({ happiness: 22 });
+        this.jumpBoostUntil = performance.now() + 10000;
+        this.playerAvatar.playEmote('backflip', 1.2);
+        this.notify(`🪄 ${ev.actorName} sana sihir yaptı! Süper zıplama kazandın!`);
+        this.emitState();
+      }
+    }
+  }
+
+  private handleWorldFinishEvent(ev: WorldFinishEvent) {
+    const medal = ev.rank === 1 ? '🥇' : ev.rank === 2 ? '🥈' : ev.rank === 3 ? '🥉' : `#${ev.rank}`;
+    const slot = PORTAL_SLOTS.find((s) => s.id === ev.worldId);
+    const wLabel = slot ? `${slot.icon} ${slot.label}` : ev.worldId;
+    const recordTag = ev.isRoomRecord ? ' 🔥 ODA REKORU!' : '';
+    this.notify(`${medal} ${ev.playerName} • ${wLabel}: ${ev.metricText}${recordTag}`);
+    if (ev.rank <= 3) {
+      sound.star();
+    }
+  }
+
+  private handleEnvChangedEvent(ev: EnvChangedEvent) {
+    if (ev.actorId && ev.actorId === this.net.mySessionId) return;
+    let changed = false;
+    if (ev.weather && ev.weather !== this.weather.currentWeather && this.mode !== 'adventure') {
+      this.setWeather(ev.weather, true);
+      changed = true;
+    }
+    if (ev.timePreset && ev.timePreset !== this.atmosphere.getCurrentPreset()) {
+      this.setTimePreset(ev.timePreset, true);
+      changed = true;
+    }
+    if (changed && ev.actorName) {
+      this.notify(`🌤️ ${ev.actorName} kasaba ortamını güncelledi!`);
+    }
   }
 
   private resolveQuality(q: GraphicsQuality): 'low' | 'high' {
@@ -657,6 +1020,12 @@ export class PikoGame {
 
     this.weather.setQualityScale(resolved === 'low' ? 0.4 : 1.0);
     setTextureAnisotropy(resolved === 'low' ? 1 : this.isMobile ? 2 : 4);
+    for (const ent of this.remotePlayers.values()) {
+      const allowShadow = resolved !== 'low' && ent.lodDetailNear;
+      ent.avatar.setShadowCasting(allowShadow);
+      ent.vehicle.setShadowCasting(allowShadow);
+      ent.pet.setShadowCasting(allowShadow);
+    }
   }
 
   public toggleGraphicsQuality() {
@@ -805,7 +1174,7 @@ export class PikoGame {
         this.honkHorn();
       } else if (k === 'KeyT' && this.currentVehicle !== 'none') {
         this.triggerTurboBoost();
-      } else if (k === 'KeyE' && this.mode === 'plaza') {
+      } else if (k === 'KeyE' && (this.mode === 'plaza' || this.mode === 'adventure')) {
         this.interactNearestStation();
       } else if (k === 'KeyF' && (this.mode === 'plaza' || this.mode === 'parkour_play' || this.mode === 'adventure')) {
         this.useHeldItem();
@@ -991,6 +1360,10 @@ export class PikoGame {
   }
 
   public triggerJump() {
+    if (this.ridingDriverId !== '') {
+      this.exitPassengerSeat();
+      return;
+    }
     if (this.grounded || this.coyoteTimer > 0) {
       const jumpPower = performance.now() < this.jumpBoostUntil ? 13.8 : 10.6;
       this.playerVelY = jumpPower;
@@ -1007,6 +1380,9 @@ export class PikoGame {
 
   public setMode(newMode: GameMode) {
     const prevMode = this.mode;
+    if (this.ridingDriverId !== '' && newMode !== 'plaza' && newMode !== 'adventure') {
+      this.exitPassengerSeat(true);
+    }
     if (prevMode === 'adventure' && newMode !== 'adventure') {
       this.leaveAdventure(newMode === 'plaza');
     }
@@ -1023,9 +1399,10 @@ export class PikoGame {
         this.playerRotY = -Math.PI / 2;
         this.camYaw = Math.PI / 2;
       } else if (prevMode === 'house_edit') {
-        this.playerPos.set(-23.5, 0.16, 0);
-        this.playerRotY = -Math.PI / 2;
-        this.camYaw = Math.PI / 2;
+        const myDef = this.world.houses.getLocalPlotDef();
+        this.playerPos.set(myDef.frontDoorPos[0], myDef.frontDoorPos[1], myDef.frontDoorPos[2]);
+        this.playerRotY = myDef.frontDoorRotY;
+        this.camYaw = myDef.frontDoorRotY + Math.PI;
       }
       this.playerVelY = 0;
       this.camDist = 12;
@@ -1040,8 +1417,9 @@ export class PikoGame {
     } else if (newMode === 'house_edit') {
       this.setVehicle('none', true);
       this.editorTouchMode = 'place';
-      this.playerPos.set(HOME_CENTER.x + 8.5, 0.22, HOME_CENTER.z);
-      this.camYaw = Math.PI / 2;
+      const myDef = this.world.houses.getLocalPlotDef();
+      this.playerPos.set(myDef.frontDoorPos[0], myDef.frontDoorPos[1], myDef.frontDoorPos[2]);
+      this.camYaw = myDef.rotY;
       this.camPitch = 1.02;
       const aspect = window.innerWidth / Math.max(1, window.innerHeight);
       this.camDist = aspect < 1 ? 23.5 : (this.isMobile || window.innerHeight <= 520 ? 19.5 : 17.5);
@@ -1090,6 +1468,7 @@ export class PikoGame {
   }
 
   public enterAdventure(id: AdventureWorldId) {
+    if (this.ridingDriverId !== '') this.exitPassengerSeat(true);
     if (this.cctvFeed) this.setCctvFeed(null);
     if (this.photoMode) this.setPhotoMode(false);
     if (this.mode !== 'plaza') this.setMode('plaza');
@@ -1129,6 +1508,7 @@ export class PikoGame {
     this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.4, 0)), w.accent, 30, true);
     this.notify(`${w.icon} ${w.label} dünyasına ışınlandın! ${w.tagline}`);
     w.start(this.advCtx);
+    this.net.sendMove(this.playerPos.x, this.playerPos.y, this.playerPos.z, this.playerRotY, false, false, this.mode, this.myWorldId, true);
     this.emitState();
   }
 
@@ -1157,6 +1537,7 @@ export class PikoGame {
   }
 
   private leaveAdventure(returnToTown: boolean) {
+    if (this.ridingDriverId !== '') this.exitPassengerSeat(true);
     const slot = this.adventure.activeSlot;
     this.adventure.deactivate();
     this.world.group.visible = true;
@@ -1185,6 +1566,7 @@ export class PikoGame {
     } else if (!returnToTown && this.playerPos.z > 1000) {
       this.playerPos.set(22, 0.16, 0);
     }
+    this.net.sendMove(this.playerPos.x, this.playerPos.y, this.playerPos.z, this.playerRotY, false, false, 'plaza', '', true);
   }
 
   /** Teleports in front of a portal gate in town (from the Map). */
@@ -1214,6 +1596,9 @@ export class PikoGame {
   }
 
   public setVehicle(v: VehicleId, silent = false) {
+    if (v !== 'none' && this.ridingDriverId !== '') {
+      this.exitPassengerSeat(true);
+    }
     const advVehicleOk = this.mode === 'adventure' && this.adventure.active?.autoVehicle === v;
     if (this.mode !== 'plaza' && v !== 'none' && !advVehicleOk) {
       this.setMode('plaza');
@@ -1290,7 +1675,7 @@ export class PikoGame {
     this.house.loadPreset(presetId);
     const meta = HOUSE_PRESETS[presetId];
     sound.victory();
-    this.spawnBurst(HOME_CENTER.clone().add(new THREE.Vector3(0, 2.4, 0)), meta.accent, 28, true);
+    this.spawnBurst(this.house.getEditFocusWorldPos().add(new THREE.Vector3(0, 2.0, 0)), meta.accent, 28, true);
     this.notify(`${meta.toast} (↩️ Geri Al ile dönebilirsin)`);
     this.emitState();
   }
@@ -1321,28 +1706,350 @@ export class PikoGame {
     this.emitState();
   }
 
-  public setVillaStyle(style: VillaStyleId) {
-    this.world.houses.mountPlayerVilla(style);
-    this.world.updateVillaSignStyle(style);
-    this.house.setVillaStyle(this.world.houses.currentPlayerStyle);
-    const meta = VILLA_STYLE_CATALOG.find((x) => x.id === style);
+  public claimPlot(plotId: ValidPlotId) {
+    const def = getTownPlot(plotId);
+    const localId = this.net.mySessionId || 'local';
+    const existing = this.plotsMap.get(plotId);
+    if (this.net.connected && existing && existing.ownerSessionId && existing.ownerSessionId !== localId) {
+      this.notify(`🏡 Arsa #${def.code} şu an ${existing.ownerName || 'başka bir oyuncuya'} ait!`);
+      return;
+    }
+
+    const prevPlot = this.plotsMap.get(this.myPlotId);
+    if (prevPlot && (prevPlot.ownerSessionId === localId || prevPlot.ownerSessionId === 'local')) {
+      this.plotsMap.set(this.myPlotId, {
+        ...prevPlot,
+        ownerSessionId: '',
+        ownerName: '',
+        locked: false,
+        partyActive: false,
+        partyTitle: ''
+      });
+    }
+
+    const style = this.world.houses.currentPlayerStyle;
+    this.myPlotId = plotId;
+    this.plotsMap.set(plotId, {
+      plotId,
+      ownerSessionId: localId,
+      ownerName: this.avatarConfig.name || 'PikoKaşif',
+      style,
+      locked: this.world.houses.frontDoorLocked,
+      partyActive: false,
+      partyTitle: ''
+    });
+
+    this.world.houses.setLocalPlot(plotId, style);
+    this.house.setActivePlot(plotId);
+    this.house.setVillaStyle(style);
+    this.net.sendClaimPlot(plotId, style);
+    this.syncWorldPlots();
+
+    const doorPos = new THREE.Vector3(def.frontDoorPos[0], def.frontDoorPos[1], def.frontDoorPos[2]);
+    if (this.mode === 'plaza' && this.playerPos.distanceTo(doorPos) > 16) {
+      this.teleportToPlot(plotId, false);
+    }
+
     sound.victory();
-    this.spawnBurst(HOME_CENTER.clone().add(new THREE.Vector3(0, 3.5, 0)), '#ffd23f', 26, true);
-    this.notify(`${meta?.icon || '🏠'} ${meta?.label || 'Yeni Villa'} arsana kuruldu!`);
+    this.spawnBurst(doorPos.clone().add(new THREE.Vector3(0, 2.0, 0)), '#ffd23f', 28, true);
+    this.notify(`🏡 Arsa #${def.code} artık senin! Villanı buraya kurdun!`);
+    this.emitState();
+  }
+
+  public teleportToPlot(plotId: ValidPlotId, showToast = true) {
+    if (this.ridingDriverId !== '') this.exitPassengerSeat(true);
+    if (this.mode !== 'plaza') this.setMode('plaza');
+    if (this.currentVehicle !== 'none') this.setVehicle('none', true);
+    const def = getTownPlot(plotId);
+    this.playerPos.set(def.frontDoorPos[0], def.frontDoorPos[1], def.frontDoorPos[2]);
+    this.playerRotY = def.frontDoorRotY;
+    this.camYaw = def.frontDoorRotY + Math.PI;
+    this.camPitch = 0.4;
+    this.camDist = 12;
+    this.playerVelY = 0;
+    this.grounded = true;
+    this.playerAvatar.root.position.copy(this.playerPos);
+    this.playerAvatar.root.rotation.y = this.playerRotY;
+    this.playerPet.root.position.set(this.playerPos.x + 1.3, this.playerPos.y, this.playerPos.z);
+    this.snapCamera();
+    this.net.sendMove(this.playerPos.x, this.playerPos.y, this.playerPos.z, this.playerRotY, false, false, this.mode, this.myWorldId, true);
+    if (showToast) {
+      this.notify(`🏡 Arsa #${def.code} (${def.label}) önüne ışınlandın!`);
+    }
+    this.emitState();
+  }
+
+  public startVillaParty(customTitle?: string) {
+    const def = getTownPlot(this.myPlotId);
+    const title = customTitle?.trim() || `🎉 ${this.avatarConfig.name || 'PikoKaşif'} Villa Partisi!`;
+    const localId = this.net.mySessionId || 'local';
+    const cur = this.plotsMap.get(this.myPlotId);
+    this.plotsMap.set(this.myPlotId, {
+      plotId: this.myPlotId,
+      ownerSessionId: cur?.ownerSessionId || localId,
+      ownerName: cur?.ownerName || this.avatarConfig.name || 'PikoKaşif',
+      style: cur?.style || this.world.houses.currentPlayerStyle,
+      locked: false,
+      partyActive: true,
+      partyTitle: title
+    });
+
+    if (this.world.houses.frontDoorLocked) {
+      this.world.houses.frontDoorLocked = false;
+      this.net.sendUpdatePlot(this.myPlotId, { locked: false });
+    }
+    if (!this.net.connected) {
+      this.localPartyEndsAt = performance.now() + 90_000;
+    }
+
+    this.net.sendStartParty(title, this.myPlotId);
+    this.syncWorldPlots();
+    sound.victory();
+    this.playerAvatar.playEmote('dance', 3.0);
+    this.spawnBurst(new THREE.Vector3(def.origin[0], def.origin[1] + 4.5, def.origin[2]), '#ff5d9e', 44, true);
+    this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.0, 0)), '#ffd23f', 24, true);
+    this.notify(`🎉 Arsa #${def.code} Villa Partisi başladı! Tüm kasaba davetli!`);
+    this.emitState();
+  }
+
+  public joinPartyInvite() {
+    const invite = this.partyBanner;
+    if (!invite) return;
+    this.partyBanner = null;
+    this.partyBannerTimer = 0;
+    this.teleportToPlot(invite.plotId, false);
+    const def = getTownPlot(invite.plotId);
+    sound.magicSparkle();
+    this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.8, 0)), '#ff5d9e', 28, true);
+    this.notify(`🎉 ${invite.hostName} villasına (Arsa #${def.code}) ışınlandın! Parti zamanı!`);
+    this.emitState();
+  }
+
+  public dismissPartyBanner() {
+    if (!this.partyBanner) return;
+    this.partyBanner = null;
+    this.partyBannerTimer = 0;
+    sound.click();
+    this.emitState();
+  }
+
+  public joinRoomCode(rawCode: string) {
+    const normalized = normalizeRoomCode(rawCode);
+    if (this.ridingDriverId !== '') this.exitPassengerSeat(true);
+    this.partyBanner = null;
+    this.partyBannerTimer = 0;
+    this.notify(`🌐 Oda değiştiriliyor (${formatRoomCode(normalized)})...`);
+    this.net
+      .switchRoom(normalized, this.avatarConfig, this.petConfig, this.world.houses.currentPlayerStyle)
+      .then((ok) => {
+        if (ok) {
+          this.notify(`✅ ${formatRoomCode(this.net.roomCode)} odasına bağlandın!`);
+        } else {
+          this.notify('📴 Sunucuya bağlanılamadı — çevrimdışı modda devam ediyorsun.');
+        }
+        this.emitState();
+      });
+  }
+
+  public teleportToPlayer(sessionId: string) {
+    const target = this.remotePlayers.get(sessionId);
+    if (!target) return;
+    if (this.ridingDriverId !== '') this.exitPassengerSeat(true);
+
+    if (target.worldId !== '') {
+      if (this.myWorldId !== target.worldId) {
+        this.enterAdventure(target.worldId as AdventureWorldId);
+      }
+      this.notify(`🌀 ${target.name} ile aynı portal dünyasına ışınlandın!`);
+      return;
+    }
+
+    if (target.mode === 'parkour_play' || target.mode === 'parkour_build') {
+      if (this.mode !== 'parkour_play') this.setMode('parkour_play');
+      this.notify(`🌈 ${target.name} yanına (Gökyüzü Parkuru) ışınlandın!`);
+      return;
+    }
+
+    if (this.mode !== 'plaza') this.setMode('plaza');
+    if (this.currentVehicle !== 'none') this.setVehicle('none', true);
+
+    const localId = this.net.mySessionId || 'local';
+    for (const plot of this.plotsMap.values()) {
+      if (plot.locked && plot.ownerSessionId && plot.ownerSessionId !== localId) {
+        const def = getTownPlot(plot.plotId);
+        const d = Math.hypot(target.targetPos.x - def.origin[0], target.targetPos.z - def.origin[2]);
+        if (d < 12) {
+          this.teleportToPlot(plot.plotId, false);
+          this.notify(`🔒 ${target.name} kilitli villasında — Arsa #${def.code} kapısına ışınlandın!`);
+          return;
+        }
+      }
+    }
+
+    const sideAngle = target.targetRotY + Math.PI / 2;
+    const destX = THREE.MathUtils.clamp(target.targetPos.x + Math.sin(sideAngle) * 2.2, -66, 66);
+    const destZ = THREE.MathUtils.clamp(target.targetPos.z + Math.cos(sideAngle) * 2.2, -60, 60);
+    const destY = Math.max(0.16, target.targetPos.y);
+    this.playerPos.set(destX, destY, destZ);
+    this.playerRotY = Math.atan2(target.targetPos.x - destX, target.targetPos.z - destZ);
+    this.camYaw = this.playerRotY + Math.PI;
+    this.camPitch = 0.4;
+    this.camDist = 12;
+    this.playerVelY = 0;
+    this.grounded = true;
+    this.playerAvatar.root.position.copy(this.playerPos);
+    this.playerAvatar.root.rotation.y = this.playerRotY;
+    this.playerPet.root.position.set(this.playerPos.x + 1.3, this.playerPos.y, this.playerPos.z);
+    this.snapCamera();
+    sound.magicSparkle();
+    this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.5, 0)), '#38bdf8', 18, true);
+    this.notify(`✨ ${target.name} yanına ışınlandın!`);
+    this.net.sendMove(this.playerPos.x, this.playerPos.y, this.playerPos.z, this.playerRotY, false, false, this.mode, this.myWorldId, true);
+    this.emitState();
+  }
+
+  private getPassengersForDriver(driverSessionId: string): string[] {
+    const riders: string[] = [];
+    for (const ent of this.remotePlayers.values()) {
+      if (ent.visibleInWorld && ent.ridingDriverId === driverSessionId) {
+        riders.push(ent.sessionId);
+      }
+    }
+    if (this.ridingDriverId === driverSessionId) {
+      riders.push(this.net.mySessionId || 'local');
+    }
+    riders.sort();
+    return riders;
+  }
+
+  private findNearestRideableDriver(): RemoteEntity | null {
+    if (this.ridingDriverId !== '' || this.currentVehicle !== 'none') return null;
+    let best: RemoteEntity | null = null;
+    let bestD = 4.2;
+    for (const ent of this.remotePlayers.values()) {
+      if (!ent.visibleInWorld || ent.ridingDriverId !== '') continue;
+      const maxP = ent.vehicle.getMaxPassengers();
+      if (maxP <= 0) continue;
+      const riders = this.getPassengersForDriver(ent.sessionId);
+      if (riders.length >= maxP) continue;
+      const d = this.playerPos.distanceTo(ent.vehicle.root.position);
+      if (d <= bestD) {
+        bestD = d;
+        best = ent;
+      }
+    }
+    return best;
+  }
+
+  private findNearestRemotePlayer(maxDist: number): RemoteEntity | null {
+    let best: RemoteEntity | null = null;
+    let bestD = maxDist;
+    for (const ent of this.remotePlayers.values()) {
+      if (!ent.visibleInWorld) continue;
+      const d = this.playerPos.distanceTo(ent.avatar.root.position);
+      if (d <= bestD) {
+        bestD = d;
+        best = ent;
+      }
+    }
+    return best;
+  }
+
+  private extractPlotId(hit: unknown): ValidPlotId | null {
+    if (typeof hit === 'number' && hit >= 1 && hit <= 8) return hit as ValidPlotId;
+    if (hit && typeof hit === 'object' && 'plotId' in hit) {
+      const pid = Number((hit as { plotId: unknown }).plotId);
+      if (pid >= 1 && pid <= 8) return pid as ValidPlotId;
+    }
+    return null;
+  }
+
+  public boardPassengerSeat(driverSessionId: string) {
+    const driver = this.remotePlayers.get(driverSessionId);
+    if (!driver || !driver.visibleInWorld) return;
+    const maxP = driver.vehicle.getMaxPassengers();
+    if (maxP <= 0) return;
+    const occupied = this.getPassengersForDriver(driverSessionId).length;
+    if (occupied >= maxP) {
+      this.notify('🚗 Bu araçta boş koltuk kalmadı!');
+      return;
+    }
+    if (this.currentVehicle !== 'none') this.setVehicle('none', true);
+    if (this.avatarConfig.umbrellaMode) this.toggleUmbrellaTransform();
+    this.ridingDriverId = driverSessionId;
+    this.net.sendRideVehicle(driverSessionId);
+    sound.doorSwing();
+    this.notify(
+      this.isTouch
+        ? `🙋 ${driver.name} aracına bindin! Sağdan Araçtan İn'e basabilirsin!`
+        : `🙋 ${driver.name} aracına bindin! İnmek için [Space] tuşuna bas!`
+    );
+    this.emitState();
+  }
+
+  public exitPassengerSeat(silent = false) {
+    if (this.ridingDriverId === '') return;
+    const driver = this.remotePlayers.get(this.ridingDriverId);
+    this.ridingDriverId = '';
+    this.net.sendRideVehicle('');
+    if (driver) {
+      const rightAngle = driver.vehicle.root.rotation.y - Math.PI / 2;
+      this.playerPos.set(
+        THREE.MathUtils.clamp(driver.vehicle.root.position.x + Math.sin(rightAngle) * 2.1, -67, 67),
+        Math.max(0.16, driver.vehicle.root.position.y),
+        THREE.MathUtils.clamp(driver.vehicle.root.position.z + Math.cos(rightAngle) * 2.1, -61, 61)
+      );
+    }
+    this.playerVelY = 0;
+    this.grounded = true;
+    this.playerAvatar.root.position.copy(this.playerPos);
+    if (!silent) {
+      sound.doorSwing();
+      this.notify('🚶 Araçtan indin.');
+    }
+    this.net.sendMove(this.playerPos.x, this.playerPos.y, this.playerPos.z, this.playerRotY, false, false, this.mode, this.myWorldId, true);
+    this.emitState();
+  }
+
+  public setVillaStyle(style: VillaStyleId) {
+    this.world.houses.setLocalPlot(this.myPlotId, style);
+    this.house.setVillaStyle(this.world.houses.currentPlayerStyle);
+    const localId = this.net.mySessionId || 'local';
+    const cur = this.plotsMap.get(this.myPlotId);
+    const updatedPlot: PlotSnapshot = {
+      plotId: this.myPlotId,
+      ownerSessionId: cur?.ownerSessionId || localId,
+      ownerName: cur?.ownerName || this.avatarConfig.name || 'PikoKaşif',
+      style,
+      locked: cur?.locked ?? this.world.houses.frontDoorLocked,
+      partyActive: cur?.partyActive ?? false,
+      partyTitle: cur?.partyTitle ?? ''
+    };
+    this.plotsMap.set(this.myPlotId, updatedPlot);
+    this.net.sendUpdatePlot(this.myPlotId, { style });
+    this.syncWorldPlots();
+    const meta = VILLA_STYLE_CATALOG.find((x) => x.id === style);
+    const myDef = this.world.houses.getLocalPlotDef();
+    sound.victory();
+    this.spawnBurst(new THREE.Vector3(myDef.origin[0], myDef.origin[1] + 3.5, myDef.origin[2]), '#ffd23f', 26, true);
+    this.notify(`${meta?.icon || '🏠'} ${meta?.label || 'Yeni Villa'} Arsa #${myDef.code}'e kuruldu!`);
     this.checkStoryTrigger({ type: 'set_villa', style });
     this.emitState();
   }
 
-  public setTimePreset(preset: TimePreset) {
+  public setTimePreset(preset: TimePreset, fromRemote = false) {
     this.atmosphere.setPreset(preset);
-    const labels: Record<TimePreset, string> = {
-      day: '☀️ Güneşli Sabah!',
-      sunset: '🌅 Altın Gün Batımı! Sokak lambaları yanıyor...',
-      night: this.isTouch
-        ? '🌙 Yıldızlı Gece! El fenerini ve araç farlarını dene!'
-        : '🌙 Yıldızlı Gece! Fenerini (F) ve araç farlarını dene!'
-    };
-    this.notify(labels[preset]);
+    if (!fromRemote) {
+      this.net.sendSetEnv({ timePreset: preset });
+      const labels: Record<TimePreset, string> = {
+        day: '☀️ Güneşli Sabah!',
+        sunset: '🌅 Altın Gün Batımı! Sokak lambaları yanıyor...',
+        night: this.isTouch
+          ? '🌙 Yıldızlı Gece! El fenerini ve araç farlarını dene!'
+          : '🌙 Yıldızlı Gece! Fenerini (F) ve araç farlarını dene!'
+      };
+      this.notify(labels[preset]);
+    }
     this.emitState();
   }
 
@@ -1403,6 +2110,8 @@ export class PikoGame {
       this.needs.apply({ hunger: 35, happiness: 10 });
       this.playerAvatar.showChat('🍕 Mmm! Sıcacık nefis pizza!');
       this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.5, 0)), '#ff8c42', 14);
+      const nearFriend = this.findNearestRemotePlayer(5.5);
+      if (nearFriend) this.net.sendRpAction('treat', nearFriend.sessionId, item);
     } else if (item === 'skateboard') {
       this.triggerJump();
       this.playerAvatar.triggerKickflip();
@@ -1422,17 +2131,22 @@ export class PikoGame {
       this.playerAvatar.showChat('🩺 İlk yardım! Süper zıplama enerjisi!');
       this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.5, 0)), '#4cd97b', 18);
       this.world.reactNpcs(this.playerPos, 'medkit');
+      const nearFriend = this.findNearestRemotePlayer(5.5);
+      if (nearFriend) this.net.sendRpAction('heal', nearFriend.sessionId, item);
     } else if (item === 'whistle') {
       sound.whistle();
       this.playerAvatar.showChat('🚨 FİİÜÜT! Herkes dursun!');
       this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.0, 0)), '#3b82f6', 14);
       this.world.reactNpcs(this.playerPos, 'whistle');
+      this.net.sendRpAction('whistle', '', item);
     } else if (item === 'icecream') {
       sound.munch();
       this.needs.apply({ hunger: 22, happiness: 18, energy: 10 });
       this.speedBoostUntil = performance.now() + 10000;
       this.playerAvatar.showChat('🍦 Ohh buz gibi! Süper hız!');
       this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0)), '#ff7aa2', 16, true);
+      const nearFriend = this.findNearestRemotePlayer(5.5);
+      if (nearFriend) this.net.sendRpAction('treat', nearFriend.sessionId, item);
     } else if (item === 'diamond') {
       sound.secretReveal();
       this.needs.apply({ happiness: 18 });
@@ -1456,6 +2170,8 @@ export class PikoGame {
       this.playerAvatar.showChat('🍔 Sıcacık Burger & Patates servisi!');
       this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0)), '#fb923c', 18);
       this.world.reactNpcs(this.playerPos, 'guitar');
+      const nearFriend = this.findNearestRemotePlayer(5.5);
+      if (nearFriend) this.net.sendRpAction('treat', nearFriend.sessionId, item);
     } else if (item === 'wand') {
       sound.magicSparkle();
       this.needs.apply({ happiness: 24 });
@@ -1463,6 +2179,8 @@ export class PikoGame {
       this.playerAvatar.playEmote('cheer', 2.2);
       this.playerAvatar.showChat('🪄 Abra Kadabra! Sihir zamanı! ✨');
       this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.8, 0)), '#ffd23f', 26, true);
+      const nearFriend = this.findNearestRemotePlayer(6.5);
+      if (nearFriend) this.net.sendRpAction('magic', nearFriend.sessionId, item);
     } else if (item === 'syringe') {
       sound.healChime();
       this.needs.apply({ energy: 45, hygiene: 25 });
@@ -1470,6 +2188,8 @@ export class PikoGame {
       this.playerAvatar.showChat('💉 Aşı bitti! Hiç acımadı, süper enerji!');
       this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0)), '#38f0c8', 20);
       this.world.reactNpcs(this.playerPos, 'medkit');
+      const nearFriend = this.findNearestRemotePlayer(5.5);
+      if (nearFriend) this.net.sendRpAction('heal', nearFriend.sessionId, item);
     } else if (item === 'money_bag') {
       sound.star();
       this.needs.apply({ happiness: 20 });
@@ -1487,6 +2207,21 @@ export class PikoGame {
   public interactNearestStation() {
     const st = this.nearestStation;
     if (!st) return;
+
+    if (st.kind === 'vehicle' && st.driverSessionId) {
+      this.boardPassengerSeat(st.driverSessionId);
+      return;
+    }
+
+    if (st.kind === 'plot_sign' && st.plotId) {
+      const plot = this.plotsMap.get(st.plotId);
+      if (!plot || !plot.ownerSessionId) {
+        this.claimPlot(st.plotId);
+      } else if (!this.isLocalPlotOwner(plot)) {
+        this.ringVillaDoorbell(st.plotId);
+      }
+      return;
+    }
 
     // --- 2-STORY LUXURY VILLA INTERACTIONS ---
     if (st.kind === 'villa') {
@@ -1728,9 +2463,15 @@ export class PikoGame {
       this.setVehicle('none', true);
     }
 
+    const myDef = this.world.houses.getLocalPlotDef();
     const map: Record<string, { pos: THREE.Vector3; rotY: number; camYaw: number; msg: string }> = {
       square: { pos: new THREE.Vector3(TOWN_CENTER.x, 0.16, 11), rotY: Math.PI, camYaw: 0, msg: '⛲ Kasaba Meydanına ışınlandın!' },
-      house: { pos: new THREE.Vector3(-23.2, 0.16, 0), rotY: -Math.PI / 2, camYaw: Math.PI / 2, msg: '👑 2 Katlı Villanın kapısındasın — içeri yürü ve üst kata çık!' },
+      house: {
+        pos: new THREE.Vector3(myDef.frontDoorPos[0], myDef.frontDoorPos[1], myDef.frontDoorPos[2]),
+        rotY: myDef.frontDoorRotY,
+        camYaw: myDef.frontDoorRotY + Math.PI,
+        msg: `👑 Arsa #${myDef.code} Villanın kapısındasın — içeri yürü ve üst kata çık!`
+      },
       hospital: { pos: new THREE.Vector3(HOSPITAL_POS.x, 0.16, HOSPITAL_POS.z + 8.5), rotY: Math.PI, camYaw: 0, msg: '🏥 Hastane kapısındasın — içeri yürü!' },
       police: { pos: new THREE.Vector3(POLICE_POS.x, 0.16, POLICE_POS.z + 8.5), rotY: Math.PI, camYaw: 0, msg: '🚓 Polis Merkezi kapısındasın — içeri yürü!' },
       school: { pos: new THREE.Vector3(SCHOOL_POS.x, 0.16, SCHOOL_POS.z + 8.5), rotY: Math.PI, camYaw: 0, msg: '🏫 Piko Okulu kapısındasın — içeri gir ve dersi başlat!' },
@@ -1771,9 +2512,10 @@ export class PikoGame {
   }
 
   public getMapPlaceMetrics(): Record<TeleportPlaceId | 'parkour', { distMeters: number; isHere: boolean }> {
+    const myOrigin = this.world.houses.getLocalPlotDef().origin;
     const coords: Record<TeleportPlaceId | 'parkour', THREE.Vector3> = {
       square: TOWN_CENTER,
-      house: HOME_CENTER,
+      house: new THREE.Vector3(myOrigin[0], myOrigin[1], myOrigin[2]),
       school: SCHOOL_POS,
       bank: BANK_POS,
       hospital: HOSPITAL_POS,
@@ -2085,15 +2827,18 @@ export class PikoGame {
     }
   }
 
-  public setWeather(w: WeatherId) {
+  public setWeather(w: WeatherId, fromRemote = false) {
     this.weather.setWeather(w);
-    const msgs: Record<WeatherId, string> = {
-      sunny: '☀️ Hava açtı — Güneşli Brookhaven günü!',
-      snow: '❄️ Kar Yağışı başladı! Kış havası harika!',
-      rain: '🌧️ Yağmur yağıyor! Eve veya kafeye sığınabilirsin!',
-      tornado: '🌪️ DİKKAT! Kasaba Tornadosu çıktı! Rüzgârda uçabilir veya villaya saklanabilirsin!'
-    };
-    this.notify(msgs[w]);
+    if (!fromRemote) {
+      this.net.sendSetEnv({ weather: w });
+      const msgs: Record<WeatherId, string> = {
+        sunny: '☀️ Hava açtı — Güneşli Brookhaven günü!',
+        snow: '❄️ Kar Yağışı başladı! Kış havası harika!',
+        rain: '🌧️ Yağmur yağıyor! Eve veya kafeye sığınabilirsin!',
+        tornado: '🌪️ DİKKAT! Kasaba Tornadosu çıktı! Rüzgârda uçabilir veya villaya saklanabilirsin!'
+      };
+      this.notify(msgs[w]);
+    }
     this.emitState();
   }
 
@@ -2114,17 +2859,26 @@ export class PikoGame {
   public toggleFrontDoorLock() {
     this.world.houses.frontDoorLocked = !this.world.houses.frontDoorLocked;
     const locked = this.world.houses.frontDoorLocked;
+    const cur = this.plotsMap.get(this.myPlotId);
+    if (cur) {
+      this.plotsMap.set(this.myPlotId, { ...cur, locked });
+    }
+    this.net.sendUpdatePlot(this.myPlotId, { locked });
+    this.syncWorldPlots();
     sound.lockToggle(locked);
     this.notify(locked ? '🔒 Villa Ön Kapısı KİLİTLENDİ! Dışarıdan kimse giremez!' : '🔓 Villa Ön Kapısı AÇILDI!');
     this.emitState();
   }
 
-  public ringVillaDoorbell() {
+  public ringVillaDoorbell(plotIdOverride?: ValidPlotId) {
+    const targetPlotId = plotIdOverride ?? this.world.houses.activePlotId;
     this.world.houses.doorbellRingingUntil = performance.now() + 4800;
     sound.doorbell();
-    const doorPos = this.world.houses.localToWorld(1.72, -5.8, 1.5);
+    const def = getTownPlot(targetPlotId);
+    const doorPos = new THREE.Vector3(def.frontDoorPos[0], def.frontDoorPos[1] + 1.5, def.frontDoorPos[2]);
     this.spawnBurst(doorPos, '#ffd23f', 16);
-    this.notify('🔔 DİNG-DONG! Villa kapısında biri zili çaldı!');
+    this.net.sendRingDoorbell(targetPlotId);
+    this.notify(`🔔 DİNG-DONG! Arsa #${def.code} kapı zilini çaldın!`);
     this.emitState();
   }
 
@@ -2290,6 +3044,28 @@ export class PikoGame {
 
   public emitState() {
     const now = performance.now();
+    const localSessionId = this.net.mySessionId || 'local';
+    const onlinePlayers: GameStateSnapshot['onlinePlayers'] = [
+      {
+        sessionId: localSessionId,
+        name: this.avatarConfig.name || 'PikoKaşif',
+        roleTitle: this.avatarConfig.roleTitle || '',
+        plotId: this.myPlotId,
+        worldId: this.myWorldId,
+        isSelf: true
+      }
+    ];
+    for (const ent of this.remotePlayers.values()) {
+      onlinePlayers.push({
+        sessionId: ent.sessionId,
+        name: ent.name,
+        roleTitle: ent.roleTitle,
+        plotId: ent.plotId,
+        worldId: ent.worldId,
+        isSelf: false
+      });
+    }
+
     this.onStateChange?.({
       mode: this.mode,
       stars: this.stars,
@@ -2319,6 +3095,12 @@ export class PikoGame {
       online: this.net.connected,
       connectionMode: this.net.connectionMode,
       playerCount: this.net.playerCount,
+      roomCode: this.net.roomCode || ROOM_CODE_PUBLIC,
+      myPlotId: this.myPlotId,
+      plots: this.getPlotsArray(),
+      ridingDriverId: this.ridingDriverId,
+      onlinePlayers,
+      partyBanner: this.partyBanner ? { ...this.partyBanner } : null,
       graphicsQuality: this.graphicsQuality,
       resolvedQuality: this.resolvedQuality,
       editorTouchMode: this.editorTouchMode,
@@ -2351,6 +3133,24 @@ export class PikoGame {
   private updatePlayerMovement(dt: number) {
     if (this.mode === 'house_edit' || this.mode === 'parkour_build' || this.cctvFeed !== null) {
       this.playerAvatar.update(dt, false, false);
+      return;
+    }
+
+    if (this.ridingDriverId !== '') {
+      // Passenger position is attached directly after remote drivers update in animate()
+      const needsChanged = this.needs.update(dt, {
+        mode: this.mode,
+        paused: this.photoMode || this.cctvFeed !== null,
+        isMoving: false,
+        isOutdoors: true,
+        inPool: false,
+        weather: this.weather.currentWeather,
+        onLowNeed: (_need, msg) => {
+          this.playerAvatar.showChat(msg);
+          this.notify(msg);
+        }
+      });
+      if (needsChanged) this.emitState();
       return;
     }
 
@@ -2614,14 +3414,14 @@ export class PikoGame {
 
     const inCar = this.currentVehicle !== 'none' && this.currentVehicle !== 'scooter';
     const isTurbo = this.currentVehicle !== 'none' && performance.now() < this.turboUntil;
-    this.playerAvatar.root.position.copy(this.playerPos);
-    this.playerAvatar.root.position.y += this.playerVehicle.getDriverSeatY();
-    this.playerAvatar.root.rotation.y = this.playerRotY;
-    this.playerAvatar.update(dt, isMoving, !this.grounded, inCar);
-
     this.playerVehicle.root.position.copy(this.playerPos);
     this.playerVehicle.root.rotation.y = this.playerRotY;
     this.playerVehicle.update(dt, isMoving, isTurbo);
+
+    this.playerAvatar.root.position.copy(this.playerPos);
+    this.playerAvatar.root.position.y += this.playerVehicle.getDriverSeatY() + this.playerVehicle.getHoverOffsetY();
+    this.playerAvatar.root.rotation.y = this.playerRotY;
+    this.playerAvatar.update(dt, isMoving, !this.grounded, inCar);
 
     if (isTurbo) {
       this.turboFlameTimer += dt;
@@ -2684,7 +3484,16 @@ export class PikoGame {
     });
     if (needsChanged) this.emitState();
 
-    this.net.sendMove(this.playerPos.x, this.playerPos.y, this.playerPos.z, this.playerRotY, isMoving, !this.grounded, this.mode);
+    this.net.sendMove(
+      this.playerPos.x,
+      this.playerPos.y,
+      this.playerPos.z,
+      this.playerRotY,
+      isMoving,
+      !this.grounded,
+      this.mode,
+      this.myWorldId
+    );
   }
 
   private updateCamera(dt: number) {
@@ -2705,7 +3514,7 @@ export class PikoGame {
     let targetPitch = this.camPitch;
 
     if (this.mode === 'house_edit') {
-      this.tmpCamFocus.set(HOME_CENTER.x - 1.5, HOME_CENTER.y + 0.48, HOME_CENTER.z + 1.2);
+      this.tmpCamFocus.copy(this.house.getEditFocusWorldPos());
     } else if (this.mode === 'parkour_build') {
       this.tmpCamFocus.set(PARKOUR_ORIGIN.x, PARKOUR_ORIGIN.y + this.parkour.buildY, PARKOUR_ORIGIN.z - 16);
     } else if (this.mode === 'plaza' && this.world.houses.isOnRearBalcony) {
@@ -2769,7 +3578,7 @@ export class PikoGame {
     const isIndoors = inAdventure || Boolean(this.world.interiors.activeBuildingId || this.world.houses.isInsideVilla);
     const cctvOutdoor = this.cctvFeed === 'villa_front' || this.cctvFeed === 'town_square' || this.cctvFeed === 'school';
     this.weather.update(dt, this.playerPos, !isIndoors || cctvOutdoor, (w) => {
-      if (this.mode !== 'adventure') this.setWeather(w);
+      if (this.mode !== 'adventure') this.setWeather(w, true);
     });
     this.atmosphere.update(
       dt,
@@ -2781,8 +3590,28 @@ export class PikoGame {
     );
     const nf = this.atmosphere.nightFactor;
 
+    if (this.partyBanner) {
+      this.partyBannerTimer -= dt;
+      if (this.partyBannerTimer <= 0 || (this.partyBanner.expiresAt > 0 && Date.now() > this.partyBanner.expiresAt)) {
+        this.partyBanner = null;
+        this.partyBannerTimer = 0;
+        this.emitState();
+      }
+    }
+
+    if (this.localPartyEndsAt > 0 && !this.net.connected && performance.now() > this.localPartyEndsAt) {
+      this.localPartyEndsAt = 0;
+      const cur = this.plotsMap.get(this.myPlotId);
+      if (cur && cur.partyActive) {
+        this.plotsMap.set(this.myPlotId, { ...cur, partyActive: false, partyTitle: '' });
+        this.syncWorldPlots();
+        this.emitState();
+      }
+    }
+
     if (!inAdventure) {
       this.world.update(dt, this.playerPos, nf, this.mode === 'house_edit', this.cctvFeed === 'villa_vault');
+      this.world.updatePartyFx(dt, this.getPlotsArray());
       this.house.update(dt);
       this.parkour.update(dt);
     }
@@ -2790,14 +3619,172 @@ export class PikoGame {
     this.updatePlayerMovement(dt);
     this.playerVehicle.setNightFactor(nf);
 
-    // Track nearest interior/villa interactable & floor transitions for reactive HUD prompts
-    const townSt = this.mode === 'plaza' ? this.world.interiors.getNearestInteractable(this.playerPos) : null;
-    const villaSt = !townSt && this.mode === 'plaza' ? this.world.houses.getNearestStation(this.playerPos) : null;
-    this.nearestStation = townSt
-      ? { id: townSt.id, icon: townSt.icon, label: townSt.label, kind: 'town' }
-      : villaSt
-        ? { id: villaSt.id, icon: villaSt.icon, label: villaSt.label, kind: 'villa' }
+    // Update remote multiplayer players: Phase 1 — visibility, portal isolation & non-passenger drivers
+    const curWorldId = this.myWorldId;
+    const allowRemoteShadowsGlobal = this.resolvedQuality !== 'low';
+    for (const ent of this.remotePlayers.values()) {
+      const sameWorld = ent.worldId === curWorldId;
+      if (sameWorld && !ent.visibleInWorld) {
+        // Snap cleanly when entering the same world so avatars never fly across space!
+        ent.avatar.root.position.copy(ent.targetPos);
+        ent.vehicle.root.position.copy(ent.targetPos);
+        ent.pet.root.position.set(ent.targetPos.x + 1.4, ent.targetPos.y, ent.targetPos.z + 1.2);
+      }
+      ent.visibleInWorld = sameWorld;
+      if (!sameWorld) {
+        ent.avatar.root.visible = false;
+        ent.vehicle.root.visible = false;
+        ent.pet.root.visible = false;
+        continue;
+      }
+
+      ent.avatar.root.visible = true;
+      if (ent.ridingDriverId !== '') {
+        ent.vehicle.root.visible = false;
+        continue;
+      }
+
+      ent.vehicle.root.visible = ent.vehicleId !== 'none';
+      ent.avatar.root.position.lerp(ent.targetPos, Math.min(1, dt * 10));
+      ent.avatar.root.rotation.y = ent.targetRotY;
+      ent.vehicle.root.position.copy(ent.avatar.root.position);
+      ent.vehicle.root.rotation.y = ent.targetRotY;
+      ent.vehicle.setNightFactor(nf);
+      ent.vehicle.update(dt, ent.isMoving);
+
+      const rInCar = ent.vehicleId !== 'none' && ent.vehicleId !== 'scooter';
+      ent.avatar.root.position.y += ent.vehicle.getDriverSeatY() + ent.vehicle.getHoverOffsetY();
+      ent.avatar.update(dt, ent.isMoving, ent.isJumping, rInCar);
+    }
+
+    // Phase 2 — Attach local passenger smoothly to remote driver's vehicle (zero 1-frame lag!)
+    if (this.ridingDriverId !== '') {
+      const driver = this.remotePlayers.get(this.ridingDriverId);
+      if (!driver || !driver.visibleInWorld || driver.vehicle.getMaxPassengers() <= 0 || driver.worldId !== curWorldId) {
+        this.exitPassengerSeat(false);
+      } else {
+        const riders = this.getPassengersForDriver(driver.sessionId);
+        const myId = this.net.mySessionId || 'local';
+        const slotIndex = Math.max(0, riders.indexOf(myId));
+        driver.vehicle.getPassengerSeatOffset(slotIndex, this.tmpSeatOffset);
+        this.tmpSeatOffset.applyAxisAngle(this.tmpAxisY, driver.vehicle.root.rotation.y);
+        this.playerPos.copy(driver.vehicle.root.position).add(this.tmpSeatOffset);
+        const seatY = this.playerPos.y + driver.vehicle.getHoverOffsetY();
+        this.playerRotY = driver.vehicle.root.rotation.y;
+        this.playerVelY = 0;
+        this.grounded = true;
+        this.playerAvatar.root.position.set(this.playerPos.x, seatY, this.playerPos.z);
+        this.playerAvatar.root.rotation.y = this.playerRotY;
+        this.playerAvatar.update(dt, false, false, true);
+        this.playerPet.update(dt, this.playerPos);
+        this.net.sendMove(
+          this.playerPos.x,
+          this.playerPos.y,
+          this.playerPos.z,
+          this.playerRotY,
+          false,
+          false,
+          this.mode,
+          curWorldId
+        );
+      }
+    }
+
+    // Phase 3 — Attach remote passengers & apply crowd performance LOD (17/19m nametag, 31/33m pet & shadow)
+    for (const ent of this.remotePlayers.values()) {
+      if (!ent.visibleInWorld) continue;
+
+      if (ent.ridingDriverId !== '') {
+        const riders = this.getPassengersForDriver(ent.ridingDriverId);
+        const slotIndex = Math.max(0, riders.indexOf(ent.sessionId));
+        const isRidingLocal = Boolean(this.net.mySessionId) && ent.ridingDriverId === this.net.mySessionId;
+        const driverVehicle = isRidingLocal
+          ? this.playerVehicle
+          : this.remotePlayers.get(ent.ridingDriverId)?.vehicle || null;
+
+        if (driverVehicle && driverVehicle.getMaxPassengers() > 0) {
+          driverVehicle.getPassengerSeatOffset(slotIndex, this.tmpSeatOffset);
+          this.tmpSeatOffset.applyAxisAngle(this.tmpAxisY, driverVehicle.root.rotation.y);
+          ent.avatar.root.position.copy(driverVehicle.root.position).add(this.tmpSeatOffset);
+          ent.avatar.root.position.y += driverVehicle.getHoverOffsetY();
+          ent.avatar.root.rotation.y = driverVehicle.root.rotation.y;
+          ent.avatar.update(dt, false, false, true);
+        } else {
+          ent.avatar.root.position.lerp(ent.targetPos, Math.min(1, dt * 10));
+          ent.avatar.root.rotation.y = ent.targetRotY;
+          ent.avatar.update(dt, ent.isMoving, ent.isJumping, false);
+        }
+      }
+
+      const dist = this.playerPos.distanceTo(ent.avatar.root.position);
+      if (ent.lodNametagNear && dist > 19) ent.lodNametagNear = false;
+      else if (!ent.lodNametagNear && dist < 17) ent.lodNametagNear = true;
+      ent.avatar.setNametagLodVisible(ent.lodNametagNear);
+
+      if (ent.lodDetailNear && dist > 33) ent.lodDetailNear = false;
+      else if (!ent.lodDetailNear && dist < 31) ent.lodDetailNear = true;
+
+      const allowShadow = allowRemoteShadowsGlobal && ent.lodDetailNear;
+      ent.avatar.setShadowCasting(allowShadow);
+      ent.vehicle.setShadowCasting(allowShadow);
+      ent.pet.setShadowCasting(allowShadow);
+
+      ent.pet.root.visible = ent.lodDetailNear;
+      if (ent.lodDetailNear) {
+        ent.pet.update(dt, ent.avatar.root.position);
+      }
+    }
+
+    // Track nearest interior/villa/vehicle/plot-sign interactable & floor transitions for reactive HUD prompts
+    const townSt = this.mode === 'plaza' && this.ridingDriverId === '' ? this.world.interiors.getNearestInteractable(this.playerPos) : null;
+    const villaSt = !townSt && this.mode === 'plaza' && this.ridingDriverId === '' ? this.world.houses.getNearestStation(this.playerPos) : null;
+    const rideDriver =
+      !townSt && !villaSt && (this.mode === 'plaza' || this.mode === 'adventure')
+        ? this.findNearestRideableDriver()
         : null;
+    const plotSignPlotId =
+      !townSt && !villaSt && !rideDriver && this.mode === 'plaza' && this.ridingDriverId === ''
+        ? this.extractPlotId(this.world.getNearestPlotSign(this.playerPos))
+        : null;
+
+    if (townSt) {
+      this.nearestStation = { id: townSt.id, icon: townSt.icon, label: townSt.label, kind: 'town' };
+    } else if (villaSt) {
+      this.nearestStation = { id: villaSt.id, icon: villaSt.icon, label: villaSt.label, kind: 'villa' };
+    } else if (rideDriver) {
+      this.nearestStation = {
+        id: `ride_${rideDriver.sessionId}`,
+        icon: '🙋',
+        label: 'Arabaya Bin',
+        kind: 'vehicle',
+        driverSessionId: rideDriver.sessionId
+      };
+    } else if (plotSignPlotId !== null) {
+      const plot = this.plotsMap.get(plotSignPlotId);
+      const def = getTownPlot(plotSignPlotId);
+      if (!plot || !plot.ownerSessionId) {
+        this.nearestStation = {
+          id: `plot_claim_${plotSignPlotId}`,
+          icon: '🏡',
+          label: `Arsa #${def.code} Sahiplen`,
+          kind: 'plot_sign',
+          plotId: plotSignPlotId
+        };
+      } else if (!this.isLocalPlotOwner(plot)) {
+        this.nearestStation = {
+          id: `plot_bell_${plotSignPlotId}`,
+          icon: '🔔',
+          label: 'Zil Çal',
+          kind: 'plot_sign',
+          plotId: plotSignPlotId
+        };
+      } else {
+        this.nearestStation = null;
+      }
+    } else {
+      this.nearestStation = null;
+    }
+
     const stId = this.nearestStation ? this.nearestStation.id : '';
     const bName = this.world.interiors.activeBuildingName || this.world.houses.activeFloorLabel;
     const curPreset = this.atmosphere.getCurrentPreset();
@@ -2822,20 +3809,6 @@ export class PikoGame {
       this.lastDoorbellState = bellActive;
       this.lastTurboPhase = turboPhase;
       this.emitState();
-    }
-
-    // Update remote multiplayer players smoothly
-    for (const ent of this.remotePlayers.values()) {
-      ent.avatar.root.position.lerp(ent.targetPos, Math.min(1, dt * 10));
-      ent.avatar.root.rotation.y = ent.targetRotY;
-      const rInCar = ent.vehicleId !== 'none' && ent.vehicleId !== 'scooter';
-      ent.avatar.update(dt, ent.isMoving, ent.isJumping, rInCar);
-      ent.vehicle.root.position.copy(ent.avatar.root.position);
-      ent.avatar.root.position.y += ent.vehicle.getDriverSeatY();
-      ent.vehicle.root.rotation.y = ent.targetRotY;
-      ent.vehicle.setNightFactor(nf);
-      ent.vehicle.update(dt, ent.isMoving);
-      ent.pet.update(dt, ent.avatar.root.position);
     }
 
     // Update editor placement ghosts (mouse hover only so touchscreens don't show stale floating ghosts)

@@ -297,7 +297,13 @@ export class TouchControlsController {
     bindAction(this.umbrellaExitBtn, () => this.game.toggleUmbrellaTransform());
     bindAction(this.turboBtn, () => this.game.triggerTurboBoost());
     bindAction(this.hornBtn, () => this.game.honkHorn());
-    bindAction(this.exitCarBtn, () => this.game.setVehicle('none'));
+    bindAction(this.exitCarBtn, () => {
+      if (this.game.ridingDriverId !== '') {
+        this.game.exitPassengerSeat();
+      } else {
+        this.game.setVehicle('none');
+      }
+    });
   }
 
   public syncState(snap: GameStateSnapshot): void {
@@ -313,6 +319,20 @@ export class TouchControlsController {
       return;
     }
 
+    const isPassenger = snap.ridingDriverId !== '';
+    if (isPassenger) {
+      if (this.joyPointerId !== null) this.resetJoystick();
+      this.joyZone.style.display = 'none';
+      this.footGroup.style.display = 'none';
+      this.vehicleGroup.style.display = '';
+      this.hornBtn.style.display = 'none';
+      this.turboBtn.style.display = 'none';
+      this.exitCarBtn.style.display = '';
+      this.exitCarBtn.textContent = '🚶 Araçtan İn';
+      return;
+    }
+
+    this.joyZone.style.display = '';
     const inVehicle =
       snap.vehicle !== 'none' && (snap.mode === 'plaza' || snap.mode === 'adventure');
 
@@ -320,6 +340,9 @@ export class TouchControlsController {
     this.vehicleGroup.style.display = inVehicle ? '' : 'none';
 
     if (inVehicle) {
+      this.hornBtn.style.display = '';
+      this.turboBtn.style.display = '';
+      this.exitCarBtn.textContent = '🚶 İn';
       // Turbo visual state
       this.turboBtn.classList.toggle('turbo-active', snap.turboActive);
       this.turboBtn.classList.toggle('active', snap.turboActive);
@@ -337,7 +360,7 @@ export class TouchControlsController {
       this.exitCarBtn.style.display = hideExit ? 'none' : '';
     } else {
       // Station interaction prompt button
-      const showInteract = Boolean(snap.nearestStation && snap.mode === 'plaza');
+      const showInteract = Boolean(snap.nearestStation && (snap.mode === 'plaza' || snap.mode === 'adventure'));
       this.interactBtn.style.display = showInteract ? '' : 'none';
       if (showInteract && snap.nearestStation) {
         this.interactIcon.textContent = snap.nearestStation.icon;

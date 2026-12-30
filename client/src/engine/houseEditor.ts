@@ -1,7 +1,13 @@
 import * as THREE from 'three';
-import type { FurnitureId, HouseData, HouseItem, HousePresetId } from '../../../shared/types';
-import { HOME_CENTER } from './world';
-import type { VillaStyleId } from './houses';
+import {
+  getTownPlot,
+  type FurnitureId,
+  type HouseData,
+  type HouseItem,
+  type HousePresetId,
+  type ValidPlotId,
+  type VillaStyleId
+} from '../../../shared/types';
 import { HOUSE_PRESETS, PARTY_HOUSE, STARTER_HOUSE } from '../data/presets';
 
 const STORAGE_KEY = 'piko_world_house_v2';
@@ -37,6 +43,7 @@ export class HouseSystem {
   private animTime = 0;
 
   // Editor helpers & active villa style bounds
+  private editorRoot = new THREE.Group();
   private gridHelper: THREE.GridHelper;
   private editPlane: THREE.Mesh;
   private ghostGroup = new THREE.Group();
@@ -55,11 +62,16 @@ export class HouseSystem {
   constructor() {
     this.data = this.load();
 
+    // Local editor root offset (0, 0, 1.2) inside this.group preserves 100% compatibility
+    // with PARTY_HOUSE, KROMI_HOUSE, PRINCESS_HOUSE & saved localStorage coordinates across all 8 rotated plots!
+    this.editorRoot.position.set(0, 0, 1.2);
+    this.group.add(this.editorRoot);
+
     // Grid overlay shown only in edit mode (7.6m base matches ±3.8m safe bounds, synced per villa style!)
     this.gridHelper = new THREE.GridHelper(7.6, 16, '#3b82f6', '#93c5fd');
-    this.gridHelper.position.set(HOME_CENTER.x - 1.5, this.floorY + 0.02, HOME_CENTER.z + 1.2);
+    this.gridHelper.position.set(0, this.floorY + 0.02, 0);
     this.gridHelper.visible = false;
-    this.group.add(this.gridHelper);
+    this.editorRoot.add(this.gridHelper);
 
     // Invisible raycast floor plane wide enough to cover all villa footprints
     this.editPlane = new THREE.Mesh(
@@ -67,13 +79,28 @@ export class HouseSystem {
       new THREE.MeshBasicMaterial({ visible: false })
     );
     this.editPlane.rotation.x = -Math.PI / 2;
-    this.editPlane.position.set(HOME_CENTER.x - 1.5, this.floorY + 0.02, HOME_CENTER.z + 1.2);
-    this.group.add(this.editPlane);
+    this.editPlane.position.set(0, this.floorY + 0.02, 0);
+    this.editorRoot.add(this.editPlane);
 
+    this.ghostGroup.position.set(0, this.floorY, 0);
     this.ghostGroup.visible = false;
-    this.group.add(this.ghostGroup);
+    this.editorRoot.add(this.ghostGroup);
+
+    this.setActivePlot(1);
     this.rebuildGhost();
     this.renderAllItems();
+  }
+
+  public setActivePlot(plotId: ValidPlotId): void {
+    const def = getTownPlot(plotId);
+    this.group.position.set(def.origin[0], 0, def.origin[2]);
+    this.group.rotation.y = def.rotY - Math.PI / 2;
+    this.group.updateMatrixWorld(true);
+  }
+
+  public getEditFocusWorldPos(): THREE.Vector3 {
+    this.editorRoot.updateWorldMatrix(true, false);
+    return new THREE.Vector3(0, this.floorY + 0.05, 0).applyMatrix4(this.editorRoot.matrixWorld);
   }
 
   public setVillaStyle(style: VillaStyleId): void {
@@ -99,9 +126,9 @@ export class HouseSystem {
     const spanX = this.clampMaxX - this.clampMinX;
     const spanZ = this.clampMaxZ - this.clampMinZ;
 
-    this.gridHelper.position.set(HOME_CENTER.x - 1.5 + centerPx, this.floorY + 0.02, HOME_CENTER.z + 1.2 + centerPz);
+    this.gridHelper.position.set(centerPx, this.floorY + 0.02, centerPz);
     this.gridHelper.scale.set(spanX / 7.6, 1, spanZ / 7.6);
-    this.editPlane.position.set(HOME_CENTER.x - 1.5 + centerPx, this.floorY + 0.02, HOME_CENTER.z + 1.2 + centerPz);
+    this.editPlane.position.set(centerPx, this.floorY + 0.02, centerPz);
     this.ghostGroup.position.y = this.floorY;
 
     // Reposition existing placed furniture Y to match the active villa floor height
@@ -210,12 +237,13 @@ export class HouseSystem {
     }
     const hits = raycaster.intersectObject(this.editPlane);
     if (hits.length > 0) {
-      const p = hits[0].point;
-      const localX = Math.round((p.x - (HOME_CENTER.x - 1.5)) * 2) / 2;
-      const localZ = Math.round((p.z - (HOME_CENTER.z + 1.2)) * 2) / 2;
+      this.editorRoot.updateWorldMatrix(true, false);
+      const localP = this.editorRoot.worldToLocal(hits[0].point.clone());
+      const localX = Math.round(localP.x * 2) / 2;
+      const localZ = Math.round(localP.z * 2) / 2;
       const clampedX = Math.max(this.clampMinX, Math.min(this.clampMaxX, localX));
       const clampedZ = Math.max(this.clampMinZ, Math.min(this.clampMaxZ, localZ));
-      this.ghostGroup.position.set(HOME_CENTER.x - 1.5 + clampedX, this.floorY, HOME_CENTER.z + 1.2 + clampedZ);
+      this.ghostGroup.position.set(clampedX, this.floorY, clampedZ);
       this.ghostGroup.visible = true;
     } else {
       this.ghostGroup.visible = false;
@@ -247,14 +275,15 @@ export class HouseSystem {
     if (hits.length > 0) {
       if (this.data.items.length >= HouseSystem.MAX_ITEMS) return 'limit';
       this.pushUndo();
-      const p = hits[0].point;
+      this.editorRoot.updateWorldMatrix(true, false);
+      const localP = this.editorRoot.worldToLocal(hits[0].point.clone());
       const localX = Math.max(
         this.clampMinX,
-        Math.min(this.clampMaxX, Math.round((p.x - (HOME_CENTER.x - 1.5)) * 2) / 2)
+        Math.min(this.clampMaxX, Math.round(localP.x * 2) / 2)
       );
       const localZ = Math.max(
         this.clampMinZ,
-        Math.min(this.clampMaxZ, Math.round((p.z - (HOME_CENTER.z + 1.2)) * 2) / 2)
+        Math.min(this.clampMaxZ, Math.round(localP.z * 2) / 2)
       );
       const newItem: HouseItem = {
         id: 'hi_' + Math.random().toString(36).slice(2, 8),
@@ -272,9 +301,12 @@ export class HouseSystem {
   }
 
   public getTrampolinePositions(): THREE.Vector3[] {
+    this.editorRoot.updateWorldMatrix(true, false);
     return this.data.items
       .filter((i) => i.assetId === 'trampoline')
-      .map((i) => new THREE.Vector3(HOME_CENTER.x - 1.5 + i.pos[0], this.floorY + i.pos[1], HOME_CENTER.z + 1.2 + i.pos[2]));
+      .map((i) =>
+        new THREE.Vector3(i.pos[0], this.floorY + i.pos[1], i.pos[2]).applyMatrix4(this.editorRoot.matrixWorld)
+      );
   }
 
   public update(dt: number) {
@@ -308,7 +340,7 @@ export class HouseSystem {
 
   private renderAllItems() {
     for (const mesh of this.itemMeshes.values()) {
-      this.group.remove(mesh);
+      this.editorRoot.remove(mesh);
     }
     this.itemMeshes.clear();
     this.animStars = [];
@@ -318,10 +350,10 @@ export class HouseSystem {
 
     for (const item of this.data.items) {
       const mesh = this.createFurnitureMesh(item.assetId, item.color, false);
-      mesh.position.set(HOME_CENTER.x - 1.5 + item.pos[0], this.floorY + item.pos[1], HOME_CENTER.z + 1.2 + item.pos[2]);
+      mesh.position.set(item.pos[0], this.floorY + item.pos[1], item.pos[2]);
       mesh.rotation.y = item.rotY;
       mesh.userData.houseItemId = item.id;
-      this.group.add(mesh);
+      this.editorRoot.add(mesh);
       this.itemMeshes.set(item.id, mesh);
     }
   }

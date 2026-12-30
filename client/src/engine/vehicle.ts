@@ -15,6 +15,7 @@ export class VehicleMesh {
   private customColor: string | null = null;
   private isLocal: boolean;
   private animTime = 0;
+  private shadowCasting = true;
   public currentId: VehicleId = 'none';
 
   constructor(isLocal = false) {
@@ -42,6 +43,78 @@ export class VehicleMesh {
       default:
         return 0;
     }
+  }
+
+  public getMaxPassengers(): number {
+    switch (this.currentId) {
+      case 'gold_limo':
+      case 'suv':
+      case 'police':
+        return 3;
+      case 'sport':
+      case 'cyber_car':
+      case 'monster_truck':
+        return 1;
+      case 'none':
+      case 'scooter':
+      default:
+        return 0;
+    }
+  }
+
+  public getPassengerSeatOffset(slotIndex: number, out = new THREE.Vector3()): THREE.Vector3 {
+    const idx = Math.max(0, Math.floor(slotIndex));
+    switch (this.currentId) {
+      case 'sport':
+        return out.set(0.56, 0.42, -0.26);
+      case 'cyber_car':
+        return out.set(0.56, 0.62, -0.28);
+      case 'monster_truck':
+        return out.set(0.58, 1.38, -0.25);
+      case 'gold_limo': {
+        const seats: [number, number, number][] = [
+          [0.56, 0.56, -0.22],
+          [-0.48, 0.56, -1.65],
+          [0.48, 0.56, -1.65]
+        ];
+        const s = seats[Math.min(idx, seats.length - 1)];
+        return out.set(s[0], s[1], s[2]);
+      }
+      case 'suv':
+      case 'police': {
+        const seats: [number, number, number][] = [
+          [0.54, 0.52, -0.15],
+          [-0.46, 0.52, -0.72],
+          [0.46, 0.52, -0.72]
+        ];
+        const s = seats[Math.min(idx, seats.length - 1)];
+        return out.set(s[0], s[1], s[2]);
+      }
+      default:
+        return out.set(0, 0, 0);
+    }
+  }
+
+  public getHoverOffsetY(): number {
+    return this.bodyGroup.position.y;
+  }
+
+  public setShadowCasting(enabled: boolean): void {
+    if (this.shadowCasting === enabled) return;
+    this.shadowCasting = enabled;
+    this.applyShadowCasting();
+  }
+
+  private applyShadowCasting(): void {
+    this.root.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        if (m.userData.originalCastShadow === undefined) {
+          m.userData.originalCastShadow = m.castShadow;
+        }
+        m.castShadow = this.shadowCasting && Boolean(m.userData.originalCastShadow);
+      }
+    });
   }
 
   public getExhaustLocalOffset(): THREE.Vector3 {
@@ -157,6 +230,7 @@ export class VehicleMesh {
 
       addWheel(0, 0.18, 0.56, 0.18);
       addWheel(0, 0.18, -0.56, 0.18);
+      if (!this.shadowCasting) this.applyShadowCasting();
       return;
     }
 
@@ -257,6 +331,7 @@ export class VehicleMesh {
         this.headPointLight = pl;
         this.bodyGroup.add(pl);
       }
+      if (!this.shadowCasting) this.applyShadowCasting();
       return;
     }
 
@@ -324,6 +399,7 @@ export class VehicleMesh {
         this.headPointLight = pl;
         this.bodyGroup.add(pl);
       }
+      if (!this.shadowCasting) this.applyShadowCasting();
       return;
     }
 
@@ -454,6 +530,7 @@ export class VehicleMesh {
         this.headPointLight = pl;
         this.bodyGroup.add(pl);
       }
+      if (!this.shadowCasting) this.applyShadowCasting();
       return;
     }
 
@@ -572,6 +649,7 @@ export class VehicleMesh {
     addWheel(1.08, 0.36, 1.25);
     addWheel(-1.08, 0.36, -1.25);
     addWheel(1.08, 0.36, -1.25);
+    if (!this.shadowCasting) this.applyShadowCasting();
   }
 
   public setNightFactor(nightFactor: number) {

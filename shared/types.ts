@@ -188,3 +188,289 @@ export const DEFAULT_PET: PetConfig = {
   joy: 35,
   stage: 1
 };
+
+// ===================== MULTIPLAYER & 8-PLOT SOCIAL TOWN =====================
+
+export type AdventureWorldId =
+  | 'candy'
+  | 'space'
+  | 'kromi_night'
+  | 'kart'
+  | 'ice'
+  | 'volcano'
+  | 'ocean'
+  | 'unicorn';
+
+export type TimePreset = 'day' | 'sunset' | 'night';
+export type VillaStyleId = 'modern' | 'galakxy' | 'gold' | 'craftsman' | 'mansion';
+export type PlotId = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+export type ValidPlotId = Exclude<PlotId, 0>;
+export type RpActionType = 'heal' | 'treat' | 'whistle' | 'magic';
+
+export const ALLOWED_WORLD_IDS: readonly AdventureWorldId[] = [
+  'candy',
+  'space',
+  'kromi_night',
+  'kart',
+  'ice',
+  'volcano',
+  'ocean',
+  'unicorn'
+] as const;
+
+export const ALLOWED_VILLA_STYLES: readonly VillaStyleId[] = [
+  'gold',
+  'modern',
+  'galakxy',
+  'craftsman',
+  'mansion'
+] as const;
+
+export const ROOM_CODE_PUBLIC = 'GENEL';
+export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function normalizeRoomCode(raw?: string | null): string {
+  if (!raw) return ROOM_CODE_PUBLIC;
+  const cleaned = raw
+    .toUpperCase()
+    .replace(/^PIKO[-_\s]?/, '')
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 4);
+  if (cleaned === 'GENE' || cleaned.length === 0) return ROOM_CODE_PUBLIC;
+  return cleaned;
+}
+
+export function formatRoomCode(code: string): string {
+  return !code || code === ROOM_CODE_PUBLIC ? ROOM_CODE_PUBLIC : `PIKO-${code}`;
+}
+
+export function generateRoomCode(): string {
+  let out = '';
+  for (let i = 0; i < 4; i++) {
+    out += ROOM_CODE_ALPHABET[Math.floor(Math.random() * ROOM_CODE_ALPHABET.length)];
+  }
+  return out;
+}
+
+export interface TownPlotDef {
+  plotId: ValidPlotId;
+  code: string; // '01'..'08'
+  label: string;
+  origin: [number, number, number];
+  rotY: number;
+  driveway: [number, number, number, number]; // [cx, cz, width, depth]
+  signPos: [number, number, number]; // [x, z, rotY]
+  frontDoorPos: [number, number, number]; // safe exterior teleport / spawn point
+  frontDoorRotY: number; // facing the villa front door
+}
+
+/**
+ * 8 mathematically collision-free claimable villa plots around PikoHaven town.
+ * Verified >= 7.5m clear of all 8 road-end portals, >= 2.2m between plots,
+ * zero overlap with asphalt roads, downtown buildings, lamps, or [-68, 68] bounds.
+ */
+export const TOWN_PLOTS: readonly TownPlotDef[] = [
+  {
+    plotId: 1,
+    code: '01',
+    label: 'Batı Bulvarı (Merkez)',
+    origin: [-33.5, 0.02, 0.0],
+    rotY: Math.PI / 2,
+    driveway: [-23.0, 0.0, 7.6, 6.2],
+    signPos: [-22.0, -6.5, Math.PI / 2 - 0.14],
+    frontDoorPos: [-23.5, 0.16, 0.0],
+    frontDoorRotY: -Math.PI / 2
+  },
+  {
+    plotId: 2,
+    code: '02',
+    label: 'Kuzeybatı Cadde',
+    origin: [-47.5, 0.02, -31.8],
+    rotY: 0,
+    driveway: [-47.5, -22.2, 6.0, 5.6],
+    signPos: [-42.0, -20.6, 0],
+    frontDoorPos: [-47.5, 0.16, -21.8],
+    frontDoorRotY: Math.PI
+  },
+  {
+    plotId: 3,
+    code: '03',
+    label: 'Güneybatı Cadde',
+    origin: [-47.5, 0.02, 31.8],
+    rotY: Math.PI,
+    driveway: [-47.5, 22.2, 6.0, 5.6],
+    signPos: [-42.0, 20.6, Math.PI],
+    frontDoorPos: [-47.5, 0.16, 21.8],
+    frontDoorRotY: 0
+  },
+  {
+    plotId: 4,
+    code: '04',
+    label: 'Kuzeydoğu Cadde',
+    origin: [47.5, 0.02, -31.8],
+    rotY: 0,
+    driveway: [47.5, -22.2, 6.0, 5.6],
+    signPos: [42.0, -20.6, 0],
+    frontDoorPos: [47.5, 0.16, -21.8],
+    frontDoorRotY: Math.PI
+  },
+  {
+    plotId: 5,
+    code: '05',
+    label: 'Güneydoğu Bulvarı',
+    origin: [33.5, 0.02, 45.5],
+    rotY: -Math.PI / 2,
+    driveway: [23.0, 45.5, 7.6, 6.0],
+    signPos: [22.3, 40.0, -Math.PI / 2],
+    frontDoorPos: [23.5, 0.16, 45.5],
+    frontDoorRotY: Math.PI / 2
+  },
+  {
+    plotId: 6,
+    code: '06',
+    label: 'Kuzeybatı Tepe',
+    origin: [-36.0, 0.02, -57.5],
+    rotY: Math.PI / 2,
+    driveway: [-25.8, -57.5, 5.2, 6.0],
+    signPos: [-24.8, -52.0, Math.PI / 2],
+    frontDoorPos: [-26.0, 0.16, -57.5],
+    frontDoorRotY: -Math.PI / 2
+  },
+  {
+    plotId: 7,
+    code: '07',
+    label: 'Kuzeydoğu Tepe',
+    origin: [36.0, 0.02, -57.5],
+    rotY: -Math.PI / 2,
+    driveway: [25.8, -57.5, 5.2, 6.0],
+    signPos: [24.8, -52.0, -Math.PI / 2],
+    frontDoorPos: [26.0, 0.16, -57.5],
+    frontDoorRotY: Math.PI / 2
+  },
+  {
+    plotId: 8,
+    code: '08',
+    label: 'Güneybatı Tepe',
+    origin: [-36.0, 0.02, 57.5],
+    rotY: Math.PI / 2,
+    driveway: [-25.8, 57.5, 5.2, 6.0],
+    signPos: [-24.8, 52.0, Math.PI / 2],
+    frontDoorPos: [-26.0, 0.16, 57.5],
+    frontDoorRotY: -Math.PI / 2
+  }
+] as const;
+
+export function getTownPlot(plotId: number): TownPlotDef {
+  return TOWN_PLOTS.find((p) => p.plotId === plotId) || TOWN_PLOTS[0];
+}
+
+export interface PlotSnapshot {
+  plotId: ValidPlotId;
+  ownerSessionId: string;
+  ownerName: string;
+  style: VillaStyleId;
+  locked: boolean;
+  partyActive: boolean;
+  partyTitle: string;
+}
+
+// ---- Client -> Server Message Payloads ----
+export interface MovePayload {
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+  isMoving: boolean;
+  isJumping: boolean;
+  mode: GameMode;
+  worldId: string; // '' = town/parkour, or AdventureWorldId
+}
+
+export interface ClaimPlotPayload {
+  plotId?: PlotId; // 0 or omitted = auto-assign first free plot (1..8)
+  style?: VillaStyleId;
+}
+
+export interface UpdatePlotPayload {
+  plotId: ValidPlotId;
+  style?: VillaStyleId;
+  locked?: boolean;
+}
+
+export interface RingDoorbellPayload {
+  plotId: ValidPlotId;
+}
+
+export interface StartPartyPayload {
+  plotId?: PlotId;
+  title?: string;
+}
+
+export interface RideVehiclePayload {
+  driverId: string; // '' = hop out
+}
+
+export interface RpActionPayload {
+  action: RpActionType;
+  targetSessionId: string; // '' allowed for 'whistle' (AoE)
+  itemId: HeldItemId;
+}
+
+export interface WorldFinishPayload {
+  worldId: AdventureWorldId;
+  metricValue: number;
+  lowerIsBetter: boolean;
+  metricText: string;
+}
+
+export interface SetEnvPayload {
+  weather?: WeatherId;
+  timePreset?: TimePreset;
+}
+
+// ---- Server -> Client Broadcast Events ----
+export interface PartyInviteEvent {
+  plotId: ValidPlotId;
+  hostSessionId: string;
+  hostName: string;
+  title: string;
+  x: number;
+  y: number;
+  z: number;
+  expiresAt: number;
+}
+
+export interface DoorbellEvent {
+  plotId: ValidPlotId;
+  ringerId: string;
+  ringerName: string;
+  ownerSessionId: string;
+}
+
+export interface RpActionEvent {
+  actorId: string;
+  actorName: string;
+  targetId: string;
+  targetName: string;
+  action: RpActionType;
+  itemId: HeldItemId;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface WorldFinishEvent {
+  worldId: AdventureWorldId;
+  sessionId: string;
+  playerName: string;
+  rank: number;
+  metricText: string;
+  isRoomRecord: boolean;
+}
+
+export interface EnvChangedEvent {
+  actorId: string;
+  actorName: string;
+  weather: WeatherId;
+  timePreset: TimePreset;
+}

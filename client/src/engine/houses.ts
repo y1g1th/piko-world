@@ -1,9 +1,16 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {
+  getTownPlot,
+  type PlotSnapshot,
+  type TownPlotDef,
+  type ValidPlotId,
+  type VillaStyleId
+} from '../../../shared/types';
 import { buildGoldMansionTemplate } from './goldMansion';
 import { applyVillaUpgrades, updateVillaUpgrades, type VillaUpgradeAnimHandles } from './villaUpgrades';
 
-export type VillaStyleId = 'modern' | 'galakxy' | 'gold' | 'craftsman' | 'mansion';
+export type { VillaStyleId };
 
 export const VILLA_STYLE_CATALOG: { id: VillaStyleId; label: string; icon: string; url: string }[] = [
   { id: 'gold', label: 'Altın Malikâne (2K)', icon: '👑', url: '/models/brookhaven_gold_mansion.glb' },
@@ -53,17 +60,43 @@ interface LoadedInstance {
   upgradeHandles: VillaUpgradeAnimHandles | null;
 }
 
+interface PlotInstanceEntry {
+  style: VillaStyleId;
+  instance: LoadedInstance;
+  locked: boolean;
+  ownerName: string;
+  ownerSessionId: string;
+  isLocal: boolean;
+  isDemo: boolean;
+}
+
+const DEMO_NEIGHBOR_PLOTS: ReadonlyArray<{ plotId: ValidPlotId; style: VillaStyleId }> = [
+  { plotId: 2, style: 'craftsman' },
+  { plotId: 3, style: 'mansion' },
+  { plotId: 4, style: 'galakxy' }
+];
+
 const STYLE_STORAGE_KEY = 'piko_world_villa_style_v1';
 
 export class BlenderHouseManager {
   public readonly group = new THREE.Group();
+  public readonly activePlotGroup = new THREE.Group();
   private loader = new GLTFLoader();
   private templates = new Map<VillaStyleId, THREE.Group>();
 
   public currentPlayerStyle: VillaStyleId;
+  private activeStyle: VillaStyleId;
+  public localPlotId: ValidPlotId = 1;
+  public activePlotId: ValidPlotId = 1;
   public readonly villaOrigin: THREE.Vector3;
-  private playerInstance: LoadedInstance | null = null;
-  private neighborInstances: LoadedInstance[] = [];
+  public villaRotY: number;
+
+  private plotInstances = new Map<ValidPlotId, PlotInstanceEntry>();
+  private activeInstance: LoadedInstance | null = null;
+  private lastSyncPlots: PlotSnapshot[] | null = null;
+  private lastLocalSessionId = '';
+  private templatesReady = false;
+  private lastForceEditCutaway = false;
 
   // 3-State Cutaway with Hysteresis
   public isInsideVilla = false;
@@ -182,10 +215,12 @@ export class BlenderHouseManager {
 
   private animTime = 0;
 
-  constructor(playerLotPos: THREE.Vector3) {
-    // Shift origin cleanly so front steps meet the West Avenue concrete driveway
-    this.villaOrigin = new THREE.Vector3(playerLotPos.x - 1.5, 0.02, playerLotPos.z);
+  constructor(_playerLotPos?: THREE.Vector3) {
+    const initialPlot = getTownPlot(1);
+    this.villaOrigin = new THREE.Vector3(initialPlot.origin[0], initialPlot.origin[1], initialPlot.origin[2]);
+    this.villaRotY = initialPlot.rotY;
     this.currentPlayerStyle = this.loadSavedStyle();
+    this.activeStyle = this.currentPlayerStyle;
 
     // Setup Live Smart TV CanvasTexture
     this.tvCanvas = document.createElement('canvas');
@@ -207,56 +242,68 @@ export class BlenderHouseManager {
 
     this.group.add(this.villaLight);
 
-    // Front Door Smart Lock LED Bar + Interactive Doorbell Button (shown cleanly on 2-story villas!)
+    // Active plot hardware & station beacons live in glTF local coordinates inside activePlotGroup
+    this.activePlotGroup.position.copy(this.villaOrigin);
+    this.activePlotGroup.rotation.y = this.villaRotY;
+    this.group.add(this.activePlotGroup);
+
+    // Front Door Smart Lock LED Bar + Interactive Doorbell Button (glTF local coords, shown cleanly on 2-story villas!)
     this.lockLedMat = new THREE.MeshStandardMaterial({ color: '#22c55e', emissive: '#22c55e', emissiveIntensity: 1.4 });
-    const lockBar = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 1.4), this.lockLedMat);
-    lockBar.position.copy(this.localToWorld(0, -5.62, 3.05));
+    const lockBar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.14, 0.14), this.lockLedMat);
+    lockBar.position.set(0, 3.05, 5.62);
     this.twoStoryDoorHardware.add(lockBar);
 
     this.doorbellLedMat = new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#38bdf8', emissiveIntensity: 1.2 });
-    const bellPlate = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.36, 0.24), new THREE.MeshStandardMaterial({ color: '#facc15', metalness: 0.7 }));
-    bellPlate.position.copy(this.localToWorld(1.72, -5.62, 1.48));
+    const bellPlate = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.36, 0.12), new THREE.MeshStandardMaterial({ color: '#facc15', metalness: 0.7 }));
+    bellPlate.position.set(1.72, 1.48, 5.62);
     const bellBtn = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), this.doorbellLedMat);
-    bellBtn.position.copy(this.localToWorld(1.72, -5.69, 1.48));
+    bellBtn.position.set(1.72, 1.48, 5.69);
     this.twoStoryDoorHardware.add(bellPlate, bellBtn);
-    this.group.add(this.twoStoryDoorHardware);
+    this.activePlotGroup.add(this.twoStoryDoorHardware);
 
     // Build Flying 3D UFO (hidden until Telescope is used!)
     this.ufoGroup = this.buildUfoMesh();
     this.ufoGroup.visible = false;
     this.group.add(this.ufoGroup);
 
-    // Place glowing beacon rings at each of the 10 Villa Stations
+    // Place glowing beacon rings at each Villa Station in glTF local coords (bx, bz + 0.04, -by)
     for (const st of this.stations) {
-      const worldP = this.localToWorld(st.bx, st.by, st.bz + 0.04);
       const col = st.id === 'villa_safe' || st.id === 'villa_bookshelf' ? '#ffd23f' : st.floor === 2 ? '#a855f7' : '#38bdf8';
       const ring = new THREE.Mesh(
         new THREE.RingGeometry(0.48, 0.72, 20),
         new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
       );
       ring.rotation.x = -Math.PI / 2;
-      ring.position.copy(worldP);
+      ring.position.set(st.bx, st.bz + 0.04, -st.by);
       st.ringMesh = ring;
-      this.group.add(ring);
+      this.activePlotGroup.add(ring);
     }
 
-    this.syncStationsForStyle(this.currentPlayerStyle);
+    this.syncStationsForStyle(this.activeStyle);
     this.preloadAll();
   }
 
+  public getLocalPlotDef(): TownPlotDef {
+    return getTownPlot(this.localPlotId);
+  }
+
+  public getActivePlotDef(): TownPlotDef {
+    return getTownPlot(this.activePlotId);
+  }
+
   private getFloor1Y(): number {
-    return this.currentPlayerStyle === 'craftsman' ? this.villaOrigin.y + 0.58 : this.villaOrigin.y + 0.415;
+    return this.activeStyle === 'craftsman' ? this.villaOrigin.y + 0.58 : this.villaOrigin.y + 0.415;
   }
 
   private getFrontDoorCenter(): { bx: number; by: number } {
-    if (this.currentPlayerStyle === 'craftsman') return { bx: -1.8, by: -3.9 };
-    if (this.currentPlayerStyle === 'mansion') return { bx: 0, by: -4.25 };
+    if (this.activeStyle === 'craftsman') return { bx: -1.8, by: -3.9 };
+    if (this.activeStyle === 'mansion') return { bx: 0, by: -4.25 };
     return { bx: 0, by: -5.4 };
   }
 
   private getActiveWalls(): LocalWall[] {
-    if (this.currentPlayerStyle === 'craftsman') return this.craftsmanWalls;
-    if (this.currentPlayerStyle === 'mansion') return this.mansionWalls;
+    if (this.activeStyle === 'craftsman') return this.craftsmanWalls;
+    if (this.activeStyle === 'mansion') return this.mansionWalls;
     return this.walls;
   }
 
@@ -306,25 +353,27 @@ export class BlenderHouseManager {
         st.bz = floor1Bz;
       }
       if (st.ringMesh) {
-        st.ringMesh.position.copy(this.localToWorld(st.bx, st.by, st.bz + 0.04));
+        st.ringMesh.position.set(st.bx, st.bz + 0.04, -st.by);
       }
     }
   }
 
-  // Exact Blender Local (bx, by, bz) <-> Three.js World (wx, wy, wz) for rotation.y = +PI/2
+  // Exact orthonormal 2D rotation between Blender local (bx, by, bz) and Three.js world (wx, wy, wz) for any plot rotY
   public worldToLocal(wx: number, wy: number, wz: number): { bx: number; by: number; bz: number } {
-    return {
-      bx: -(wz - this.villaOrigin.z),
-      by: -(wx - this.villaOrigin.x),
-      bz: wy - this.villaOrigin.y
-    };
+    const dx = wx - this.villaOrigin.x;
+    const dz = wz - this.villaOrigin.z;
+    const c = Math.cos(this.villaRotY);
+    const s = Math.sin(this.villaRotY);
+    return { bx: dx * c - dz * s, by: -(dx * s + dz * c), bz: wy - this.villaOrigin.y };
   }
 
   public localToWorld(bx: number, by: number, bz: number): THREE.Vector3 {
+    const c = Math.cos(this.villaRotY);
+    const s = Math.sin(this.villaRotY);
     return new THREE.Vector3(
-      this.villaOrigin.x - by,
+      this.villaOrigin.x + bx * c - by * s,
       this.villaOrigin.y + bz,
-      this.villaOrigin.z - bx
+      this.villaOrigin.z - bx * s - by * c
     );
   }
 
@@ -371,8 +420,8 @@ export class BlenderHouseManager {
 
   public toggleFireplace(): boolean {
     this.fireplaceOn = !this.fireplaceOn;
-    if (this.playerInstance?.fireFlame) {
-      this.playerInstance.fireFlame.visible = this.fireplaceOn;
+    if (this.activeInstance?.fireFlame) {
+      this.activeInstance.fireFlame.visible = this.fireplaceOn;
     }
     return this.fireplaceOn;
   }
@@ -406,6 +455,11 @@ export class BlenderHouseManager {
     this.prepareTemplate(goldTpl);
     this.templates.set('gold', goldTpl);
 
+    // Immediately show Gold villa on local plot if selected so frame 1 is never empty
+    if (this.currentPlayerStyle === 'gold') {
+      this.mountPlayerVilla('gold');
+    }
+
     await Promise.all(
       VILLA_STYLE_CATALOG.filter((entry) => entry.id !== 'gold').map(async (entry) => {
         try {
@@ -418,11 +472,13 @@ export class BlenderHouseManager {
       })
     );
 
-    this.mountPlayerVilla(this.currentPlayerStyle);
-    // Neighbor estates (shifted clear of the 8 road-end Portal Gates & town boundary)
-    this.mountNeighbor('craftsman', new THREE.Vector3(-48, 0.02, -31), 0);
-    this.mountNeighbor('mansion', new THREE.Vector3(-48, 0.02, 31), Math.PI);
-    this.mountNeighbor('galakxy', new THREE.Vector3(50, 0.02, -33), -Math.PI / 2);
+    this.templatesReady = true;
+    if (this.lastSyncPlots) {
+      this.syncPlots(this.lastSyncPlots, this.lastLocalSessionId);
+    } else {
+      this.mountPlayerVilla(this.currentPlayerStyle);
+      this.ensureDemoNeighborsForOffline();
+    }
   }
 
   private prepareTemplate(root: THREE.Group) {
@@ -620,68 +676,312 @@ export class BlenderHouseManager {
     };
   }
 
+  private restoreExteriorVisibility(inst: LoadedInstance) {
+    for (const n of inst.floor2Nodes) n.visible = true;
+    for (const n of inst.rearWall2FNodes) n.visible = true;
+    for (const n of inst.topRoofNodes) n.visible = true;
+    for (const n of inst.frontWall1FNodes) n.visible = true;
+    if (inst.frontDoorL) inst.frontDoorL.rotation.y = 0;
+    if (inst.frontDoorR) inst.frontDoorR.rotation.y = 0;
+    if (inst.fridgeDoor) inst.fridgeDoor.rotation.y = 0;
+    for (const s of inst.secretShelfNodes) s.obj.position.z = s.baseZ;
+  }
+
+  private removePlotInstance(plotId: ValidPlotId) {
+    const existing = this.plotInstances.get(plotId);
+    if (!existing) return;
+    this.group.remove(existing.instance.root);
+    this.plotInstances.delete(plotId);
+    if (this.activePlotId === plotId) {
+      this.activeInstance = null;
+      this.isInsideVilla = false;
+      this.isOnRearBalcony = false;
+      this.viewFloor = 1;
+      this.activeFloorLabel = '';
+      this.twoStoryDoorHardware.visible = false;
+      for (const st of this.stations) {
+        if (st.ringMesh) st.ringMesh.visible = false;
+      }
+    }
+  }
+
+  private mountPlotInstance(
+    plotId: ValidPlotId,
+    style: VillaStyleId,
+    meta: { locked: boolean; ownerName: string; ownerSessionId: string; isLocal: boolean; isDemo: boolean }
+  ): boolean {
+    const existing = this.plotInstances.get(plotId);
+    if (existing && existing.style === style) {
+      existing.locked = meta.locked;
+      existing.ownerName = meta.ownerName;
+      existing.ownerSessionId = meta.ownerSessionId;
+      existing.isLocal = meta.isLocal;
+      existing.isDemo = meta.isDemo;
+      return true;
+    }
+
+    const inst = this.instantiate(style, true);
+    if (!inst) return false;
+
+    if (existing) {
+      this.group.remove(existing.instance.root);
+    }
+
+    const def = getTownPlot(plotId);
+    inst.root.position.set(def.origin[0], def.origin[1], def.origin[2]);
+    inst.root.rotation.y = def.rotY;
+    this.group.add(inst.root);
+
+    this.plotInstances.set(plotId, {
+      style,
+      instance: inst,
+      locked: meta.locked,
+      ownerName: meta.ownerName,
+      ownerSessionId: meta.ownerSessionId,
+      isLocal: meta.isLocal,
+      isDemo: meta.isDemo
+    });
+
+    if (this.activePlotId === plotId) {
+      this.bindActivePlot(plotId, true);
+    }
+    return true;
+  }
+
+  private bindActivePlot(plotId: ValidPlotId, forceResync = false) {
+    const changed = this.activePlotId !== plotId;
+    if (changed && this.activeInstance) {
+      this.restoreExteriorVisibility(this.activeInstance);
+    }
+
+    const def = getTownPlot(plotId);
+    const rec = this.plotInstances.get(plotId) || null;
+    this.activePlotId = plotId;
+    this.villaOrigin.set(def.origin[0], def.origin[1], def.origin[2]);
+    this.villaRotY = def.rotY;
+    this.activePlotGroup.position.copy(this.villaOrigin);
+    this.activePlotGroup.rotation.y = this.villaRotY;
+    this.activeInstance = rec ? rec.instance : null;
+    this.activeStyle = rec ? rec.style : this.currentPlayerStyle;
+
+    if (changed || forceResync) {
+      this.syncStationsForStyle(this.activeStyle);
+    }
+
+    if (changed) {
+      this.isInsideVilla = false;
+      this.isOnRearBalcony = false;
+      this.viewFloor = 1;
+      this.activeFloorLabel = '';
+      this.frontDoorOpenT = 0;
+      this.secretOpen = false;
+      this.secretOpenT = 0;
+    }
+
+    this.twoStoryDoorHardware.visible = Boolean(this.activeInstance) && this.isTwoStoryInteractive();
+    if (!this.isTwoStoryInteractive()) {
+      this.viewFloor = 1;
+      this.isOnRearBalcony = false;
+    }
+  }
+
+  private ensureDemoNeighborsForOffline() {
+    if (this.lastLocalSessionId !== '') return;
+    for (const demo of DEMO_NEIGHBOR_PLOTS) {
+      if (demo.plotId === this.localPlotId) continue;
+      const existing = this.plotInstances.get(demo.plotId);
+      if (existing && !existing.isDemo) continue;
+      this.mountPlotInstance(demo.plotId, demo.style, {
+        locked: false,
+        ownerName: '',
+        ownerSessionId: '',
+        isLocal: false,
+        isDemo: true
+      });
+    }
+  }
+
+  public setLocalPlot(plotId: ValidPlotId, style?: VillaStyleId): void {
+    const targetStyle = style ?? this.currentPlayerStyle;
+    this.currentPlayerStyle = targetStyle;
+    try {
+      localStorage.setItem(STYLE_STORAGE_KEY, targetStyle);
+    } catch {
+      // ignore
+    }
+
+    const prevPlotId = this.localPlotId;
+    if (prevPlotId !== plotId) {
+      const prevRec = this.plotInstances.get(prevPlotId);
+      if (prevRec?.isLocal) {
+        this.removePlotInstance(prevPlotId);
+      }
+    }
+
+    this.localPlotId = plotId;
+    const prevMeta = this.plotInstances.get(plotId);
+    this.mountPlotInstance(plotId, targetStyle, {
+      locked: this.frontDoorLocked,
+      ownerName: prevMeta?.isLocal ? prevMeta.ownerName : '',
+      ownerSessionId: this.lastLocalSessionId,
+      isLocal: true,
+      isDemo: false
+    });
+    this.bindActivePlot(plotId, true);
+    this.applyCutawayVisibility(false);
+
+    if (this.lastLocalSessionId === '' && this.templatesReady) {
+      this.ensureDemoNeighborsForOffline();
+    }
+  }
+
+  public syncPlots(plots: Iterable<PlotSnapshot>, localSessionId: string): void {
+    const list = Array.from(plots);
+    this.lastSyncPlots = list;
+    this.lastLocalSessionId = localSessionId;
+
+    const isOnline = localSessionId !== '';
+    const seenIds = new Set<ValidPlotId>();
+
+    // Determine if local player already owns a plot in this snapshot
+    const localSnap = isOnline ? list.find((p) => p.ownerSessionId === localSessionId) : undefined;
+    if (localSnap && localSnap.plotId !== this.localPlotId) {
+      const prevRec = this.plotInstances.get(this.localPlotId);
+      if (prevRec?.isLocal) {
+        this.removePlotInstance(this.localPlotId);
+      }
+      this.localPlotId = localSnap.plotId;
+    }
+
+    for (const p of list) {
+      seenIds.add(p.plotId);
+      const isClaimed = p.ownerSessionId !== '';
+      const isLocal = isClaimed && p.ownerSessionId === localSessionId;
+
+      if (isLocal) {
+        this.localPlotId = p.plotId;
+        if (this.currentPlayerStyle !== p.style) {
+          this.currentPlayerStyle = p.style;
+          try {
+            localStorage.setItem(STYLE_STORAGE_KEY, p.style);
+          } catch {
+            // ignore
+          }
+        }
+        this.frontDoorLocked = p.locked;
+        this.mountPlotInstance(p.plotId, p.style, {
+          locked: p.locked,
+          ownerName: p.ownerName,
+          ownerSessionId: p.ownerSessionId,
+          isLocal: true,
+          isDemo: false
+        });
+      } else if (isClaimed) {
+        this.mountPlotInstance(p.plotId, p.style, {
+          locked: p.locked,
+          ownerName: p.ownerName,
+          ownerSessionId: p.ownerSessionId,
+          isLocal: false,
+          isDemo: false
+        });
+      } else if (isOnline) {
+        // Online unclaimed plots stay open green lots ready to claim
+        this.removePlotInstance(p.plotId);
+      } else {
+        // Offline / solo mode: keep local plot + 3 cozy demo neighbors on unclaimed #02, #03, #04
+        if (p.plotId === this.localPlotId) {
+          this.mountPlotInstance(p.plotId, this.currentPlayerStyle, {
+            locked: this.frontDoorLocked,
+            ownerName: '',
+            ownerSessionId: '',
+            isLocal: true,
+            isDemo: false
+          });
+        } else {
+          const demo = DEMO_NEIGHBOR_PLOTS.find((d) => d.plotId === p.plotId);
+          if (demo) {
+            this.mountPlotInstance(p.plotId, demo.style, {
+              locked: false,
+              ownerName: '',
+              ownerSessionId: '',
+              isLocal: false,
+              isDemo: true
+            });
+          } else {
+            this.removePlotInstance(p.plotId);
+          }
+        }
+      }
+    }
+
+    if (isOnline) {
+      for (const existingId of Array.from(this.plotInstances.keys())) {
+        if (!seenIds.has(existingId)) {
+          this.removePlotInstance(existingId);
+        }
+      }
+    }
+
+    if (!this.plotInstances.has(this.activePlotId)) {
+      if (this.plotInstances.has(this.localPlotId)) {
+        this.bindActivePlot(this.localPlotId, true);
+      } else {
+        this.activeInstance = null;
+      }
+    } else {
+      this.bindActivePlot(this.activePlotId, true);
+    }
+    this.applyCutawayVisibility(this.lastForceEditCutaway);
+  }
+
   public mountPlayerVilla(style: VillaStyleId) {
     this.currentPlayerStyle = style;
-    this.syncStationsForStyle(style);
     try {
       localStorage.setItem(STYLE_STORAGE_KEY, style);
     } catch {
       // ignore
     }
 
-    if (this.playerInstance) {
-      this.group.remove(this.playerInstance.root);
-      this.playerInstance = null;
+    const existing = this.plotInstances.get(this.localPlotId);
+    this.mountPlotInstance(this.localPlotId, style, {
+      locked: this.frontDoorLocked,
+      ownerName: existing?.isLocal ? existing.ownerName : '',
+      ownerSessionId: existing?.isLocal ? existing.ownerSessionId : this.lastLocalSessionId,
+      isLocal: true,
+      isDemo: false
+    });
+
+    if (this.activePlotId === this.localPlotId) {
+      this.bindActivePlot(this.localPlotId, true);
+      this.applyCutawayVisibility(false);
     }
-
-    const inst = this.instantiate(style, true);
-    if (!inst) return;
-
-    inst.root.position.copy(this.villaOrigin);
-    inst.root.rotation.y = Math.PI / 2;
-    this.group.add(inst.root);
-    this.playerInstance = inst;
-    this.twoStoryDoorHardware.visible = this.isTwoStoryInteractive();
-    if (!this.isTwoStoryInteractive()) {
-      this.viewFloor = 1;
-      this.isOnRearBalcony = false;
-    }
-    this.applyCutawayVisibility(false);
-  }
-
-  private mountNeighbor(style: VillaStyleId, pos: THREE.Vector3, rotY: number) {
-    const inst = this.instantiate(style, false);
-    if (!inst) return;
-    inst.root.position.copy(pos);
-    inst.root.rotation.y = rotY;
-    this.group.add(inst.root);
-    this.neighborInstances.push(inst);
   }
 
   private isTwoStoryInteractive(): boolean {
-    return this.currentPlayerStyle === 'modern' || this.currentPlayerStyle === 'galakxy' || this.currentPlayerStyle === 'gold';
+    return this.activeStyle === 'modern' || this.activeStyle === 'galakxy' || this.activeStyle === 'gold';
   }
 
   private isSingleStoryInteractive(): boolean {
-    return this.currentPlayerStyle === 'craftsman' || this.currentPlayerStyle === 'mansion';
+    return this.activeStyle === 'craftsman' || this.activeStyle === 'mansion';
   }
 
   private hasWalkInInterior(): boolean {
-    return this.isTwoStoryInteractive() || this.isSingleStoryInteractive();
+    return Boolean(this.activeInstance) && (this.isTwoStoryInteractive() || this.isSingleStoryInteractive());
   }
 
   public isPlayerInPool(playerPos: THREE.Vector3): boolean {
-    if (!this.isTwoStoryInteractive()) return false;
+    if (!this.activeInstance || !this.isTwoStoryInteractive()) return false;
     const loc = this.worldToLocal(playerPos.x, playerPos.y, playerPos.z);
     return loc.bz < 1.2 && loc.bx >= -3.5 && loc.bx <= 4.3 && loc.by >= 9.5 && loc.by <= 13.3;
   }
 
   // --- MULTI-STORY SURFACE HEIGHT SOLVER (Ground Floor + Walkable Staircase + 2F + Balcony + Pool!) ---
   public getSurfaceHeight(wx: number, wy: number, wz: number): number | null {
+    if (!this.activeInstance) return null;
     const { bx, by, bz } = this.worldToLocal(wx, wy, wz);
     const floor1Y = this.getFloor1Y();
 
-    if (this.currentPlayerStyle === 'craftsman') {
+    if (this.activeStyle === 'craftsman') {
       // Craftsman Living_Floor sits at y = 0.60 across bx ∈ [-6.7, +3.1], by ∈ [-3.9, +4.9]
       if (bx >= -6.85 && bx <= 3.15 && by >= -4.05 && by <= 5.05) return floor1Y;
       // Front porch & steps leading to actual front door at bx ∈ [-3.0, -0.6], by = -3.9
@@ -700,7 +1000,7 @@ export class BlenderHouseManager {
       return null;
     }
 
-    if (this.currentPlayerStyle === 'mansion') {
+    if (this.activeStyle === 'mansion') {
       // Mansion interior front wall is at by = -4.25
       if (Math.abs(bx) <= 7.55 && by >= -4.4 && by <= 5.55) return floor1Y;
       if (Math.abs(bx) <= 2.85 && by >= -7.55 && by < -4.4) {
@@ -850,17 +1150,23 @@ export class BlenderHouseManager {
   }
 
   private applyCutawayVisibility(forceEditCutaway: boolean) {
-    if (!this.playerInstance) return;
+    if (!this.activeInstance) {
+      this.twoStoryDoorHardware.visible = false;
+      for (const st of this.stations) {
+        if (st.ringMesh) st.ringMesh.visible = false;
+      }
+      return;
+    }
 
     const showFloor2 = !forceEditCutaway && (!this.isInsideVilla || this.viewFloor === 2);
     const showTopRoof = !forceEditCutaway && !this.isInsideVilla;
 
-    for (const n of this.playerInstance.floor2Nodes) n.visible = showFloor2;
+    for (const n of this.activeInstance.floor2Nodes) n.visible = showFloor2;
     if (showFloor2 && this.isOnRearBalcony) {
-      for (const n of this.playerInstance.rearWall2FNodes) n.visible = false;
+      for (const n of this.activeInstance.rearWall2FNodes) n.visible = false;
     }
-    for (const n of this.playerInstance.topRoofNodes) n.visible = showTopRoof;
-    for (const n of this.playerInstance.frontWall1FNodes) n.visible = !forceEditCutaway;
+    for (const n of this.activeInstance.topRoofNodes) n.visible = showTopRoof;
+    for (const n of this.activeInstance.frontWall1FNodes) n.visible = !forceEditCutaway;
     this.twoStoryDoorHardware.visible = this.isTwoStoryInteractive() && !forceEditCutaway;
 
     // Show interactive beacons only on the currently viewed floor (hidden when outside!)
@@ -943,29 +1249,65 @@ export class BlenderHouseManager {
 
   public update(dt: number, playerPos: THREE.Vector3, nightFactor: number, forceEditCutaway: boolean, cctvVaultActive = false) {
     this.animTime += dt;
+    this.lastForceEditCutaway = forceEditCutaway;
     const now = performance.now();
+
+    // 0. Multi-Plot Active Solver Binding (local plot during edit/CCTV, otherwise nearest occupied plot within 21m!)
+    if (forceEditCutaway || cctvVaultActive) {
+      if (this.activePlotId !== this.localPlotId || !this.activeInstance) {
+        this.bindActivePlot(this.localPlotId);
+      }
+    } else {
+      let nearestId: ValidPlotId | null = null;
+      let nearestDist = 21;
+      for (const [plotId] of this.plotInstances) {
+        const def = getTownPlot(plotId);
+        const d = Math.hypot(playerPos.x - def.origin[0], playerPos.z - def.origin[2]);
+        if (d <= nearestDist) {
+          nearestDist = d;
+          nearestId = plotId;
+        }
+      }
+      if (nearestId !== null) {
+        if (this.activePlotId !== nearestId || !this.activeInstance) {
+          this.bindActivePlot(nearestId);
+        }
+      } else if (this.activePlotId !== this.localPlotId && this.plotInstances.has(this.localPlotId)) {
+        this.bindActivePlot(this.localPlotId);
+      }
+    }
+
+    const activeRec = this.plotInstances.get(this.activePlotId) || null;
+    if (activeRec?.isLocal) {
+      activeRec.locked = this.frontDoorLocked;
+    }
+    const effectiveLocked = activeRec ? (activeRec.isLocal ? this.frontDoorLocked : activeRec.locked) : this.frontDoorLocked;
 
     const loc = this.worldToLocal(playerPos.x, playerPos.y, playerPos.z);
 
     // 1. Inside/Outside Hysteresis (per-style footprint prevents doorway/porch flicker!)
-    const margin = this.isInsideVilla ? 0.35 : -0.15;
-    let insideMain = false;
-    if (this.currentPlayerStyle === 'craftsman') {
-      insideMain =
-        loc.bx > -6.75 - margin &&
-        loc.bx < 3.15 + margin &&
-        loc.by > -3.9 - margin &&
-        loc.by < 4.95 + margin;
-    } else if (this.currentPlayerStyle === 'mansion') {
-      insideMain =
-        Math.abs(loc.bx) < 7.45 + margin &&
-        loc.by > -4.25 - margin &&
-        loc.by < 5.45 + margin;
+    if (this.activeInstance) {
+      const margin = this.isInsideVilla ? 0.35 : -0.15;
+      let insideMain = false;
+      if (this.activeStyle === 'craftsman') {
+        insideMain =
+          loc.bx > -6.75 - margin &&
+          loc.bx < 3.15 + margin &&
+          loc.by > -3.9 - margin &&
+          loc.by < 4.95 + margin;
+      } else if (this.activeStyle === 'mansion') {
+        insideMain =
+          Math.abs(loc.bx) < 7.45 + margin &&
+          loc.by > -4.25 - margin &&
+          loc.by < 5.45 + margin;
+      } else {
+        insideMain = Math.abs(loc.bx) < 7.45 + margin && Math.abs(loc.by) < 5.45 + margin;
+      }
+      const onRearBalc = loc.bz >= 2.55 && loc.bx > -5.6 && loc.bx < 4.0 && loc.by > 5.2 && loc.by < 8.55;
+      this.isInsideVilla = insideMain || onRearBalc;
     } else {
-      insideMain = Math.abs(loc.bx) < 7.45 + margin && Math.abs(loc.by) < 5.45 + margin;
+      this.isInsideVilla = false;
     }
-    const onRearBalc = loc.bz >= 2.55 && loc.bx > -5.6 && loc.bx < 4.0 && loc.by > 5.2 && loc.by < 8.55;
-    this.isInsideVilla = insideMain || onRearBalc;
 
     // 2. Floor Hysteresis: 1->2 at bz >= 2.65, 2->1 at bz <= 2.35 (locked to 1 on single-story villas!)
     if (!this.isTwoStoryInteractive()) {
@@ -988,21 +1330,25 @@ export class BlenderHouseManager {
       loc.by < 8.6;
 
     if (this.isInsideVilla && this.hasWalkInInterior()) {
+      const ownerTag = activeRec && !activeRec.isLocal && activeRec.ownerName ? ` (${activeRec.ownerName})` : '';
       if (this.isSingleStoryInteractive()) {
-        this.activeFloorLabel =
-          this.currentPlayerStyle === 'craftsman' ? '🏡 Coquette Banliyö Evi' : '🏛️ Kraliyet Malikânesi';
+        const base =
+          this.activeStyle === 'craftsman' ? '🏡 Coquette Banliyö Evi' : '🏛️ Kraliyet Malikânesi';
+        this.activeFloorLabel = `${base}${ownerTag}`;
       } else {
         const prefix =
-          this.currentPlayerStyle === 'gold'
+          this.activeStyle === 'gold'
             ? '👑 Altın Malikâne'
-            : this.currentPlayerStyle === 'galakxy'
+            : this.activeStyle === 'galakxy'
               ? '💜 Galakxy Kromi'
               : '🏢 Modern Villa';
         if (this.viewFloor === 2) {
           this.activeFloorLabel =
-            loc.bx > 2.2 && loc.by < 3.0 ? '🕵️ Gizli Ajan Kasa Odası (2. Kat)' : `${prefix} — 2. Kat & Balkon`;
+            loc.bx > 2.2 && loc.by < 3.0
+              ? `🕵️ Gizli Ajan Kasa Odası${ownerTag} (2. Kat)`
+              : `${prefix}${ownerTag} — 2. Kat & Balkon`;
         } else {
-          this.activeFloorLabel = `${prefix} — 1. Kat`;
+          this.activeFloorLabel = `${prefix}${ownerTag} — 1. Kat`;
         }
       }
     } else {
@@ -1016,20 +1362,20 @@ export class BlenderHouseManager {
       this.villaLight.position.copy(this.localToWorld(4.2, -0.4, 6.2));
       this.villaLight.intensity = 3.2;
       this.villaLight.color.set('#fff4e0');
-    } else if (this.isInsideVilla || forceEditCutaway) {
+    } else if ((this.isInsideVilla || forceEditCutaway) && this.activeInstance) {
       const targetBx =
-        this.currentPlayerStyle === 'craftsman'
+        this.activeStyle === 'craftsman'
           ? -1.8
           : forceEditCutaway
             ? -0.8
             : this.isSingleStoryInteractive()
               ? 0
               : -1.5;
-      const targetBy = this.currentPlayerStyle === 'craftsman' ? 0.5 : 0;
+      const targetBy = this.activeStyle === 'craftsman' ? 0.5 : 0;
       const targetBz = !forceEditCutaway && this.viewFloor === 2 ? 6.4 : forceEditCutaway ? 4.4 : 3.1;
       const targetPos = this.localToWorld(targetBx, targetBy, targetBz);
       this.villaLight.position.lerp(targetPos, Math.min(1, dt * 8));
-      const baseInt = forceEditCutaway ? 3.8 : this.currentPlayerStyle === 'mansion' ? 3.1 : 2.8;
+      const baseInt = forceEditCutaway ? 3.8 : this.activeStyle === 'mansion' ? 3.1 : 2.8;
       const targetInt = baseInt + nightFactor * (forceEditCutaway ? 1.4 : 0.4);
       this.villaLight.intensity += (targetInt - this.villaLight.intensity) * Math.min(1, dt * 8);
       if (forceEditCutaway) {
@@ -1040,11 +1386,11 @@ export class BlenderHouseManager {
         this.villaLight.color.setHSL((this.animTime * 0.35) % 1, 0.85, 0.68);
       } else {
         const cozyTint =
-          this.currentPlayerStyle === 'galakxy'
+          this.activeStyle === 'galakxy'
             ? '#fce7ff'
-            : this.currentPlayerStyle === 'craftsman'
+            : this.activeStyle === 'craftsman'
               ? '#fff0e6'
-              : this.currentPlayerStyle === 'mansion'
+              : this.activeStyle === 'mansion'
                 ? '#ffefc2'
                 : '#fff4e0';
         this.villaLight.color.set(cozyTint);
@@ -1054,8 +1400,8 @@ export class BlenderHouseManager {
     }
 
     // Smart Lock LED & Doorbell Flash
-    this.lockLedMat.color.set(this.frontDoorLocked ? '#ef4444' : '#22c55e');
-    this.lockLedMat.emissive.set(this.frontDoorLocked ? '#ef4444' : '#22c55e');
+    this.lockLedMat.color.set(effectiveLocked ? '#ef4444' : '#22c55e');
+    this.lockLedMat.emissive.set(effectiveLocked ? '#ef4444' : '#22c55e');
     const bellRinging = now < this.doorbellRingingUntil;
     this.doorbellLedMat.color.set(bellRinging && Math.floor(this.animTime * 12) % 2 === 0 ? '#ffd23f' : '#38bdf8');
     this.doorbellLedMat.emissive.set(bellRinging ? '#ffd23f' : '#38bdf8');
@@ -1064,12 +1410,12 @@ export class BlenderHouseManager {
     const doorCenter = this.getFrontDoorCenter();
     const frontDoorDist = Math.hypot(loc.bx - doorCenter.bx, loc.by - doorCenter.by);
     const approachingFromOutside = loc.by < doorCenter.by + 0.1;
-    const canAutoOpen = !this.frontDoorLocked || !approachingFromOutside;
-    const wantOpen = frontDoorDist < 5.6 && loc.bz < 2.2 && canAutoOpen ? 1 : 0;
+    const canAutoOpen = !effectiveLocked || !approachingFromOutside;
+    const wantOpen = this.activeInstance && frontDoorDist < 5.6 && loc.bz < 2.2 && canAutoOpen ? 1 : 0;
     this.frontDoorOpenT += (wantOpen - this.frontDoorOpenT) * Math.min(1, dt * 14);
 
-    if (this.playerInstance) {
-      const inst = this.playerInstance;
+    if (this.activeInstance) {
+      const inst = this.activeInstance;
       if (inst.frontDoorL) inst.frontDoorL.rotation.y = this.frontDoorOpenT * 1.45;
       if (inst.frontDoorR) inst.frontDoorR.rotation.y = -this.frontDoorOpenT * 1.45;
 
@@ -1130,11 +1476,11 @@ export class BlenderHouseManager {
       this.ufoGroup.visible = false;
     }
 
-    // 8. Sunset & Night Architectural Glow Modulation + Animated Villa Upgrades!
+    // 8. Sunset & Night Architectural Glow Modulation + Animated Villa Upgrades across ALL mounted plots!
     const duskFactor = THREE.MathUtils.smoothstep(nightFactor, 0.14, 0.82);
     const twinkle = Math.sin(this.animTime * 3.4) * 0.11;
-    const all = this.playerInstance ? [this.playerInstance, ...this.neighborInstances] : this.neighborInstances;
-    for (const inst of all) {
+    for (const rec of this.plotInstances.values()) {
+      const inst = rec.instance;
       updateVillaUpgrades(inst.upgradeHandles, dt, this.animTime, nightFactor);
 
       for (const mat of inst.glowMats) {
@@ -1149,10 +1495,10 @@ export class BlenderHouseManager {
         }
       }
 
-      const isPlayerIndoors = inst === this.playerInstance && this.isInsideVilla;
+      const isActiveIndoors = inst === this.activeInstance && this.isInsideVilla;
       for (const wmat of inst.windowGlowMats) {
         const baseSky = wmat.name.includes('Sky') ? 0.28 : 0;
-        wmat.emissiveIntensity = Math.max(baseSky, isPlayerIndoors ? duskFactor * 0.28 : duskFactor * 0.92);
+        wmat.emissiveIntensity = Math.max(baseSky, isActiveIndoors ? duskFactor * 0.28 : duskFactor * 0.92);
       }
     }
   }

@@ -4,7 +4,13 @@ import { InteriorSystem } from './interiors';
 import { BlenderHouseManager, type VillaStyleId } from './houses';
 import { getTownTextures } from './textures';
 import type { StreetLampRef } from './atmosphere';
-import type { AvatarConfig } from '../../../shared/types';
+import {
+  TOWN_PLOTS,
+  type AvatarConfig,
+  type PlotSnapshot,
+  type TownPlotDef,
+  type ValidPlotId
+} from '../../../shared/types';
 
 export interface FountainPad {
   pos: THREE.Vector3;
@@ -36,6 +42,20 @@ interface TrafficLightRef {
   phaseOffset: number;
 }
 
+interface PlotVisualRef {
+  plotId: ValidPlotId;
+  code: string;
+  signPos: THREE.Vector3;
+  canvas: HTMLCanvasElement;
+  texture: THREE.CanvasTexture;
+  finialMat: THREE.MeshStandardMaterial;
+  borderMat: THREE.MeshStandardMaterial;
+  partyGroup: THREE.Group;
+  balloons: { obj: THREE.Object3D; baseY: number; phase: number }[];
+  spotlightPivot: THREE.Group;
+  lastSignKey: string;
+}
+
 // Brookhaven-style realistic town landmarks
 export const TOWN_CENTER = new THREE.Vector3(0, 0, 0);
 export const HOME_CENTER = new THREE.Vector3(-32, 0, 0);
@@ -65,9 +85,8 @@ export class PlazaWorld {
   private fountainDroplets: THREE.InstancedMesh | null = null;
   private fountainCurves: THREE.QuadraticBezierCurve3[] = [];
   private patioGlowMat: THREE.MeshStandardMaterial | null = null;
-  private villaSignCanvas: HTMLCanvasElement | null = null;
-  private villaSignTexture: THREE.CanvasTexture | null = null;
-  private villaSignFinialMat: THREE.MeshStandardMaterial | null = null;
+  private plotVisuals = new Map<ValidPlotId, PlotVisualRef>();
+  private partyAnimTime = 0;
   private fireSirenBeacon: THREE.Mesh | null = null;
   private fireSirenHalo: THREE.Mesh | null = null;
   private cloudInst: THREE.InstancedMesh | null = null;
@@ -97,8 +116,8 @@ export class PlazaWorld {
   private buildBrookhavenTerrainAndRoads() {
     const tex = getTownTextures();
 
-    // Lush Multi-Tone Textured Suburban Grass Terrain
-    const ground = new THREE.Mesh(new THREE.BoxGeometry(180, 4, 180), tex.grass);
+    // Lush Multi-Tone Textured Suburban Grass Terrain (wide enough to sit seamlessly under pushed-out valley foothills)
+    const ground = new THREE.Mesh(new THREE.BoxGeometry(240, 4, 240), tex.grass);
     ground.position.y = -2;
     ground.receiveShadow = true;
     this.group.add(ground);
@@ -110,7 +129,7 @@ export class PlazaWorld {
     const innerGreens = [new THREE.Color('#4fa350'), new THREE.Color('#45944c'), new THREE.Color('#58ae54'), new THREE.Color('#3e8749')];
     for (let i = 0; i < 18; i++) {
       const ang = (i / 18) * Math.PI * 2;
-      const dist = 88 + (i % 3) * 5;
+      const dist = 104 + (i % 3) * 5;
       this.tmpDummy.position.set(Math.cos(ang) * dist, -2, Math.sin(ang) * dist);
       this.tmpDummy.rotation.set(0, ang, 0);
       this.tmpDummy.scale.set(25 + (i % 3) * 4, 15 + (i % 4) * 2.5, 24 + (i % 2) * 5);
@@ -126,7 +145,7 @@ export class PlazaWorld {
     const alpineCols = [new THREE.Color('#699b8e'), new THREE.Color('#73a4a6'), new THREE.Color('#7da8b4')];
     for (let i = 0; i < 16; i++) {
       const ang = ((i + 0.5) / 16) * Math.PI * 2;
-      const dist = 116 + (i % 3) * 8;
+      const dist = 132 + (i % 3) * 8;
       this.tmpDummy.position.set(Math.cos(ang) * dist, 12, Math.sin(ang) * dist);
       this.tmpDummy.rotation.set(0, ang * 1.3, 0);
       this.tmpDummy.scale.set(30 + (i % 3) * 5, 30 + (i % 4) * 5, 30 + (i % 3) * 5);
@@ -733,25 +752,38 @@ export class PlazaWorld {
     const tex = getTownTextures();
     const g = new THREE.Group();
 
-    // Paved Concrete Driveway connecting Player's Blender Luxury Villa cleanly to West Avenue (aligned at z = 0.0)!
-    const driveway = new THREE.Mesh(new THREE.BoxGeometry(10.0, 0.12, 6.2), tex.sidewalk);
-    driveway.position.set(HOME_CENTER.x + 10.2, 0.05, HOME_CENTER.z);
-    driveway.receiveShadow = true;
-    g.add(driveway);
+    // 1. Concrete Driveways for ALL 8 Claimable Plots from TOWN_PLOTS!
+    for (const plot of TOWN_PLOTS) {
+      const [cx, cz, w, d] = plot.driveway;
+      const drive = new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, d), tex.sidewalk);
+      drive.position.set(cx, 0.05, cz);
+      drive.receiveShadow = true;
+      g.add(drive);
+    }
 
-    // Neighbor Estate Driveways along North & South Main Streets
-    const nwDrive = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.12, 7.6), tex.sidewalk);
-    nwDrive.position.set(-42.5, 0.05, -23.6);
-    nwDrive.receiveShadow = true;
-    g.add(nwDrive);
+    // 2. 3 Short Flat Concrete Residential Estate Access Lanes connecting #06 (NW), #07 (NE), and #08 (SW)
+    const estateLanes: [number, number, number, number, number][] = [
+      // NW Lane (#06): x∈[-24.8,-17.8], z∈[-43.3,-39.7] + x∈[-24.8,-21.2], z∈[-60.5,-39.7]
+      [-21.3, -41.5, 7.0, 3.6, 0.06],
+      [-23.0, -50.1, 3.6, 20.8, 0.061],
+      // NE Lane (#07): x∈[17.8,24.8], z∈[-43.3,-39.7] + x∈[21.2,24.8], z∈[-60.5,-39.7]
+      [21.3, -41.5, 7.0, 3.6, 0.06],
+      [23.0, -50.1, 3.6, 20.8, 0.061],
+      // SW Lane (#08): x∈[-24.8,-17.8], z∈[39.7,43.3] + x∈[-24.8,-21.2], z∈[39.7,60.5]
+      [-21.3, 41.5, 7.0, 3.6, 0.06],
+      [-23.0, 50.1, 3.6, 20.8, 0.061]
+    ];
+    for (const [cx, cz, w, d, y] of estateLanes) {
+      const lane = new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, d), tex.sidewalk);
+      lane.position.set(cx, y, cz);
+      lane.receiveShadow = true;
+      g.add(lane);
+    }
 
-    const swDrive = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.12, 6.4), tex.sidewalk);
-    swDrive.position.set(-48, 0.05, 23.0);
-    swDrive.receiveShadow = true;
-    g.add(swDrive);
-
-    // Stylized Gold-Trimmed Pastel Estate Sign (syncs live with all 5 Villa styles!)
-    this.buildVillaEstateSign(g);
+    // 3. Dynamic Yard Signs, Subtle Grass Border Markers & Party Balloon/Spotlight FX for ALL 8 Plots!
+    for (const plot of TOWN_PLOTS) {
+      this.buildPlotVisuals(g, plot);
+    }
     this.updateVillaSignStyle(this.houses.currentPlayerStyle);
 
     // White Suburban Picket Fence around Villa Yard (InstancedMesh — 3 draw calls!)
@@ -1048,12 +1080,12 @@ export class PlazaWorld {
     this.group.add(busStop);
 
     // 5. 18 Multi-Cluster Stylized Sunlit Trees + Blossoms (InstancedMesh — 4 Draw Calls Total!)
-    // Relocated clear of villa pool decks, fountains, garages & building walls!
+    // Relocated clear of all 8 claimable villa plots, pool decks, estate lanes, fountains, garages & building walls!
     const treeSpots: [number, number][] = [
       [22.8, -5.6], [36.8, -5.8], [38.5, 6.2], [49.2, -5.5], [49.2, 5.5],
-      [47.8, 23.2], [47.5, 34.5], [37.5, 38.5],
-      [-21.5, -40.5], [21.5, -40.5], [40.5, -24.0], [41.0, -33.5], [-39.5, -41.5],
-      [-51.5, -6.5], [-51.5, 6.5], [-39.5, 38.5], [-21.5, 40.5], [21.5, 40.5]
+      [47.8, 23.2], [47.5, 34.5], [52.5, 37.5],
+      [-28.5, -38.0], [28.5, -38.0], [59.5, -24.5], [59.5, -38.5], [-59.5, -38.5],
+      [-51.5, -6.5], [-51.5, 6.5], [-59.5, 38.5], [-28.5, 38.0], [53.5, 48.0]
     ];
     const trunkInst = new THREE.InstancedMesh(
       new THREE.CylinderGeometry(0.22, 0.42, 2.7, 7),
@@ -1530,8 +1562,8 @@ export class PlazaWorld {
     if (this.patioGlowMat) {
       this.patioGlowMat.emissiveIntensity = 0.3 + nightFactor * 1.4;
     }
-    if (this.villaSignFinialMat) {
-      this.villaSignFinialMat.emissiveIntensity = 0.25 + nightFactor * 1.45;
+    for (const pv of this.plotVisuals.values()) {
+      pv.finialMat.emissiveIntensity = 0.25 + nightFactor * 1.45;
     }
     if (this.fireSirenBeacon && this.fireSirenHalo) {
       const pulse = Math.sin(this.animTime * 6) > 0 ? 1 : 0.25;
@@ -1593,14 +1625,14 @@ export class PlazaWorld {
     }
   }
 
-  private buildVillaEstateSign(parent: THREE.Group) {
+  private buildPlotVisuals(parent: THREE.Group, plot: TownPlotDef) {
     const sg = new THREE.Group();
-    sg.position.set(-22.0, 0, -6.5);
-    sg.rotation.y = Math.PI / 2 - 0.14;
+    sg.position.set(plot.signPos[0], 0, plot.signPos[1]);
+    sg.rotation.y = plot.signPos[2];
 
     const marbleMat = new THREE.MeshStandardMaterial({ color: '#fbf4e6', roughness: 0.38 });
     const goldMat = new THREE.MeshStandardMaterial({ color: '#f2c94c', metalness: 0.65, roughness: 0.26 });
-    this.villaSignFinialMat = new THREE.MeshStandardMaterial({
+    const finialMat = new THREE.MeshStandardMaterial({
       color: '#fff4d2',
       emissive: '#ffbe4f',
       emissiveIntensity: 0.3
@@ -1615,7 +1647,7 @@ export class PlazaWorld {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 1.88, 10), goldMat);
       post.position.set(sx, 1.12, 0);
       post.castShadow = true;
-      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), this.villaSignFinialMat);
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), finialMat);
       orb.position.set(sx, 2.12, 0);
       sg.add(post, orb);
     }
@@ -1625,97 +1657,279 @@ export class PlazaWorld {
     bezel.castShadow = true;
     sg.add(bezel);
 
-    this.villaSignCanvas = document.createElement('canvas');
-    this.villaSignCanvas.width = 512;
-    this.villaSignCanvas.height = 192;
-    this.villaSignTexture = new THREE.CanvasTexture(this.villaSignCanvas);
-    this.villaSignTexture.colorSpace = THREE.SRGBColorSpace;
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 192;
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
     const plaque = new THREE.Mesh(
       new THREE.BoxGeometry(2.58, 0.86, 0.17),
-      new THREE.MeshStandardMaterial({ map: this.villaSignTexture, roughness: 0.35 })
+      new THREE.MeshStandardMaterial({ map: texture, roughness: 0.35 })
     );
     plaque.position.set(0, 1.54, 0);
     sg.add(plaque);
     parent.add(sg);
+
+    // Subtle grass lot border corner markers oriented around the plot origin
+    const lotGroup = new THREE.Group();
+    lotGroup.position.set(plot.origin[0], 0.05, plot.origin[2]);
+    lotGroup.rotation.y = plot.rotY;
+    const borderMat = new THREE.MeshStandardMaterial({
+      color: '#34d399',
+      emissive: '#10b981',
+      emissiveIntensity: 0.25,
+      roughness: 0.55
+    });
+    const halfW = 8.1;
+    const halfD = 6.9;
+    const armLen = 2.4;
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const barX = new THREE.Mesh(new THREE.BoxGeometry(armLen, 0.05, 0.18), borderMat);
+        barX.position.set(sx * (halfW - armLen * 0.5), 0, sz * halfD);
+        const barZ = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, armLen), borderMat);
+        barZ.position.set(sx * halfW, 0, sz * (halfD - armLen * 0.5));
+        lotGroup.add(barX, barZ);
+      }
+    }
+    parent.add(lotGroup);
+
+    // Party FX Group (2 bobbing colorful balloon clusters + sweeping pink-gold sky spotlight cone, hidden unless partyActive!)
+    const partyGroup = new THREE.Group();
+    partyGroup.position.set(plot.origin[0], 0, plot.origin[2]);
+    partyGroup.rotation.y = plot.rotY;
+    partyGroup.visible = false;
+
+    const balloons: { obj: THREE.Object3D; baseY: number; phase: number }[] = [];
+    const balloonPalette = ['#ff4fd8', '#ffd23f', '#38bdf8', '#a855f7', '#4cd97b', '#fb7185'];
+    const stringMat = new THREE.MeshBasicMaterial({ color: '#f8fafc' });
+    const clusterOffsets: [number, number][] = [
+      [-4.6, 7.2],
+      [4.6, 7.2]
+    ];
+    clusterOffsets.forEach(([cx, cz], ci) => {
+      const anchor = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.24, 10), goldMat);
+      anchor.position.set(cx, 0.14, cz);
+      partyGroup.add(anchor);
+
+      const offsets: [number, number, number][] = [
+        [0, 3.35, 0],
+        [-0.42, 2.95, 0.24],
+        [0.42, 3.02, -0.2],
+        [0.06, 2.68, 0.36]
+      ];
+      offsets.forEach(([ox, oy, oz], bi) => {
+        const bGroup = new THREE.Group();
+        const col = balloonPalette[(ci * 3 + bi) % balloonPalette.length];
+        const bMat = new THREE.MeshStandardMaterial({
+          color: col,
+          emissive: col,
+          emissiveIntensity: 0.28,
+          roughness: 0.22
+        });
+        const sphere = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), bMat);
+        sphere.scale.set(0.92, 1.12, 0.92);
+        const knot = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.12, 6), bMat);
+        knot.position.y = -0.4;
+        const stringMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, oy - 0.4, 5), stringMat);
+        stringMesh.position.y = -(oy - 0.4) * 0.5 - 0.38;
+        bGroup.add(sphere, knot, stringMesh);
+        bGroup.position.set(cx + ox, oy, cz + oz);
+        partyGroup.add(bGroup);
+        balloons.push({ obj: bGroup, baseY: oy, phase: plot.plotId * 1.1 + ci * 2.1 + bi * 0.85 });
+      });
+    });
+
+    // Sweeping translucent pink-gold sky spotlight cone (AdditiveBlending, depthWrite: false)
+    const spotlightPivot = new THREE.Group();
+    spotlightPivot.position.set(0, 4.2, 0);
+    const outerBeam = new THREE.Mesh(
+      new THREE.ConeGeometry(5.6, 28, 20, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: '#ff78d2',
+        transparent: true,
+        opacity: 0.2,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      })
+    );
+    outerBeam.rotation.x = Math.PI;
+    outerBeam.position.y = 14;
+    const innerBeam = new THREE.Mesh(
+      new THREE.ConeGeometry(2.6, 26, 16, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: '#fde047',
+        transparent: true,
+        opacity: 0.16,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      })
+    );
+    innerBeam.rotation.x = Math.PI;
+    innerBeam.position.y = 13;
+    spotlightPivot.add(outerBeam, innerBeam);
+    partyGroup.add(spotlightPivot);
+    parent.add(partyGroup);
+
+    const visual: PlotVisualRef = {
+      plotId: plot.plotId,
+      code: plot.code,
+      signPos: new THREE.Vector3(plot.signPos[0], 0, plot.signPos[1]),
+      canvas,
+      texture,
+      finialMat,
+      borderMat,
+      partyGroup,
+      balloons,
+      spotlightPivot,
+      lastSignKey: ''
+    };
+    this.plotVisuals.set(plot.plotId, visual);
+
+    // Draw initial unclaimed sign for all plots (Plot #01 immediately updated by updateVillaSignStyle)
+    this.updatePlotSign(
+      {
+        plotId: plot.plotId,
+        ownerSessionId: '',
+        ownerName: '',
+        style: 'gold',
+        locked: false,
+        partyActive: false,
+        partyTitle: ''
+      },
+      false
+    );
   }
 
-  public updateVillaSignStyle(style: VillaStyleId) {
-    if (!this.villaSignCanvas || !this.villaSignTexture) return;
-    const ctx = this.villaSignCanvas.getContext('2d');
+  public updatePlotSign(plot: PlotSnapshot, isLocalOwner: boolean): void {
+    const entry = this.plotVisuals.get(plot.plotId);
+    if (!entry) return;
+
+    entry.partyGroup.visible = plot.partyActive;
+
+    const key = `${plot.ownerSessionId}|${plot.ownerName}|${plot.style}|${plot.locked ? 1 : 0}|${plot.partyActive ? 1 : 0}|${plot.partyTitle}|${isLocalOwner ? 1 : 0}`;
+    if (entry.lastSignKey === key) return;
+    entry.lastSignKey = key;
+
+    const ctx = entry.canvas.getContext('2d');
     if (!ctx) return;
 
-    const themes: Record<
-      VillaStyleId,
-      { bg1: string; bg2: string; border: string; title: string; sub: string; fg: string; subFg: string }
-    > = {
-      gold: {
-        bg1: '#fffaf0',
-        bg2: '#fef0c7',
-        border: '#d99b18',
-        title: '👑 ALTIN MALİKÂNE',
-        sub: 'BENİM VİLLAM • #09',
-        fg: '#1e2554',
-        subFg: '#9a6700'
-      },
-      modern: {
-        bg1: '#ffffff',
-        bg2: '#e8f5ff',
-        border: '#e0b84c',
-        title: '🏢 MODERN VİLLA',
-        sub: 'BENİM VİLLAM ✨',
-        fg: '#0f172a',
-        subFg: '#0284c7'
-      },
-      galakxy: {
-        bg1: '#fdf2f8',
-        bg2: '#f3e8ff',
-        border: '#c084fc',
-        title: '💜 GALAKXY KROMİ',
-        sub: 'BENİM VİLLAM ✨',
-        fg: '#581c87',
-        subFg: '#db2777'
-      },
-      craftsman: {
-        bg1: '#fffbeb',
-        bg2: '#ecfdf5',
-        border: '#d97706',
-        title: '🏡 COQUETTE BANLİYÖ',
-        sub: 'BENİM VİLLAM 🌸',
-        fg: '#451a03',
-        subFg: '#047857'
-      },
-      mansion: {
-        bg1: '#fdfcf8',
-        bg2: '#f5ebd6',
-        border: '#ca8a04',
-        title: '🏛️ KRALİYET MALİKÂNESİ',
-        sub: 'BENİM VİLLAM ✨',
-        fg: '#1e293b',
-        subFg: '#92400e'
-      }
+    const styleLabels: Record<VillaStyleId, { name: string; bg1: string; bg2: string; border: string; fg: string; subFg: string }> = {
+      gold: { name: 'Altın Malikâne', bg1: '#fffaf0', bg2: '#fef0c7', border: '#d99b18', fg: '#1e2554', subFg: '#9a6700' },
+      modern: { name: 'Modern Villa', bg1: '#ffffff', bg2: '#e8f5ff', border: '#38bdf8', fg: '#0f172a', subFg: '#0284c7' },
+      galakxy: { name: 'Galakxy Kromi', bg1: '#fdf2f8', bg2: '#f3e8ff', border: '#c084fc', fg: '#581c87', subFg: '#db2777' },
+      craftsman: { name: 'Coquette Banliyö', bg1: '#fffbeb', bg2: '#ecfdf5', border: '#d97706', fg: '#451a03', subFg: '#047857' },
+      mansion: { name: 'Kraliyet Malikânesi', bg1: '#fdfcf8', bg2: '#f5ebd6', border: '#ca8a04', fg: '#1e293b', subFg: '#92400e' }
     };
-    const t = themes[style] || themes.gold;
+
+    const isClaimed = plot.ownerSessionId !== '';
+    let bg1 = '#f0fdf4';
+    let bg2 = '#dcfce7';
+    let border = '#10b981';
+    let fg = '#065f46';
+    let subFg = '#047857';
+    let title = `🏡 ARSA #${entry.code}`;
+    let sub = 'BOŞ ARSA • SAHİPLEN';
+
+    if (plot.partyActive) {
+      bg1 = '#fff1f2';
+      bg2 = '#fef08a';
+      border = '#ec4899';
+      fg = '#9d174d';
+      subFg = '#be185d';
+      const host = (plot.ownerName || (isLocalOwner ? 'Benim Villam' : 'Ev Sahibi')).slice(0, 14);
+      title = `🎉 PARTİ! #${entry.code}`;
+      sub = plot.partyTitle ? `${host} • ${plot.partyTitle.slice(0, 16)}` : `${host} • HEMEN KATIL!`;
+      entry.borderMat.color.set('#ec4899');
+      entry.borderMat.emissive.set('#f472b6');
+      entry.borderMat.emissiveIntensity = 0.7;
+    } else if (isClaimed) {
+      const st = styleLabels[plot.style] || styleLabels.gold;
+      bg1 = st.bg1;
+      bg2 = st.bg2;
+      border = st.border;
+      fg = st.fg;
+      subFg = st.subFg;
+      const owner = (plot.ownerName || (isLocalOwner ? 'Benim Villam' : 'Komşu')).slice(0, 13);
+      title = `👑 #${entry.code} • ${owner}`;
+      sub = `${st.name}${plot.locked ? ' 🔒' : ''}`;
+      entry.borderMat.color.set(isLocalOwner ? '#f59e0b' : '#a855f7');
+      entry.borderMat.emissive.set(isLocalOwner ? '#fbbf24' : '#c084fc');
+      entry.borderMat.emissiveIntensity = 0.35;
+    } else {
+      entry.borderMat.color.set('#34d399');
+      entry.borderMat.emissive.set('#10b981');
+      entry.borderMat.emissiveIntensity = 0.25;
+    }
+
     const grad = ctx.createLinearGradient(0, 0, 0, 192);
-    grad.addColorStop(0, t.bg1);
-    grad.addColorStop(1, t.bg2);
+    grad.addColorStop(0, bg1);
+    grad.addColorStop(1, bg2);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 512, 192);
 
-    ctx.strokeStyle = t.border;
+    ctx.strokeStyle = border;
     ctx.lineWidth = 10;
     ctx.strokeRect(10, 10, 492, 172);
     ctx.lineWidth = 3;
     ctx.strokeRect(22, 22, 468, 148);
 
-    ctx.fillStyle = t.fg;
-    ctx.font = '800 40px Fredoka, sans-serif';
+    ctx.fillStyle = fg;
+    ctx.font = '800 36px Fredoka, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(t.title, 256, 98);
+    ctx.fillText(title, 256, 94, 444);
 
-    ctx.fillStyle = t.subFg;
+    ctx.fillStyle = subFg;
     ctx.font = '700 24px Nunito, sans-serif';
-    ctx.fillText(t.sub, 256, 144);
+    ctx.fillText(sub, 256, 144, 444);
 
-    this.villaSignTexture.needsUpdate = true;
+    entry.texture.needsUpdate = true;
+  }
+
+  public getNearestPlotSign(playerPos: THREE.Vector3): { plotId: ValidPlotId; dist: number } | null {
+    let bestPlotId: ValidPlotId | null = null;
+    let bestDist = 3.6;
+    for (const entry of this.plotVisuals.values()) {
+      const dist = Math.hypot(playerPos.x - entry.signPos.x, playerPos.z - entry.signPos.z);
+      if (dist <= bestDist) {
+        bestDist = dist;
+        bestPlotId = entry.plotId;
+      }
+    }
+    return bestPlotId !== null ? { plotId: bestPlotId, dist: bestDist } : null;
+  }
+
+  public updatePartyFx(dt: number, plots: Iterable<PlotSnapshot>): void {
+    this.partyAnimTime += dt;
+    for (const plot of plots) {
+      const entry = this.plotVisuals.get(plot.plotId);
+      if (!entry) continue;
+      entry.partyGroup.visible = plot.partyActive;
+      if (!plot.partyActive) continue;
+
+      for (const b of entry.balloons) {
+        b.obj.position.y = b.baseY + Math.sin(this.partyAnimTime * 2.8 + b.phase) * 0.22;
+        b.obj.rotation.z = Math.sin(this.partyAnimTime * 1.9 + b.phase) * 0.12;
+      }
+      entry.spotlightPivot.rotation.y = this.partyAnimTime * 0.65 + plot.plotId * 0.9;
+      entry.spotlightPivot.rotation.z = 0.24 + Math.sin(this.partyAnimTime * 1.15 + plot.plotId) * 0.12;
+    }
+  }
+
+  public updateVillaSignStyle(style: VillaStyleId) {
+    this.updatePlotSign(
+      {
+        plotId: this.houses.localPlotId,
+        ownerSessionId: 'local',
+        ownerName: 'Benim Villam',
+        style,
+        locked: this.houses.frontDoorLocked,
+        partyActive: false,
+        partyTitle: ''
+      },
+      true
+    );
   }
 }

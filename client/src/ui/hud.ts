@@ -22,7 +22,12 @@ import {
   type RpItemCategory
 } from '../data/catalog';
 import {
+  ROOM_CODE_PUBLIC,
   SAFE_CHAT_PHRASES,
+  TOWN_PLOTS,
+  formatRoomCode,
+  generateRoomCode,
+  getTownPlot,
   type AvatarAgeId,
   type CctvFeedId,
   type EmoteType,
@@ -35,6 +40,7 @@ import {
   type PetTrickId,
   type RpRoleId,
   type TeleportPlaceId,
+  type ValidPlotId,
   type VehicleId,
   type WeatherId
 } from '../../../shared/types';
@@ -73,7 +79,7 @@ export class HudController {
   private storyExpanded = false;
   private rotateTipDismissed = readRotateTipSeen();
 
-  private phoneTab: 'roles' | 'stories' | 'apps' = 'roles';
+  private phoneTab: 'roles' | 'stories' | 'town' | 'apps' = 'roles';
   private bagCategory: RpItemCategory = 'all';
   private wardrobeTab: 'style' | 'face' | 'gear' = 'style';
   private aiChallengeIdx = 0;
@@ -455,7 +461,7 @@ export class HudController {
         </button>
     `;
 
-    const hasModeChip = s.mode !== 'plaza' || s.doorbellRinging;
+    const hasModeChip = s.mode !== 'plaza' || s.doorbellRinging || Boolean(s.partyBanner);
     const toastLayerCls = [
       'toast-layer',
       hasModeChip ? 'has-mode-chip' : '',
@@ -533,6 +539,15 @@ export class HudController {
 
       <div class="center-banner">
         ${this.renderModeBanner(s)}
+        ${
+          s.partyBanner
+            ? `<div class="mode-chip mode-chip-single party-invite-banner">
+                <span>🎉 <b>${this.escapeHtml(s.partyBanner.hostName)}</b>'in Villasında Parti!</span>
+                <button class="btn-toy btn-yellow mode-chip-btn" id="btn-join-party">📍 Katıl</button>
+                <button class="close-btn party-close-btn" id="btn-dismiss-party" aria-label="Kapat">✕</button>
+              </div>`
+            : ''
+        }
         ${
           s.doorbellRinging
             ? `<div class="mode-chip mode-chip-single" style="background:linear-gradient(135deg,#2563eb,#7c3aed)">
@@ -651,29 +666,35 @@ export class HudController {
       }
 
       ${
-        (s.mode === 'plaza' || s.mode === 'adventure') && s.vehicle !== 'none'
+        s.ridingDriverId !== '' && !s.isTouch
           ? `
+        <div class="driving-dock passenger-dock">
+          <span>🚗 Yolcu Koltuğundasın</span>
+          <button class="btn-toy btn-pink" style="padding:6px 12px;font-size:13px" id="btn-exit-passenger">🚶 Araçtan İn (Boşluk)</button>
+        </div>`
+          : (s.mode === 'plaza' || s.mode === 'adventure') && s.vehicle !== 'none'
+            ? `
         <div class="driving-dock">
           <span>${activeVehicleMeta?.icon || '🚗'} ${activeVehicleMeta?.label || 'Araç'}</span>
           <button class="btn-toy ${s.turboActive ? 'btn-purple active' : s.turboReady ? 'btn-orange' : 'btn-white'}" style="padding:6px 12px;font-size:13px;${!s.turboActive && !s.turboReady ? 'opacity:0.65' : ''}" id="btn-turbo">${s.turboActive ? '🔥 TURBO!' : s.turboReady ? '🚀 Turbo (T)' : '⏳ Doluyor...'}</button>
           <button class="btn-toy btn-yellow" style="padding:6px 12px;font-size:13px" id="btn-horn">📯 Korna (H)</button>
           <button class="btn-toy btn-pink" style="padding:6px 12px;font-size:13px" id="btn-exit-car">🚶 İn</button>
         </div>`
-          : s.avatar.umbrellaMode && (s.mode === 'plaza' || s.mode === 'parkour_play' || s.mode === 'adventure')
-            ? `
+            : s.avatar.umbrellaMode && (s.mode === 'plaza' || s.mode === 'parkour_play' || s.mode === 'adventure')
+              ? `
         <div class="driving-dock">
           <span>🌂 Şemsiye Şakası Aktif!</span>
           <button class="btn-toy btn-purple" style="padding:6px 12px;font-size:13px" id="btn-exit-umbrella">✨ Normal Ol</button>
         </div>`
-            : activeItemMeta && activeItemMeta.id !== 'none' && (s.mode === 'plaza' || s.mode === 'parkour_play' || s.mode === 'adventure')
-              ? `
+              : activeItemMeta && activeItemMeta.id !== 'none' && (s.mode === 'plaza' || s.mode === 'parkour_play' || s.mode === 'adventure')
+                ? `
         <div class="driving-dock item-dock">
           <button class="btn-toy btn-green" style="padding:7px 14px;font-size:14px" id="btn-use-item">
             ${activeItemMeta.icon} ${activeItemMeta.actionLabel} (F)
           </button>
           <button class="btn-toy btn-white" style="padding:6px 11px;font-size:13px" id="btn-drop-item">✋ Bırak</button>
         </div>`
-              : ''
+                : ''
       }
     `;
 
@@ -976,6 +997,7 @@ export class HudController {
               <div class="phone-tabs">
                 <button class="phone-tab ${this.phoneTab === 'roles' ? 'active' : ''}" data-phone-tab="roles">🎭 Roller (11)</button>
                 <button class="phone-tab ${this.phoneTab === 'stories' ? 'active' : ''}" data-phone-tab="stories">🎬 Hikayeler (6)</button>
+                <button class="phone-tab ${this.phoneTab === 'town' ? 'active' : ''}" data-phone-tab="town">👥 Kasaba (${s.playerCount})</button>
                 <button class="phone-tab ${this.phoneTab === 'apps' ? 'active' : ''}" data-phone-tab="apps">📹 CCTV & AI</button>
               </div>
             </div>
@@ -1023,7 +1045,9 @@ export class HudController {
                            </button>`;
                          }).join('')}
                        </div>`
-                    : `<div class="ai-director-box">
+                    : this.phoneTab === 'town'
+                      ? this.renderTownTab(s)
+                      : `<div class="ai-director-box">
                          <div style="font-weight:800;font-size:14.5px;margin-bottom:4px">🤖 AI Günümü Yönetiyor: ${ch.title}</div>
                          <div style="font-size:12.5px;line-height:1.4;margin-bottom:8px">"${ch.quote}"</div>
                          <div class="editor-row" style="justify-content:flex-start">
@@ -1170,6 +1194,10 @@ export class HudController {
                   })
                   .join('')}
               </div>
+              <label class="section-label">🏡 Villa Arsaları (#01–#08) — Seç veya Ziyaret Et</label>
+              <div class="plot-picker-grid map-plot-grid">
+                ${this.renderPlotChips(s, true)}
+              </div>
               ${(() => {
                 const clearedCount = s.clearedWorlds.length;
                 const totalWorlds = PORTAL_SLOTS.length;
@@ -1217,7 +1245,7 @@ export class HudController {
               </div>
             </div>
             <div class="modal-tabs-bar">
-              <div class="phone-tabs">
+              <div class="phone-tabs tabs-3">
                 <button class="phone-tab ${this.wardrobeTab === 'style' ? 'active' : ''}" data-wardrobe-tab="style">🎨 Stil & Renk</button>
                 <button class="phone-tab ${this.wardrobeTab === 'face' ? 'active' : ''}" data-wardrobe-tab="face">😊 Yaş & İfade</button>
                 <button class="phone-tab ${this.wardrobeTab === 'gear' ? 'active' : ''}" data-wardrobe-tab="gear">👑 Şapka & Kanat</button>
@@ -1397,6 +1425,126 @@ export class HudController {
     return '';
   }
 
+  private renderPlotChips(s: GameStateSnapshot, compactMap = false): string {
+    return TOWN_PLOTS.map((def) => {
+      const snap = s.plots.find((p) => p.plotId === def.plotId);
+      const isMine = def.plotId === s.myPlotId;
+      const isTaken = !isMine && Boolean(snap && snap.ownerSessionId);
+      const hasParty = Boolean(snap?.partyActive);
+      const cls = ['plot-chip', isMine ? 'mine' : isTaken ? 'taken' : 'free', hasParty ? 'party' : '']
+        .filter(Boolean)
+        .join(' ');
+      const actionAttr = isMine
+        ? `data-plot-go="mine"`
+        : isTaken
+          ? `data-plot-go="${this.escapeHtml(snap!.ownerSessionId)}"`
+          : `data-plot-claim="${def.plotId}"`;
+      const statusText = isMine
+        ? 'Senin'
+        : isTaken
+          ? `👑 ${this.escapeHtml(snap!.ownerName)}`
+          : compactMap
+            ? 'Boş'
+            : 'Boş — Seç';
+      return `<button class="${cls}" ${actionAttr} title="#${def.code} ${this.escapeHtml(def.label)}">
+        <span class="plot-chip-top">
+          <span>#${def.code}</span>
+          ${hasParty ? `<span class="plot-party-tag">🎉 Parti!</span>` : isMine ? `<span class="plot-mine-tag">🏡</span>` : ''}
+        </span>
+        <span class="plot-chip-status">${statusText}</span>
+        ${compactMap ? `<span class="plot-chip-sub">${this.escapeHtml(def.label)}</span>` : ''}
+      </button>`;
+    }).join('');
+  }
+
+  private renderTownTab(s: GameStateSnapshot): string {
+    const myPlot = getTownPlot(s.myPlotId);
+    const isPrivateRoom = s.roomCode !== ROOM_CODE_PUBLIC;
+    const onlineBadge = s.connectionMode === 'online' ? `🟢 ${s.playerCount}/20` : '⚪ Tek Kişilik';
+
+    return `
+      <div class="town-room-box">
+        <div class="town-room-head">
+          <div class="town-room-pills">
+            <span class="town-room-pill">🌐 Oda: ${this.escapeHtml(formatRoomCode(s.roomCode))}</span>
+            <span class="town-online-badge ${s.connectionMode === 'online' ? 'online' : ''}">${onlineBadge}</span>
+          </div>
+          ${
+            isPrivateRoom
+              ? `<button class="btn-toy btn-white town-copy-btn" id="btn-copy-room-code">📋 Kopyala</button>`
+              : ''
+          }
+        </div>
+        <div class="town-room-form">
+          <input
+            class="text-input town-code-input"
+            id="input-room-code"
+            type="text"
+            maxlength="9"
+            autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
+            placeholder="Kod gir (örn: A7K2)"
+          />
+          <button class="btn-toy btn-blue modal-action-btn" id="btn-join-room-code">🔗 Katıl</button>
+          <button class="btn-toy btn-purple modal-action-btn" id="btn-create-room-code">🎲 Yeni Oda</button>
+          ${
+            isPrivateRoom
+              ? `<button class="btn-toy btn-white modal-action-btn" id="btn-join-public-room">🌐 Genel</button>`
+              : ''
+          }
+        </div>
+      </div>
+
+      <div class="town-party-box">
+        <div class="town-plot-head">
+          <span>🏡 Arsan: <b>#${myPlot.code} • ${this.escapeHtml(myPlot.label)}</b></span>
+        </div>
+        <button class="btn-toy btn-pink town-party-cta" id="btn-start-villa-party">🎉 Villamda Parti Başlat!</button>
+        <div class="plot-picker-grid">
+          ${this.renderPlotChips(s, false)}
+        </div>
+      </div>
+
+      <label class="section-label">👥 Canlı Oyuncular (${s.onlinePlayers.length})</label>
+      <div class="town-player-list">
+        ${
+          s.onlinePlayers.length === 0
+            ? `<div class="town-empty-note">Henüz başka oyuncu bağlı değil — oda kodunu arkadaşınla paylaş!</div>`
+            : s.onlinePlayers
+                .map((p) => {
+                  const plotBadge = p.plotId > 0 ? `🏠 #${getTownPlot(p.plotId).code}` : '';
+                  const portalSlot = p.worldId ? PORTAL_SLOTS.find((w) => w.id === p.worldId) : null;
+                  const locBadge = portalSlot
+                    ? `${portalSlot.icon} ${portalSlot.label}`
+                    : p.worldId
+                      ? `🌀 ${this.escapeHtml(p.worldId)}`
+                      : '🏙️ Kasaba';
+                  return `<div class="town-player-row ${p.isSelf ? 'is-self' : ''}">
+                    <div class="town-player-info">
+                      <div class="town-player-name">
+                        <span>${this.escapeHtml(p.name)}</span>
+                        ${p.isSelf ? `<span class="town-self-tag">Sen</span>` : ''}
+                      </div>
+                      <div class="town-player-meta">
+                        ${p.roleTitle ? `<span class="town-meta-pill role">${this.escapeHtml(p.roleTitle)}</span>` : ''}
+                        ${plotBadge ? `<span class="town-meta-pill plot">${plotBadge}</span>` : ''}
+                        <span class="town-meta-pill world">${locBadge}</span>
+                      </div>
+                    </div>
+                    ${
+                      !p.isSelf
+                        ? `<button class="btn-toy btn-blue town-tp-btn" data-tp-player="${this.escapeHtml(p.sessionId)}">📍 Yanına Git</button>`
+                        : ''
+                    }
+                  </div>`;
+                })
+                .join('')
+        }
+      </div>
+    `;
+  }
+
   private bindEvents() {
     const q = (id: string) => document.getElementById(id);
 
@@ -1538,14 +1686,108 @@ export class HudController {
     q('btn-cctv-bell')?.addEventListener('click', () => this.game.ringVillaDoorbell());
     q('btn-exit-cctv')?.addEventListener('click', () => this.game.setCctvFeed(null));
     q('btn-doorbell-cam')?.addEventListener('click', () => this.game.setCctvFeed('villa_front'));
+    q('btn-join-party')?.addEventListener('click', () => {
+      sound.click();
+      this.game.joinPartyInvite();
+    });
+    q('btn-dismiss-party')?.addEventListener('click', () => {
+      sound.click();
+      this.game.dismissPartyBanner();
+    });
+    q('btn-exit-passenger')?.addEventListener('click', () => {
+      sound.click();
+      this.game.exitPassengerSeat();
+    });
     q('btn-stop-story')?.addEventListener('click', () => this.game.stopStory());
 
-    // Phone Tabs, Roles, Quick-Lines & Stories
+    // Phone Tabs, Roles, Quick-Lines, Stories & Social Town
     this.root.querySelectorAll('[data-phone-tab]').forEach((el) => {
       el.addEventListener('click', () => {
-        this.phoneTab = (el as HTMLElement).dataset.phoneTab as 'roles' | 'stories' | 'apps';
+        this.phoneTab = (el as HTMLElement).dataset.phoneTab as 'roles' | 'stories' | 'town' | 'apps';
         sound.click();
         this.render();
+      });
+    });
+
+    q('btn-copy-room-code')?.addEventListener('click', () => {
+      if (!this.state) return;
+      const formatted = formatRoomCode(this.state.roomCode);
+      navigator.clipboard?.writeText(formatted).catch(() => {});
+      sound.click();
+      this.showToast(`📋 Oda kodu kopyalandı: ${formatted}`);
+    });
+    q('btn-join-room-code')?.addEventListener('click', () => {
+      const input = q('input-room-code') as HTMLInputElement | null;
+      const val = input?.value.trim() || '';
+      if (!val) {
+        this.showToast('⚠️ Önce bir oda kodu gir!');
+        input?.focus();
+        return;
+      }
+      input?.blur();
+      sound.click();
+      this.game.joinRoomCode(val);
+    });
+    q('input-room-code')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        const input = e.target as HTMLInputElement;
+        const val = input.value.trim();
+        if (!val) return;
+        input.blur();
+        sound.click();
+        this.game.joinRoomCode(val);
+      }
+    });
+    q('btn-create-room-code')?.addEventListener('click', () => {
+      (q('input-room-code') as HTMLInputElement | null)?.blur();
+      const code = generateRoomCode();
+      const formatted = formatRoomCode(code);
+      navigator.clipboard?.writeText(formatted).catch(() => {});
+      sound.click();
+      this.game.joinRoomCode(code);
+      this.showToast(`🎲 Yeni oda oluşturuldu: ${formatted} (kopyalandı!)`);
+    });
+    q('btn-join-public-room')?.addEventListener('click', () => {
+      (q('input-room-code') as HTMLInputElement | null)?.blur();
+      sound.click();
+      this.game.joinRoomCode(ROOM_CODE_PUBLIC);
+    });
+    q('btn-start-villa-party')?.addEventListener('click', () => {
+      this.modal = 'none';
+      sound.click();
+      this.render();
+      this.game.startVillaParty();
+    });
+    this.root.querySelectorAll('[data-plot-claim]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const plotId = Number((el as HTMLElement).dataset.plotClaim) as ValidPlotId;
+        if (plotId >= 1 && plotId <= 8) {
+          sound.click();
+          this.game.claimPlot(plotId);
+        }
+      });
+    });
+    this.root.querySelectorAll('[data-plot-go]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const target = (el as HTMLElement).dataset.plotGo || '';
+        this.modal = 'none';
+        sound.click();
+        this.render();
+        if (target === 'mine') {
+          this.game.teleportToPlace('house');
+        } else if (target) {
+          this.game.teleportToPlayer(target);
+        }
+      });
+    });
+    this.root.querySelectorAll('[data-tp-player]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const sid = (el as HTMLElement).dataset.tpPlayer || '';
+        if (!sid) return;
+        this.modal = 'none';
+        sound.click();
+        this.render();
+        this.game.teleportToPlayer(sid);
       });
     });
     q('btn-clear-role')?.addEventListener('click', () => this.game.clearRole());

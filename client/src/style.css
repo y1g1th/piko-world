@@ -39,6 +39,7 @@ button,
 .emote-tile,
 .face-chip,
 .story-card-btn,
+.plot-chip,
 .close-btn {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
@@ -2087,30 +2088,400 @@ body.is-touch .touch-only-chip {
   box-shadow: 0 8px 22px rgba(39, 48, 77, 0.18);
 }
 
-/* Phone Tabs & Story Cards */
+/* Phone Tabs, Story Cards & Social Town Tab */
 .phone-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
   margin-bottom: 10px;
+}
+
+.phone-tabs.tabs-3 {
+  grid-template-columns: repeat(3, 1fr);
 }
 
 .phone-tab {
   border: 2px solid #e2e8f0;
   background: #f8fafc;
   border-radius: 12px;
-  padding: 7px 6px;
+  padding: 7px 5px;
+  min-height: 38px;
   font-family: 'Fredoka', sans-serif;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   color: #334155;
   cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .phone-tab.active {
   background: #2563eb;
   border-color: #2563eb;
   color: #ffffff;
+}
+
+/* Live Party Invite Banner */
+.party-invite-banner {
+  background: linear-gradient(135deg, #ec4899, #9333ea, #6366f1);
+  border-color: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 0 0 3px rgba(236, 72, 153, 0.28), 0 10px 24px rgba(147, 51, 234, 0.35);
+  animation: popIn 0.22s ease;
+}
+
+.party-close-btn {
+  width: 28px;
+  height: 28px;
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.24);
+  color: #fff;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.party-close-btn:hover {
+  background: rgba(255, 255, 255, 0.4);
+  color: #fff;
+}
+
+/* Social Town Tab: Room Code, Villa Plots & Live Player List */
+.town-room-box {
+  background: linear-gradient(135deg, #eff6ff, #f5f3ff);
+  border: 2px solid #c7d2fe;
+  border-radius: 16px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.town-room-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.town-room-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.town-room-pill {
+  background: linear-gradient(135deg, #2563eb, #4f46e5);
+  color: #fff;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-family: 'Fredoka', sans-serif;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.town-online-badge {
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  color: #475569;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.town-online-badge.online {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #065f46;
+}
+
+.town-copy-btn {
+  min-height: 36px;
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 12px;
+}
+
+.town-room-form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.town-code-input {
+  flex: 1 1 130px;
+  min-width: 0;
+  min-height: 38px;
+  padding: 6px 10px;
+  font-size: 13.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+}
+
+.town-party-box {
+  background: linear-gradient(135deg, #fdf2f8, #fffbeb);
+  border: 2px solid #fbcfe8;
+  border-radius: 16px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.town-plot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: 'Fredoka', sans-serif;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.town-party-cta {
+  width: 100%;
+  justify-content: center;
+  min-height: 42px;
+  font-size: 14px;
+  border-radius: 15px;
+  background: linear-gradient(135deg, #ec4899, #9333ea);
+  box-shadow: 0 4px 0 #7e22ce, 0 8px 18px rgba(147, 51, 234, 0.28);
+}
+
+.plot-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.map-plot-grid {
+  margin-bottom: 6px;
+}
+
+.plot-chip {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  min-height: 48px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  border: 2px solid #e2e8f0;
+  background: #ffffff;
+  color: var(--text);
+  font-family: 'Fredoka', 'Nunito', sans-serif;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  overflow: hidden;
+  transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.plot-chip:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(39, 48, 77, 0.12);
+}
+
+.plot-chip.mine {
+  background: linear-gradient(180deg, #eff6ff, #dbeafe);
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
+}
+
+.plot-chip.free {
+  background: linear-gradient(180deg, #ecfdf5, #d1fae5);
+  border-color: #10b981;
+}
+
+.plot-chip.taken {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+
+.plot-chip.party {
+  background: linear-gradient(180deg, #fdf2f8, #fce7f3);
+  border-color: #ec4899;
+  box-shadow: 0 0 0 2px rgba(236, 72, 153, 0.26);
+}
+
+.plot-chip-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #1e293b;
+}
+
+.plot-chip-status {
+  width: 100%;
+  font-family: 'Nunito', sans-serif;
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.plot-chip.mine .plot-chip-status {
+  color: #1d4ed8;
+}
+
+.plot-chip.free .plot-chip-status {
+  color: #047857;
+}
+
+.plot-chip.taken .plot-chip-status {
+  color: #475569;
+}
+
+.plot-chip-sub {
+  width: 100%;
+  font-family: 'Nunito', sans-serif;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.plot-party-tag {
+  background: linear-gradient(135deg, #ec4899, #9333ea);
+  color: #fff;
+  border-radius: 999px;
+  padding: 1px 5px;
+  font-size: 9.5px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.plot-mine-tag {
+  font-size: 11px;
+  line-height: 1;
+}
+
+.town-player-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.town-empty-note {
+  background: #f8fafc;
+  border: 1.5px dashed #cbd5e1;
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  color: #64748b;
+  text-align: center;
+  font-weight: 700;
+}
+
+.town-player-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 14px;
+  border: 2px solid #e6ecf7;
+  background: #f8fafc;
+  min-width: 0;
+}
+
+.town-player-row.is-self {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
+.town-player-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.town-player-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  font-family: 'Fredoka', sans-serif;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.town-self-tag {
+  background: #2563eb;
+  color: #fff;
+  border-radius: 999px;
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.town-player-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.town-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  background: #e2e8f0;
+  color: #334155;
+  white-space: nowrap;
+}
+
+.town-meta-pill.role {
+  background: #f3e8ff;
+  color: #6b21a8;
+}
+
+.town-meta-pill.plot {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.town-meta-pill.world {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.town-tp-btn {
+  min-height: 36px;
+  padding: 5px 10px;
+  font-size: 12px;
+  border-radius: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .story-list {
@@ -2554,10 +2925,29 @@ body.is-touch .touch-only-chip {
     font-size: 21px;
   }
 
+  .phone-tabs {
+    gap: 4px;
+  }
+
   .phone-tab {
-    min-height: 44px;
-    padding: 6px 5px;
-    font-size: 12px;
+    min-height: 38px;
+    padding: 5px 4px;
+    font-size: 11px;
+  }
+
+  .party-invite-banner .mode-chip-btn {
+    min-height: 36px;
+  }
+
+  .party-close-btn {
+    width: 36px;
+    height: 36px;
+    font-size: 14px;
+  }
+
+  .plot-chip {
+    min-height: 46px;
+    padding: 6px 7px;
   }
 
   .phrase-btn {
@@ -2694,7 +3084,7 @@ body.is-touch .touch-only-chip {
   }
 }
 
-/* Portrait phone overrides: 3-column modal grids and compact top bar */
+/* Portrait phone overrides: 3-column modal grids, 2-column plot picker & compact top bar */
 @media (orientation: portrait) and (max-width: 640px) {
   .option-grid {
     grid-template-columns: repeat(3, 1fr) !important;
@@ -2702,9 +3092,24 @@ body.is-touch .touch-only-chip {
   .option-grid-2 {
     grid-template-columns: repeat(2, 1fr) !important;
   }
+  .plot-picker-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
   .status-pill,
   #btn-quality {
     display: none;
+  }
+}
+
+@media (max-width: 440px) {
+  .phone-tabs {
+    gap: 3px;
+  }
+  .phone-tab {
+    min-height: 36px;
+    padding: 5px 2px;
+    font-size: 10px;
+    letter-spacing: -0.2px;
   }
 }
 

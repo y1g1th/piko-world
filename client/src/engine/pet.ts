@@ -64,6 +64,7 @@ export class PetCompanion {
   private animTime = Math.random() * 6;
   private hopBoost = 0;
   private glbReady = false;
+  private shadowCasting = true;
 
   constructor(private config: PetConfig) {
     this.root.add(this.visual);
@@ -133,6 +134,22 @@ export class PetCompanion {
     const body = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 16), mat);
     body.position.y = 0.34;
     this.visual.add(body);
+    if (!this.shadowCasting) this.applyShadowCasting();
+  }
+
+  public setShadowCasting(enabled: boolean): void {
+    if (this.shadowCasting === enabled) return;
+    this.shadowCasting = enabled;
+    this.applyShadowCasting();
+  }
+
+  private applyShadowCasting(): void {
+    this.root.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        if (obj === this.halo) return;
+        (obj as THREE.Mesh).castShadow = this.shadowCasting;
+      }
+    });
   }
 
   public rebuild(config: PetConfig) {
@@ -196,6 +213,7 @@ export class PetCompanion {
       this.hatGroup = builtHat;
       this.visual.add(builtHat);
     }
+    if (!this.shadowCasting) this.applyShadowCasting();
   }
 
   private buildPetHat(hat: PetHatId): THREE.Group | null {

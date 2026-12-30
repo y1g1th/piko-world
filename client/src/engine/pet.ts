@@ -1,161 +1,252 @@
 import * as THREE from 'three';
-import type { PetConfig } from '../../../shared/types';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { PetConfig, PetSpecies } from '../../../shared/types';
+
+// Singleton GLB cache so local player + multiplayer friends share Blender-sculpted pet geometry
+let sharedPetsTemplate: THREE.Group | null = null;
+let loadPetsPromise: Promise<THREE.Group | null> | null = null;
+
+function loadPetsTemplate(): Promise<THREE.Group | null> {
+  if (sharedPetsTemplate) return Promise.resolve(sharedPetsTemplate);
+  if (!loadPetsPromise) {
+    const loader = new GLTFLoader();
+    loadPetsPromise = loader
+      .loadAsync('/models/piko_pets.glb')
+      .then((gltf) => {
+        gltf.scene.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            const m = obj as THREE.Mesh;
+            m.castShadow = true;
+            m.receiveShadow = true;
+          }
+        });
+        sharedPetsTemplate = gltf.scene;
+        return sharedPetsTemplate;
+      })
+      .catch((err) => {
+        console.error('[PetCompanion] Failed to load /models/piko_pets.glb:', err);
+        return null;
+      });
+  }
+  return loadPetsPromise;
+}
 
 export class PetCompanion {
   public readonly root = new THREE.Group();
   private visual = new THREE.Group();
+  private glbModel: THREE.Group | null = null;
+  private speciesGroups: Partial<Record<PetSpecies, THREE.Object3D>> = {};
+  private bodyMats: THREE.MeshStandardMaterial[] = [];
+
+  // Animated rig pivots from Blender GLB
+  private catTailPivot: THREE.Object3D | null = null;
+  private dogTailPivot: THREE.Object3D | null = null;
+  private dragTailPivot: THREE.Object3D | null = null;
+  private dragWingL: THREE.Object3D | null = null;
+  private dragWingR: THREE.Object3D | null = null;
+  private bunnyEarL: THREE.Object3D | null = null;
+  private bunnyEarR: THREE.Object3D | null = null;
+  private bunnyEarLBaseRotZ = 0;
+  private bunnyEarRBaseRotZ = 0;
+
   private halo: THREE.Mesh | null = null;
-  private animTime = 0;
+  private animTime = Math.random() * 6;
   private hopBoost = 0;
+  private glbReady = false;
 
   constructor(private config: PetConfig) {
     this.root.add(this.visual);
-    this.rebuild(config);
+    this.initFromTemplate();
+  }
+
+  private initFromTemplate() {
+    loadPetsTemplate().then((tpl) => {
+      if (!tpl) {
+        this.buildFallback();
+        return;
+      }
+      const clone = tpl.clone(true);
+      this.glbModel = clone;
+      this.bodyMats = [];
+      this.speciesGroups = {};
+
+      // Clone Mat_PetBody per instance so each pet tints independently
+      const clonedBodyMat = new THREE.MeshStandardMaterial({
+        color: this.config.color || '#FFB84C',
+        roughness: 0.42,
+        metalness: 0.04
+      });
+      this.bodyMats.push(clonedBodyMat);
+
+      clone.traverse((obj) => {
+        if (obj.name === 'Pet_cat') this.speciesGroups.cat = obj;
+        else if (obj.name === 'Pet_dog') this.speciesGroups.dog = obj;
+        else if (obj.name === 'Pet_bunny') this.speciesGroups.bunny = obj;
+        else if (obj.name === 'Pet_dragon') this.speciesGroups.dragon = obj;
+        else if (obj.name === 'Cat_TailPivot') this.catTailPivot = obj;
+        else if (obj.name === 'Dog_TailPivot') this.dogTailPivot = obj;
+        else if (obj.name === 'Drag_TailPivot') this.dragTailPivot = obj;
+        else if (obj.name === 'Drag_WingPivot_L') this.dragWingL = obj;
+        else if (obj.name === 'Drag_WingPivot_R') this.dragWingR = obj;
+        else if (obj.name === 'Bunny_Ear_L') {
+          this.bunnyEarL = obj;
+          this.bunnyEarLBaseRotZ = obj.rotation.z;
+        } else if (obj.name === 'Bunny_Ear_R') {
+          this.bunnyEarR = obj;
+          this.bunnyEarRBaseRotZ = obj.rotation.z;
+        }
+
+        if ((obj as THREE.Mesh).isMesh) {
+          const mesh = obj as THREE.Mesh;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          const mat = mesh.material;
+          if (Array.isArray(mat)) {
+            mesh.material = mat.map((m) => (m.name === 'Mat_PetBody' ? clonedBodyMat : m));
+          } else if (mat && mat.name === 'Mat_PetBody') {
+            mesh.material = clonedBodyMat;
+          }
+        }
+      });
+
+      this.visual.clear();
+      this.visual.add(clone);
+      this.glbReady = true;
+      this.applyConfig();
+    });
+  }
+
+  private buildFallback() {
+    this.visual.clear();
+    const mat = new THREE.MeshStandardMaterial({ color: this.config.color, roughness: 0.45 });
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 16), mat);
+    body.position.y = 0.34;
+    this.visual.add(body);
   }
 
   public rebuild(config: PetConfig) {
     this.config = { ...config };
-    this.visual.clear();
-    this.halo = null;
+    if (this.glbReady) {
+      this.applyConfig();
+    }
+  }
 
-    const mainMat = new THREE.MeshStandardMaterial({ color: config.color, roughness: 0.55 });
-    const bellyMat = new THREE.MeshStandardMaterial({ color: '#fff7ea', roughness: 0.65 });
-    const eyeMat = new THREE.MeshStandardMaterial({ color: '#1f2438', roughness: 0.2 });
+  private applyConfig() {
+    if (!this.glbModel) return;
+
+    // Strictly show ONLY the selected species root group
+    const activeSpecies: PetSpecies = this.config.species || 'cat';
+    const allSpecies: PetSpecies[] = ['cat', 'dog', 'bunny', 'dragon'];
+    for (const sp of allSpecies) {
+      const grp = this.speciesGroups[sp];
+      if (grp) {
+        grp.visible = sp === activeSpecies;
+      }
+    }
+
+    // Apply body color tint
+    const tint = new THREE.Color(this.config.color || '#FFB84C');
+    for (const m of this.bodyMats) {
+      m.color.copy(tint);
+    }
 
     // Evolution scale
-    const scale = config.stage === 1 ? 0.78 : config.stage === 2 ? 0.96 : 1.15;
+    const scale = this.config.stage === 1 ? 0.92 : this.config.stage === 2 ? 1.08 : 1.24;
     this.visual.scale.setScalar(scale);
 
-    // Chubby round body
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 16), mainMat);
-    body.scale.set(1.0, 0.88, 1.2);
-    body.position.y = 0.34;
-    body.castShadow = true;
-    this.visual.add(body);
-
-    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 12), bellyMat);
-    belly.position.set(0, 0.28, 0.12);
-    this.visual.add(belly);
-
-    // Head
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 16), mainMat);
-    head.position.set(0, 0.62, 0.22);
-    head.castShadow = true;
-    this.visual.add(head);
-
-    // Eyes + Nose
-    for (const side of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 10), eyeMat);
-      eye.position.set(side * 0.11, 0.66, 0.46);
-      this.visual.add(eye);
+    // Stage 3 Star Halo Evolution Glow
+    if (this.halo) {
+      this.visual.remove(this.halo);
+      this.halo = null;
     }
-    const nose = new THREE.Mesh(
-      new THREE.SphereGeometry(0.035, 8, 8),
-      new THREE.MeshStandardMaterial({ color: '#ff6b9d' })
-    );
-    nose.position.set(0, 0.6, 0.5);
-    this.visual.add(nose);
-
-    // Little paws
-    for (const x of [-0.15, 0.15]) {
-      for (const z of [-0.16, 0.18]) {
-        const paw = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), bellyMat);
-        paw.position.set(x, 0.08, z);
-        this.visual.add(paw);
-      }
-    }
-
-    // Species Ears / Wings / Tail
-    if (config.species === 'cat') {
-      for (const side of [-1, 1]) {
-        const ear = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.2, 4), mainMat);
-        ear.position.set(side * 0.16, 0.88, 0.2);
-        ear.rotation.z = -side * 0.25;
-        this.visual.add(ear);
-      }
-      const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.34, 6, 8), mainMat);
-      tail.position.set(0, 0.48, -0.38);
-      tail.rotation.x = -0.6;
-      this.visual.add(tail);
-    } else if (config.species === 'dog') {
-      for (const side of [-1, 1]) {
-        const ear = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.26, 0.12), mainMat);
-        ear.position.set(side * 0.26, 0.64, 0.2);
-        ear.rotation.z = side * 0.25;
-        this.visual.add(ear);
-      }
-      const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.22, 6, 8), mainMat);
-      tail.position.set(0, 0.45, -0.36);
-      tail.rotation.x = -0.9;
-      this.visual.add(tail);
-    } else if (config.species === 'bunny') {
-      for (const side of [-1, 1]) {
-        const ear = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.34, 6, 10), mainMat);
-        ear.position.set(side * 0.12, 1.0, 0.18);
-        ear.rotation.z = -side * 0.12;
-        this.visual.add(ear);
-      }
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 10), bellyMat);
-      puff.position.set(0, 0.32, -0.38);
-      this.visual.add(puff);
-    } else if (config.species === 'dragon') {
-      const wingMat = new THREE.MeshStandardMaterial({ color: '#ffd23f', roughness: 0.4 });
-      for (const side of [-1, 1]) {
-        const horn = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.18, 6), wingMat);
-        horn.position.set(side * 0.13, 0.88, 0.16);
-        this.visual.add(horn);
-
-        const wing = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.04), wingMat);
-        wing.position.set(side * 0.36, 0.5, -0.02);
-        wing.rotation.z = side * 0.35;
-        this.visual.add(wing);
-      }
-    }
-
-    // Stage 3 Star Halo Evolution Glow!
-    if (config.stage >= 3) {
+    if (this.config.stage >= 3) {
       const halo = new THREE.Mesh(
-        new THREE.TorusGeometry(0.24, 0.035, 8, 20),
+        new THREE.TorusGeometry(0.26, 0.036, 10, 24),
         new THREE.MeshBasicMaterial({ color: '#ffe169' })
       );
       halo.rotation.x = Math.PI / 2;
-      halo.position.set(0, 1.15, 0.2);
+      halo.position.set(0, activeSpecies === 'bunny' ? 1.38 : 1.18, 0.2);
       this.halo = halo;
       this.visual.add(halo);
     }
   }
 
   public celebrateHop() {
-    this.hopBoost = 0.7;
+    this.hopBoost = 0.72;
   }
 
   public update(dt: number, targetPos: THREE.Vector3) {
     this.animTime += dt;
+    const t = this.animTime;
+    const isDragon = this.config.species === 'dragon';
 
-    // Desired spot slightly behind & beside player
-    const desired = new THREE.Vector3(targetPos.x + 1.5, targetPos.y, targetPos.z + 1.2);
+    // Desired spot slightly beside & behind player
+    const desired = new THREE.Vector3(targetPos.x + 1.45, targetPos.y, targetPos.z + 1.15);
     const diff = desired.clone().sub(this.root.position);
     const horizDist = Math.hypot(diff.x, diff.z);
 
+    let moving = false;
     if (horizDist > 12) {
-      // Teleport if player warped to another zone
       this.root.position.copy(desired);
     } else if (horizDist > 0.35) {
-      const speed = Math.min(1, dt * 4.5);
+      moving = true;
+      const speed = Math.min(1, dt * 4.8);
       this.root.position.x += diff.x * speed;
       this.root.position.z += diff.z * speed;
       this.root.position.y += (desired.y - this.root.position.y) * Math.min(1, dt * 7);
 
       const targetRot = Math.atan2(diff.x, diff.z);
-      this.root.rotation.y = targetRot;
-      this.visual.position.y = Math.abs(Math.sin(this.animTime * 11)) * 0.22 + this.hopBoost;
+      // Smooth angular turn
+      let dRot = targetRot - this.root.rotation.y;
+      while (dRot > Math.PI) dRot -= Math.PI * 2;
+      while (dRot < -Math.PI) dRot += Math.PI * 2;
+      this.root.rotation.y += dRot * Math.min(1, dt * 10);
     } else {
       this.root.position.y += (desired.y - this.root.position.y) * Math.min(1, dt * 7);
-      this.visual.position.y = Math.sin(this.animTime * 3.2) * 0.05 + this.hopBoost;
     }
 
-    if (this.hopBoost > 0) {
-      this.hopBoost = Math.max(0, this.hopBoost - dt * 1.8);
+    // Vertical bounce / dragon flight hover
+    if (isDragon) {
+      this.visual.position.y = 0.28 + Math.sin(t * 4.4) * 0.1 + this.hopBoost;
+    } else if (moving) {
+      const bounceFreq = this.config.species === 'bunny' ? 9.5 : 11.5;
+      const bounceAmp = this.config.species === 'bunny' ? 0.32 : 0.2;
+      this.visual.position.y = Math.abs(Math.sin(t * bounceFreq)) * bounceAmp + this.hopBoost;
+    } else {
+      this.visual.position.y = Math.abs(Math.sin(t * 2.8)) * 0.04 + this.hopBoost;
+    }
+
+    // Species-specific secondary animations!
+    if (this.catTailPivot && this.config.species === 'cat') {
+      this.catTailPivot.rotation.y = Math.sin(t * 4.2) * 0.38;
+    }
+    if (this.dogTailPivot && this.config.species === 'dog') {
+      // Excited fast puppy wag!
+      this.dogTailPivot.rotation.y = Math.sin(t * 14.0) * 0.65;
+    }
+    if (this.dragTailPivot && isDragon) {
+      this.dragTailPivot.rotation.y = Math.sin(t * 5.2) * 0.42;
+    }
+    if (this.dragWingL && this.dragWingR && isDragon) {
+      const flap = Math.sin(t * 10.5) * 0.52;
+      this.dragWingL.rotation.z = 0.18 + flap;
+      this.dragWingR.rotation.z = -0.18 - flap;
+    }
+    if (this.bunnyEarL && this.bunnyEarR && this.config.species === 'bunny') {
+      const earBob = Math.sin(t * (moving ? 9.5 : 3.2)) * 0.09;
+      this.bunnyEarL.rotation.z = this.bunnyEarLBaseRotZ + earBob;
+      this.bunnyEarR.rotation.z = this.bunnyEarRBaseRotZ - earBob;
+    }
+
+    // Subtle squash-and-stretch on hop
+    const baseScale = this.config.stage === 1 ? 0.92 : this.config.stage === 2 ? 1.08 : 1.24;
+    if (this.hopBoost > 0.01) {
+      const stretch = 1 + this.hopBoost * 0.24;
+      const squash = 1 / Math.sqrt(stretch);
+      this.visual.scale.set(baseScale * squash, baseScale * stretch, baseScale * squash);
+      this.hopBoost = Math.max(0, this.hopBoost - dt * 1.9);
+    } else {
+      this.visual.scale.setScalar(baseScale);
     }
 
     if (this.halo) {

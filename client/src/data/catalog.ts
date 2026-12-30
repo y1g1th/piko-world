@@ -116,11 +116,15 @@ export const AI_DIRECTOR_CHALLENGES: AiChallenge[] = [
   }
 ];
 
-export const PET_CATALOG: CatalogItem<PetSpecies>[] = [
-  { id: 'cat', label: 'Kedi', icon: '🐱', cost: 0 },
-  { id: 'dog', label: 'Köpek', icon: '🐶', cost: 0 },
-  { id: 'bunny', label: 'Tavşan', icon: '🐰', cost: 20 },
-  { id: 'dragon', label: 'Ejderha', icon: '🐉', cost: 50 }
+export interface PetCatalogItem extends CatalogItem<PetSpecies> {
+  defaultColor: string;
+}
+
+export const PET_CATALOG: PetCatalogItem[] = [
+  { id: 'cat', label: 'Kedi', icon: '🐱', cost: 0, defaultColor: '#FFB84C' },
+  { id: 'dog', label: 'Köpek', icon: '🐶', cost: 0, defaultColor: '#E0A362' },
+  { id: 'bunny', label: 'Tavşan', icon: '🐰', cost: 0, defaultColor: '#FFF0F5' },
+  { id: 'dragon', label: 'Ejderha', icon: '🐉', cost: 0, defaultColor: '#7C3AED' }
 ];
 
 export const FURNITURE_CATALOG: CatalogItem<FurnitureId>[] = [

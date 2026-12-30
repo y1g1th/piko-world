@@ -885,7 +885,11 @@ export class HudController {
         const id = (el as HTMLElement).dataset.petSpecies as GameStateSnapshot['pet']['species'];
         const cost = Number((el as HTMLElement).dataset.cost || 0);
         if (!this.game.unlockAndSelect(id, cost)) return;
-        this.game.updatePet({ species: id });
+        const meta = PET_CATALOG.find((p) => p.id === id);
+        this.game.updatePet({
+          species: id,
+          color: meta?.defaultColor || this.state?.pet.color || '#FFB84C'
+        });
       });
     });
     this.root.querySelectorAll('[data-pet-color]').forEach((el) => {

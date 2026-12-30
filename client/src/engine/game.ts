@@ -94,7 +94,7 @@ export class PikoGame {
 
   public mode: GameMode = 'plaza';
   public stars = 60;
-  public unlockedIds = new Set<string>(['none', 'cat_ears', 'cap', 'backpack', 'wings', 'cat', 'dog', 'sofa', 'table', 'bed', 'chair', 'lamp', 'plant', 'rug']);
+  public unlockedIds = new Set<string>(['none', 'cat_ears', 'cap', 'backpack', 'wings', 'cat', 'dog', 'bunny', 'dragon', 'sofa', 'table', 'bed', 'chair', 'lamp', 'plant', 'rug']);
 
   public avatarConfig: AvatarConfig;
   public petConfig: PetConfig;
@@ -798,8 +798,21 @@ export class PikoGame {
   }
 
   public updatePet(partial: Partial<PetConfig>) {
+    const speciesChanged = partial.species !== undefined && partial.species !== this.petConfig.species;
     this.petConfig = { ...this.petConfig, ...partial };
     this.playerPet.rebuild(this.petConfig);
+    if (speciesChanged) {
+      this.playerPet.celebrateHop();
+      sound.petHappy();
+      this.spawnBurst(this.playerPet.root.position.clone().add(new THREE.Vector3(0, 0.75, 0)), this.petConfig.color || '#ffd23f', 18, true);
+      const labels: Record<PetConfig['species'], string> = {
+        cat: '🐱 Sevimli Kedi yanında!',
+        dog: '🐶 Sadık Yavru Köpek yanında!',
+        bunny: '🐰 Pamuk Tavşan yanında!',
+        dragon: '🐉 Büyülü Yavru Ejderha yanında!'
+      };
+      this.notify(labels[this.petConfig.species]);
+    }
     this.saveProfile();
     this.net.sendPet(this.petConfig);
     this.emitState();

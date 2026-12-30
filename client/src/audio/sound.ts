@@ -171,6 +171,48 @@ class SoundEngine {
     this.playTone(280, 0.08, 'triangle', 0.13, 180, 0);
     this.playTone(340, 0.09, 'triangle', 0.13, 220, 0.11);
   }
+
+  pianoMelody() {
+    const notes = [523.25, 659.25, 783.99, 659.25, 880.0, 1046.5];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.28, 'sine', 0.13, undefined, i * 0.11);
+    });
+  }
+
+  secretReveal() {
+    const notes = [293.66, 369.99, 440.0, 587.33, 880.0];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.34, 'triangle', 0.15, undefined, i * 0.09);
+    });
+  }
+
+  slideWhoosh() {
+    this.playTone(880, 0.65, 'sine', 0.13, 240, 0);
+    this.playTone(620, 0.55, 'triangle', 0.09, 180, 0.08);
+  }
+
+  waterSplash() {
+    this.playTone(360, 0.18, 'sawtooth', 0.08, 120, 0);
+    this.playTone(540, 0.24, 'sine', 0.11, 220, 0.06);
+    this.playTone(720, 0.16, 'triangle', 0.09, 340, 0.12);
+  }
+
+  ufoHover() {
+    this.playTone(520, 0.25, 'sine', 0.1, 780, 0);
+    this.playTone(780, 0.25, 'sine', 0.1, 460, 0.22);
+    this.playTone(460, 0.28, 'sine', 0.1, 860, 0.44);
+  }
+
+  arcadeWin() {
+    const notes = [523.25, 659.25, 783.99, 1046.5, 987.77, 1318.5];
+    notes.forEach((n, i) => {
+      this.playTone(n, 0.14, 'square', 0.07, undefined, i * 0.075);
+    });
+  }
+
+  doorSwing() {
+    this.playTone(310, 0.12, 'sine', 0.08, 420, 0);
+  }
 }
 
 export const sound = new SoundEngine();

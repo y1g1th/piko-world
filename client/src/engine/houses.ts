@@ -4,18 +4,48 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 export type VillaStyleId = 'modern' | 'craftsman' | 'mansion';
 
 export const VILLA_STYLE_CATALOG: { id: VillaStyleId; label: string; icon: string; url: string }[] = [
-  { id: 'modern', label: 'Modern Lüks Villa', icon: '🏢', url: '/models/brookhaven_modern_villa.glb' },
+  { id: 'modern', label: 'Modern Lüks Villa (2 Katlı)', icon: '🏢', url: '/models/brookhaven_modern_villa.glb' },
   { id: 'craftsman', label: 'Amerikan Banliyö Evi', icon: '🏡', url: '/models/brookhaven_suburban_craftsman.glb' },
   { id: 'mansion', label: 'Teraslı Malikâne', icon: '🏛️', url: '/models/brookhaven_luxury_mansion.glb' }
 ];
 
-const STYLE_STORAGE_KEY = 'piko_world_villa_style_v1';
+export interface VillaStation {
+  id: string;
+  floor: 1 | 2;
+  bx: number;
+  by: number;
+  bz: number;
+  radius: number;
+  icon: string;
+  label: string;
+  ringMesh?: THREE.Mesh;
+}
+
+interface LocalWall {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  floor: 0 | 1 | 2;
+  doorId?: 'front' | 'secret';
+}
 
 interface LoadedInstance {
   root: THREE.Group;
-  cutawayNodes: THREE.Object3D[];
+  floor2Nodes: THREE.Object3D[];
+  topRoofNodes: THREE.Object3D[];
   glowMats: THREE.MeshStandardMaterial[];
+  frontDoorL: THREE.Object3D | null;
+  frontDoorR: THREE.Object3D | null;
+  fridgeDoor: THREE.Object3D | null;
+  secretShelfNodes: { obj: THREE.Object3D; baseZ: number }[];
+  tvScreen: THREE.Mesh | null;
+  fireFlame: THREE.Object3D | null;
+  rgbStripMat: THREE.MeshStandardMaterial | null;
+  diamondObj: THREE.Object3D | null;
 }
+
+const STYLE_STORAGE_KEY = 'piko_world_villa_style_v1';
 
 export class BlenderHouseManager {
   public readonly group = new THREE.Group();
@@ -23,15 +53,205 @@ export class BlenderHouseManager {
   private templates = new Map<VillaStyleId, THREE.Group>();
 
   public currentPlayerStyle: VillaStyleId;
-  private playerLotPos: THREE.Vector3;
+  public readonly villaOrigin: THREE.Vector3;
   private playerInstance: LoadedInstance | null = null;
   private neighborInstances: LoadedInstance[] = [];
-  private isCutaway = false;
+
+  // 3-State Cutaway with Hysteresis
+  public isInsideVilla = false;
+  public viewFloor: 1 | 2 = 1;
+  public activeFloorLabel = '';
+
+  // Interactive Door & Secret States
+  public frontDoorOpenT = 0;
+  public secretOpen = false;
+  public secretOpenT = 0;
+  public fridgeOpenUntil = 0;
+  public fireplaceOn = true;
+  public tvChannel = 0; // 0: Kedi TV, 1: Uzaylı Haber, 2: Gizemli Gölge, 3: Disko Partisi
+  public rgbPartyUntil = 0;
+  public secretDiscovered = false;
+
+  // Live Animated Smart TV CanvasTexture (throttled to ~15 FPS for 60 FPS game loop)
+  private tvCanvas: HTMLCanvasElement;
+  private tvCtx: CanvasRenderingContext2D;
+  private tvTexture: THREE.CanvasTexture;
+  private tvLastDraw = 0;
+
+  // Flying 3D UFO summoned by 2nd-floor Telescope!
+  private ufoGroup: THREE.Group;
+  private ufoActiveUntil = 0;
+  private ufoAngle = 0;
+
+  // Interior Warm PointLight (follows player floor inside villa, 0 shadows -> fast!)
+  private villaLight = new THREE.PointLight('#fff4e0', 0, 24, 1.4);
+
+  // All 10 Interactive Stations inside the 2-Story Luxury Mansion (Blender local coords)
+  public readonly stations: VillaStation[] = [
+    { id: 'villa_tv', floor: 1, bx: -5.4, by: 0.0, bz: 0.42, radius: 2.3, icon: '📺', label: 'TV Kanalı Değiştir' },
+    { id: 'villa_fireplace', floor: 1, bx: -5.6, by: -1.6, bz: 0.42, radius: 2.0, icon: '🔥', label: 'Şömine & Gizli İpucu' },
+    { id: 'villa_fridge', floor: 1, bx: 5.4, by: -4.2, bz: 0.42, radius: 2.2, icon: '🧊', label: 'Sürpriz Buzdolabı!' },
+    { id: 'villa_piano', floor: 2, bx: -3.6, by: -3.2, bz: 3.88, radius: 2.2, icon: '🎹', label: 'Işıklı Piyano Çal!' },
+    { id: 'villa_gamer', floor: 2, bx: -5.1, by: 1.6, bz: 3.88, radius: 2.3, icon: '🎮', label: 'RGB Oyun Oyna! (+10 ⭐)' },
+    { id: 'villa_jacuzzi', floor: 2, bx: -4.3, by: 4.1, bz: 3.88, radius: 2.3, icon: '🛁', label: 'Köpüklü Jakuzi Keyfi!' },
+    { id: 'villa_bookshelf', floor: 2, bx: 1.1, by: 0.0, bz: 3.88, radius: 2.3, icon: '📚', label: 'Gizli Kırmızı Kitabı Çek!' },
+    { id: 'villa_safe', floor: 2, bx: 4.8, by: -0.8, bz: 3.88, radius: 2.6, icon: '💎', label: 'Altın Kasa & Gizli Elmas! (+25 ⭐)' },
+    { id: 'villa_telescope', floor: 2, bx: -3.2, by: 6.8, bz: 3.88, radius: 2.3, icon: '🔭', label: 'Teleskopla UFO Ara!' },
+    { id: 'villa_slide', floor: 2, bx: 1.85, by: 7.5, bz: 3.88, radius: 2.2, icon: '🌊', label: 'Havuza Kaydıraktan Kay! (+5 ⭐)' }
+  ];
+
+  // Exact Floor-Filtered Wall & Door Colliders (Blender local coordinates!)
+  private readonly walls: LocalWall[] = [
+    // --- FLOOR 1 EXTERIOR WALLS (Z < 2.6) ---
+    // Left wall (West X=-7.4) & Right wall (East X=+7.4)
+    { minX: -7.7, maxX: -7.1, minY: -5.6, maxY: 5.6, floor: 1 },
+    { minX: 7.1, maxX: 7.7, minY: -5.6, maxY: 5.6, floor: 1 },
+    // Front wall (-Y=-5.4) split around Double Entry Doorway X:[-1.3, +1.3]
+    { minX: -7.6, maxX: -1.35, minY: -5.7, maxY: -5.1, floor: 1 },
+    { minX: 1.35, maxX: 7.6, minY: -5.7, maxY: -5.1, floor: 1 },
+    { minX: -1.35, maxX: 1.35, minY: -5.65, maxY: -5.15, floor: 1, doorId: 'front' },
+    // Back wall (+Y=+5.4) split around Backyard Pool Doorway X:[-1.3, +1.3]
+    { minX: -7.6, maxX: -1.35, minY: 5.1, maxY: 5.7, floor: 1 },
+    { minX: 1.35, maxX: 7.6, minY: 5.1, maxY: 5.7, floor: 1 },
+
+    // --- FLOOR 2 EXTERIOR WALLS, RAILINGS & SECRET VAULT WALL (Z >= 2.6) ---
+    { minX: -7.7, maxX: -7.1, minY: -5.6, maxY: 5.6, floor: 2 },
+    { minX: 7.1, maxX: 7.7, minY: -5.6, maxY: 5.6, floor: 2 },
+    // 2F Front wall (-Y=-5.4)
+    { minX: -7.6, maxX: 7.6, minY: -5.7, maxY: -5.1, floor: 2 },
+    // 2F Back wall (+Y=+5.4) split around Rear Balcony Walkway X:[-1.8, +0.8]
+    { minX: -7.6, maxX: -1.85, minY: 5.1, maxY: 5.7, floor: 2 },
+    { minX: 0.85, maxX: 7.6, minY: 5.1, maxY: 5.7, floor: 2 },
+    // Stairwell Glass Railing guard upstairs (Y=+3.1, X:+0.6..+6.4)
+    { minX: 0.6, maxX: 6.4, minY: 2.95, maxY: 3.3, floor: 2 },
+    // Secret Spy Vault Divider Wall (X=+2.1) split around Secret Sliding Bookshelf Y:[-1.1, +1.1]
+    { minX: 1.85, maxX: 2.35, minY: -5.5, maxY: -1.12, floor: 2 },
+    { minX: 1.85, maxX: 2.35, minY: 1.12, maxY: 3.15, floor: 2 },
+    { minX: 1.85, maxX: 2.35, minY: -1.12, maxY: 1.12, floor: 2, doorId: 'secret' },
+    // Rear Balcony Glass Railings (leaving Water Slide entrance X:[+1.1, +2.6] open!)
+    { minX: -5.6, maxX: -5.3, minY: 5.3, maxY: 8.5, floor: 2 },
+    { minX: 3.7, maxX: 4.0, minY: 5.3, maxY: 8.5, floor: 2 },
+    { minX: -5.6, maxX: 1.15, minY: 8.15, maxY: 8.55, floor: 2 },
+    { minX: 2.55, maxX: 4.0, minY: 8.15, maxY: 8.55, floor: 2 }
+  ];
+
+  private animTime = 0;
 
   constructor(playerLotPos: THREE.Vector3) {
-    this.playerLotPos = playerLotPos.clone();
+    // Shift origin cleanly so front steps meet the West Avenue concrete driveway
+    this.villaOrigin = new THREE.Vector3(playerLotPos.x - 1.5, 0.02, playerLotPos.z);
     this.currentPlayerStyle = this.loadSavedStyle();
+
+    // Setup Live Smart TV CanvasTexture
+    this.tvCanvas = document.createElement('canvas');
+    this.tvCanvas.width = 512;
+    this.tvCanvas.height = 256;
+    this.tvCtx = this.tvCanvas.getContext('2d')!;
+    this.tvTexture = new THREE.CanvasTexture(this.tvCanvas);
+    this.tvTexture.colorSpace = THREE.SRGBColorSpace;
+    this.tvTexture.generateMipmaps = false;
+    this.tvTexture.minFilter = THREE.LinearFilter;
+
+    this.group.add(this.villaLight);
+
+    // Build Flying 3D UFO (hidden until Telescope is used!)
+    this.ufoGroup = this.buildUfoMesh();
+    this.ufoGroup.visible = false;
+    this.group.add(this.ufoGroup);
+
+    // Place glowing beacon rings at each of the 10 Villa Stations
+    for (const st of this.stations) {
+      const worldP = this.localToWorld(st.bx, st.by, st.bz + 0.04);
+      const col = st.id === 'villa_safe' || st.id === 'villa_bookshelf' ? '#ffd23f' : st.floor === 2 ? '#a855f7' : '#38bdf8';
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.48, 0.72, 20),
+        new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.copy(worldP);
+      st.ringMesh = ring;
+      this.group.add(ring);
+    }
+
     this.preloadAll();
+  }
+
+  // Exact Blender Local (bx, by, bz) <-> Three.js World (wx, wy, wz) for rotation.y = +PI/2
+  public worldToLocal(wx: number, wy: number, wz: number): { bx: number; by: number; bz: number } {
+    return {
+      bx: -(wz - this.villaOrigin.z),
+      by: -(wx - this.villaOrigin.x),
+      bz: wy - this.villaOrigin.y
+    };
+  }
+
+  public localToWorld(bx: number, by: number, bz: number): THREE.Vector3 {
+    return new THREE.Vector3(
+      this.villaOrigin.x - by,
+      this.villaOrigin.y + bz,
+      this.villaOrigin.z - bx
+    );
+  }
+
+  private buildUfoMesh(): THREE.Group {
+    const g = new THREE.Group();
+    const saucer = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.4, 3.2, 0.75, 20),
+      new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.7, roughness: 0.25 })
+    );
+    g.add(saucer);
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(1.4, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#0ea5e9', emissiveIntensity: 0.9, transparent: true, opacity: 0.8 })
+    );
+    dome.position.y = 0.3;
+    g.add(dome);
+    const beam = new THREE.Mesh(
+      new THREE.ConeGeometry(3.2, 11, 18, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: '#4cd97b',
+        transparent: true,
+        opacity: 0.24,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      })
+    );
+    beam.position.y = -5.8;
+    g.add(beam);
+    return g;
+  }
+
+  public summonUfo() {
+    this.ufoActiveUntil = performance.now() + 14000;
+    this.ufoGroup.visible = true;
+  }
+
+  public cycleTvChannel(): string {
+    this.tvChannel = (this.tvChannel + 1) % 4;
+    const names = ['🐱 Kedi TV', '🛸 Uzaylı Son Dakika!', '👻 Gizemli Gölge', '🪩 Disko Partisi!'];
+    return names[this.tvChannel];
+  }
+
+  public toggleFireplace(): boolean {
+    this.fireplaceOn = !this.fireplaceOn;
+    if (this.playerInstance?.fireFlame) {
+      this.playerInstance.fireFlame.visible = this.fireplaceOn;
+    }
+    return this.fireplaceOn;
+  }
+
+  public openFridge() {
+    this.fridgeOpenUntil = performance.now() + 3500;
+  }
+
+  public toggleSecretBookshelf(): boolean {
+    this.secretOpen = !this.secretOpen;
+    return this.secretOpen;
+  }
+
+  public triggerRgbParty() {
+    this.rgbPartyUntil = performance.now() + 8000;
   }
 
   private loadSavedStyle(): VillaStyleId {
@@ -57,15 +277,9 @@ export class BlenderHouseManager {
       })
     );
 
-    // Mount Player's chosen Brookhaven Villa at HOME_CENTER facing +X (West Avenue)
     this.mountPlayerVilla(this.currentPlayerStyle);
-
-    // Mount 3 Distinct Luxury Neighbor Villas around the Brookhaven Residential West District!
-    // 1. North-West Residential Lot facing South (+Z) onto North Main Street
     this.mountNeighbor('craftsman', new THREE.Vector3(-48, 0.02, -28), 0);
-    // 2. South-West Residential Lot facing North (-Z) onto South Main Street
     this.mountNeighbor('mansion', new THREE.Vector3(-48, 0.02, 28), Math.PI);
-    // 3. Far East Park-Side Luxury Estate facing West (-X)
     this.mountNeighbor('modern', new THREE.Vector3(50, 0.02, -16), -Math.PI / 2);
   }
 
@@ -75,43 +289,74 @@ export class BlenderHouseManager {
         const mesh = obj as THREE.Mesh;
         mesh.castShadow = true;
         mesh.receiveShadow = true;
-        // Enable clean transparency for glass panes & pool water
         const mat = mesh.material as THREE.MeshStandardMaterial;
         if (mat && mat.name && (mat.name.includes('Glass') || mat.name.includes('Pool'))) {
           mat.transparent = true;
-          if (mat.name.includes('GlassRail') || mat.name.includes('ClearGlass')) {
-            mat.opacity = 0.42;
-          } else if (mat.name.includes('Glass')) {
-            mat.opacity = 0.58;
-          }
+          if (mat.name.includes('GlassRail') || mat.name.includes('ClearGlass')) mat.opacity = 0.38;
+          else if (mat.name.includes('Glass')) mat.opacity = 0.48;
           mat.depthWrite = false;
         }
       }
     });
   }
 
-  private instantiate(style: VillaStyleId): LoadedInstance | null {
+  private instantiate(style: VillaStyleId, isPlayerVilla: boolean): LoadedInstance | null {
     const tpl = this.templates.get(style);
     if (!tpl) return null;
 
     const clone = tpl.clone(true);
-    const cutawayNodes: THREE.Object3D[] = [];
+    const floor2Nodes: THREE.Object3D[] = [];
+    const topRoofNodes: THREE.Object3D[] = [];
     const glowMats: THREE.MeshStandardMaterial[] = [];
     const seenMats = new Set<THREE.Material>();
 
+    let frontDoorL: THREE.Object3D | null = null;
+    let frontDoorR: THREE.Object3D | null = null;
+    let fridgeDoor: THREE.Object3D | null = null;
+    const secretShelfNodes: { obj: THREE.Object3D; baseZ: number }[] = [];
+    let tvScreen: THREE.Mesh | null = null;
+    let fireFlame: THREE.Object3D | null = null;
+    let rgbStripMat: THREE.MeshStandardMaterial | null = null;
+    let diamondObj: THREE.Object3D | null = null;
+
     clone.traverse((obj) => {
-      if (obj.name.startsWith('RoofCutaway_')) {
-        cutawayNodes.push(obj);
+      if (obj.name.startsWith('Floor2Cutaway_') || obj.name.startsWith('RoofCutaway_')) {
+        floor2Nodes.push(obj);
       }
+      if (obj.name.startsWith('TopRoofCutaway_')) {
+        topRoofNodes.push(obj);
+      }
+
+      if (isPlayerVilla) {
+        if (obj.name === 'Interactive_FrontDoorL') frontDoorL = obj;
+        else if (obj.name === 'Interactive_FrontDoorR') frontDoorR = obj;
+        else if (obj.name === 'Interactive_FridgeDoor') fridgeDoor = obj;
+        else if (obj.name.includes('Interactive_SecretBookshelf') || obj.name.includes('SecretBook_')) {
+          secretShelfNodes.push({ obj, baseZ: obj.position.z });
+        } else if (obj.name === 'Interactive_TVScreen' && (obj as THREE.Mesh).isMesh) {
+          tvScreen = obj as THREE.Mesh;
+          tvScreen.material = new THREE.MeshStandardMaterial({
+            map: this.tvTexture,
+            emissive: new THREE.Color('#ffffff'),
+            emissiveMap: this.tvTexture,
+            emissiveIntensity: 1.25,
+            roughness: 0.15
+          });
+        } else if (obj.name === 'Interactive_FireFlame') {
+          fireFlame = obj;
+        } else if (obj.name.includes('Interactive_RGBStrip') && (obj as THREE.Mesh).isMesh) {
+          const m = ((obj as THREE.Mesh).material as THREE.MeshStandardMaterial).clone();
+          (obj as THREE.Mesh).material = m;
+          rgbStripMat = m;
+        } else if (obj.name.includes('Interactive_Diamond')) {
+          diamondObj = obj;
+        }
+      }
+
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
-        // Clone emissive glow materials so day/night modulation works per-instance cleanly
         const orig = mesh.material as THREE.MeshStandardMaterial;
-        if (
-          orig &&
-          orig.name &&
-          (orig.name.includes('Glow') || orig.name.includes('LED') || orig.name.includes('Lantern'))
-        ) {
+        if (orig && orig.name && (orig.name.includes('Glow') || orig.name.includes('LED') || orig.name.includes('Lantern'))) {
           if (!seenMats.has(orig)) {
             const clonedMat = orig.clone();
             seenMats.add(orig);
@@ -122,7 +367,20 @@ export class BlenderHouseManager {
       }
     });
 
-    return { root: clone, cutawayNodes, glowMats };
+    return {
+      root: clone,
+      floor2Nodes,
+      topRoofNodes,
+      glowMats,
+      frontDoorL,
+      frontDoorR,
+      fridgeDoor,
+      secretShelfNodes,
+      tvScreen,
+      fireFlame,
+      rgbStripMat,
+      diamondObj
+    };
   }
 
   public mountPlayerVilla(style: VillaStyleId) {
@@ -138,19 +396,18 @@ export class BlenderHouseManager {
       this.playerInstance = null;
     }
 
-    const inst = this.instantiate(style);
+    const inst = this.instantiate(style, true);
     if (!inst) return;
 
-    // Position flush at HOME_CENTER facing East (+X) onto West Avenue driveway!
-    inst.root.position.set(this.playerLotPos.x - 1.5, 0.02, this.playerLotPos.z);
+    inst.root.position.copy(this.villaOrigin);
     inst.root.rotation.y = Math.PI / 2;
     this.group.add(inst.root);
     this.playerInstance = inst;
-    this.setPlayerCutaway(this.isCutaway);
+    this.applyCutawayVisibility(false);
   }
 
   private mountNeighbor(style: VillaStyleId, pos: THREE.Vector3, rotY: number) {
-    const inst = this.instantiate(style);
+    const inst = this.instantiate(style, false);
     if (!inst) return;
     inst.root.position.copy(pos);
     inst.root.rotation.y = rotY;
@@ -158,31 +415,315 @@ export class BlenderHouseManager {
     this.neighborInstances.push(inst);
   }
 
-  public setPlayerCutaway(cutaway: boolean) {
-    this.isCutaway = cutaway;
+  // --- MULTI-STORY SURFACE HEIGHT SOLVER (Ground Floor + Walkable Staircase + 2F + Balcony + Pool!) ---
+  public getSurfaceHeight(wx: number, wy: number, wz: number): number | null {
+    if (this.currentPlayerStyle !== 'modern') {
+      const loc = this.worldToLocal(wx, wy, wz);
+      if (Math.abs(loc.bx) <= 7.5 && Math.abs(loc.by) <= 5.6) return 0.42;
+      return null;
+    }
+
+    const { bx, by, bz } = this.worldToLocal(wx, wy, wz);
+
+    // 1. Walkable Staircase Continuous Ramp: bx 5.8 (bottom 0.40m) -> bx 0.6 (top 3.86m), by 3.2..5.2
+    if (bx >= 0.25 && bx <= 6.2 && by >= 3.15 && by <= 5.3) {
+      const t = THREE.MathUtils.clamp((5.85 - bx) / 5.2, 0, 1);
+      const yRamp = 0.40 + t * 3.46;
+      // Under-stair protection: only step onto ramp if within ~1.15m vertically!
+      if (Math.abs(bz - yRamp) <= 1.15) {
+        return yRamp;
+      }
+    }
+
+    // 2. Second Floor Slabs & Front/Rear Balconies (Z = 3.86m) when elevated (bz >= 2.85)
+    if (bz >= 2.85) {
+      const inStairHole = bx > 0.58 && bx < 6.0 && by > 3.2 && by < 5.25;
+      const onMain2F = Math.abs(bx) <= 7.45 && Math.abs(by) <= 5.5 && !inStairHole;
+      const onRearBalc = bx >= -5.5 && bx <= 3.9 && by >= 5.3 && by <= 8.4;
+      const onFrontBalc = Math.abs(bx) <= 7.6 && by >= -7.4 && by <= -5.3;
+      if (onMain2F || onRearBalc || onFrontBalc) {
+        return 3.86;
+      }
+    }
+
+    // 3. Ground Floor Hardwood Inside Villa
+    if (Math.abs(bx) <= 7.55 && Math.abs(by) <= 5.55) {
+      return 0.40;
+    }
+
+    // 4. Front Entry Steps (-Y = -6.85 .. -5.5)
+    if (Math.abs(bx) <= 2.0 && by >= -6.95 && by <= -5.45) {
+      const t = THREE.MathUtils.clamp((by + 6.95) / 1.45, 0, 1);
+      return 0.14 + t * 0.26;
+    }
+
+    // 5. Backyard Infinity Pool & Wooden Sun Deck (+Y = 7.8 .. 14.7)
+    if (Math.abs(bx) <= 7.55 && by >= 7.8 && by <= 14.7) {
+      const inPool = bx >= -3.5 && bx <= 4.3 && by >= 9.5 && by <= 13.3;
+      return inPool ? 0.16 : 0.34;
+    }
+
+    return null;
+  }
+
+  // --- FLOOR-FILTERED AXIS-SEPARATED AABB WALL & OPENABLE DOOR COLLISION ---
+  public resolveCollisions(pos: THREE.Vector3, radius: number) {
+    if (this.currentPlayerStyle !== 'modern') return;
+
+    const loc = this.worldToLocal(pos.x, pos.y, pos.z);
+    // Quick bounding cull if player is far from villa
+    if (Math.abs(loc.bx) > 9.5 || loc.by < -8.5 || loc.by > 10.5) return;
+
+    const activeFloor: 1 | 2 = loc.bz >= 2.6 ? 2 : 1;
+
+    for (const w of this.walls) {
+      if (w.floor !== 0 && w.floor !== activeFloor) continue;
+      if (w.doorId === 'front' && this.frontDoorOpenT > 0.65) continue;
+      if (w.doorId === 'secret' && this.secretOpenT > 0.7) continue;
+      // Allow jumping over 2F balcony railing if high enough
+      if (activeFloor === 2 && loc.bz > 4.85 && w.minY > 7.5) continue;
+
+      const closestX = Math.max(w.minX, Math.min(loc.bx, w.maxX));
+      const closestY = Math.max(w.minY, Math.min(loc.by, w.maxY));
+      const dx = loc.bx - closestX;
+      const dy = loc.by - closestY;
+      const distSq = dx * dx + dy * dy;
+      if (distSq < radius * radius) {
+        const dist = Math.sqrt(distSq);
+        if (dist > 0.0001) {
+          const push = radius - dist;
+          loc.bx += (dx / dist) * push;
+          loc.by += (dy / dist) * push;
+        } else {
+          loc.by -= radius;
+        }
+      }
+    }
+
+    const updated = this.localToWorld(loc.bx, loc.by, loc.bz);
+    pos.x = updated.x;
+    pos.z = updated.z;
+  }
+
+  public getNearestStation(playerPos: THREE.Vector3): VillaStation | null {
+    if (this.currentPlayerStyle !== 'modern') return null;
+    const loc = this.worldToLocal(playerPos.x, playerPos.y, playerPos.z);
+    const curFloor: 1 | 2 = loc.bz >= 2.5 ? 2 : 1;
+
+    let best: VillaStation | null = null;
+    let bestD = Infinity;
+    for (const st of this.stations) {
+      if (st.floor !== curFloor) continue;
+      // Don't prompt Golden Safe through closed bookshelf wall!
+      if (st.id === 'villa_safe' && !this.secretOpen && loc.bx < 2.2) continue;
+      const d = Math.hypot(loc.bx - st.bx, loc.by - st.by);
+      if (d <= st.radius && d < bestD) {
+        best = st;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  private applyCutawayVisibility(forceEditCutaway: boolean) {
     if (!this.playerInstance) return;
-    for (const node of this.playerInstance.cutawayNodes) {
-      node.visible = !cutaway;
+
+    const showFloor2 = !forceEditCutaway && (!this.isInsideVilla || this.viewFloor === 2);
+    const showTopRoof = !forceEditCutaway && !this.isInsideVilla;
+
+    for (const n of this.playerInstance.floor2Nodes) n.visible = showFloor2;
+    for (const n of this.playerInstance.topRoofNodes) n.visible = showTopRoof;
+
+    // Show interactive beacons only on the currently viewed floor (hidden when outside!)
+    const showModernStations = this.currentPlayerStyle === 'modern' && !forceEditCutaway;
+    for (const st of this.stations) {
+      if (!st.ringMesh) continue;
+      if (!showModernStations) {
+        st.ringMesh.visible = false;
+      } else if (st.id === 'villa_slide' || st.id === 'villa_telescope') {
+        st.ringMesh.visible = this.viewFloor === 2 || !this.isInsideVilla;
+      } else {
+        st.ringMesh.visible = this.isInsideVilla && st.floor === this.viewFloor;
+      }
     }
   }
 
-  public update(playerPos: THREE.Vector3, nightFactor: number, forceEditCutaway: boolean) {
-    // Auto-cutaway player villa roof when decorating OR standing inside its living room footprint!
-    const insidePlayerVilla =
-      Math.abs(playerPos.x - this.playerLotPos.x) < 5.6 &&
-      Math.abs(playerPos.z - this.playerLotPos.z) < 5.6;
+  private drawTvFrame(t: number) {
+    const ctx = this.tvCtx;
+    const w = 512;
+    const h = 256;
 
-    const shouldCut = forceEditCutaway || insidePlayerVilla;
-    if (shouldCut !== this.isCutaway) {
-      this.setPlayerCutaway(shouldCut);
+    if (this.tvChannel === 0) {
+      // Kedi TV!
+      ctx.fillStyle = '#ffe5f1';
+      ctx.fillRect(0, 0, w, h);
+      const bounce = Math.sin(t * 6) * 14;
+      ctx.fillStyle = '#ffb84c';
+      ctx.beginPath();
+      ctx.arc(256, 136 + bounce, 56, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.arc(236, 126 + bounce, 7, 0, Math.PI * 2);
+      ctx.arc(276, 126 + bounce, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ff5d9e';
+      ctx.font = '700 32px Fredoka, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('🐱 PİKO KEDİ TV — MİYAV!', 256, 46);
+    } else if (this.tvChannel === 1) {
+      // Uzaylı Son Dakika!
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, w, h);
+      const ux = 256 + Math.sin(t * 3) * 110;
+      ctx.fillStyle = '#4cd97b';
+      ctx.beginPath();
+      ctx.ellipse(ux, 118, 52, 20, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(0, 202, w, 54);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 26px Fredoka, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('🛸 SON DAKİKA: BALKONDAN UFO GÖRÜLDÜ!', 256, 236);
+    } else if (this.tvChannel === 2) {
+      // Gizemli Gölge / Ajan İpucu!
+      ctx.fillStyle = '#1e1b4b';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#fde047';
+      ctx.font = '700 30px Fredoka, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('🕵️ GİZLİ AJAN KANALI', 256, 82);
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = '700 24px Fredoka, sans-serif';
+      ctx.fillText('Üst Kat Kitaplığındaki KIRMIZI KİTABI ÇEK!', 256, 152);
+    } else {
+      // Disko Partisi!
+      const hue = (t * 90) % 360;
+      ctx.fillStyle = `hsl(${hue}, 82%, 52%)`;
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 42px Fredoka, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('🪩 DİSKO PARTİSİ! 💃', 256, 136 + Math.sin(t * 10) * 10);
+    }
+    this.tvTexture.needsUpdate = true;
+  }
+
+  public update(dt: number, playerPos: THREE.Vector3, nightFactor: number, forceEditCutaway: boolean) {
+    this.animTime += dt;
+    const now = performance.now();
+
+    const loc = this.worldToLocal(playerPos.x, playerPos.y, playerPos.z);
+
+    // 1. Inside/Outside Hysteresis (prevents doorway flicker!)
+    const margin = this.isInsideVilla ? 0.35 : -0.15;
+    const insideMain = Math.abs(loc.bx) < 7.45 + margin && Math.abs(loc.by) < 5.45 + margin;
+    const onRearBalc = loc.bz >= 2.6 && loc.bx > -5.5 && loc.bx < 3.9 && loc.by > 5.2 && loc.by < 8.5;
+    this.isInsideVilla = insideMain || onRearBalc;
+
+    // 2. Floor Hysteresis: 1->2 at bz >= 2.65, 2->1 at bz <= 2.35
+    if (this.viewFloor === 1 && loc.bz >= 2.65) this.viewFloor = 2;
+    else if (this.viewFloor === 2 && loc.bz <= 2.35) this.viewFloor = 1;
+
+    if (this.isInsideVilla && this.currentPlayerStyle === 'modern') {
+      if (this.viewFloor === 2) {
+        this.activeFloorLabel = loc.bx > 2.2 && loc.by < 3.0 ? '🕵️ Gizli Ajan Kasa Odası (2. Kat)' : '🏢 Villam — 2. Kat & Balkon';
+      } else {
+        this.activeFloorLabel = '🏠 Villam — 1. Kat (Salon & Mutfak)';
+      }
+    } else {
+      this.activeFloorLabel = '';
     }
 
-    // Dynamic architectural lighting: subtle daylight warmth -> rich glowing luxury windows & soffit LEDs at sunset/night!
-    const glowStrength = 0.25 + nightFactor * 2.2;
-    const all = this.playerInstance
-      ? [this.playerInstance, ...this.neighborInstances]
-      : this.neighborInstances;
+    this.applyCutawayVisibility(forceEditCutaway);
 
+    // 3. Villa Interior Warm Lighting (moves smoothly between 1F & 2F!)
+    if (this.isInsideVilla) {
+      const targetPos = this.localToWorld(-1.5, 0, this.viewFloor === 2 ? 6.4 : 3.1);
+      this.villaLight.position.lerp(targetPos, Math.min(1, dt * 8));
+      this.villaLight.intensity += (2.8 - this.villaLight.intensity) * Math.min(1, dt * 8);
+      if (this.tvChannel === 3 && this.viewFloor === 1) {
+        this.villaLight.color.setHSL((this.animTime * 0.4) % 1, 0.75, 0.72);
+      } else if (now < this.rgbPartyUntil && this.viewFloor === 2) {
+        this.villaLight.color.setHSL((this.animTime * 0.35) % 1, 0.85, 0.68);
+      } else {
+        this.villaLight.color.set('#fff4e0');
+      }
+    } else {
+      this.villaLight.intensity += (0 - this.villaLight.intensity) * Math.min(1, dt * 8);
+    }
+
+    // 4. Auto-Swing Front Double Doors when player approaches (< 3.4m)
+    const frontDoorDist = Math.hypot(loc.bx, loc.by + 5.4);
+    const wantOpen = frontDoorDist < 3.4 && loc.bz < 2.2 ? 1 : 0;
+    this.frontDoorOpenT += (wantOpen - this.frontDoorOpenT) * Math.min(1, dt * 7);
+
+    if (this.playerInstance) {
+      const inst = this.playerInstance;
+      if (inst.frontDoorL) inst.frontDoorL.rotation.y = this.frontDoorOpenT * 1.45;
+      if (inst.frontDoorR) inst.frontDoorR.rotation.y = -this.frontDoorOpenT * 1.45;
+
+      // Fridge Door Swing
+      const fridgeTarget = now < this.fridgeOpenUntil ? -1.45 : 0;
+      if (inst.fridgeDoor) {
+        inst.fridgeDoor.rotation.y += (fridgeTarget - inst.fridgeDoor.rotation.y) * Math.min(1, dt * 8);
+      }
+
+      // Secret Sliding Bookshelf Smooth Rail Animation! (Blender -Y -> glTF +Z!)
+      const secretTarget = this.secretOpen ? 1 : 0;
+      this.secretOpenT += (secretTarget - this.secretOpenT) * Math.min(1, dt * 5);
+      for (const s of inst.secretShelfNodes) {
+        s.obj.position.z = s.baseZ + this.secretOpenT * 2.15;
+      }
+
+      // Rainbow RGB Gaming Desk LED Strip Animation!
+      if (inst.rgbStripMat) {
+        const speed = now < this.rgbPartyUntil ? 0.65 : 0.16;
+        inst.rgbStripMat.emissive.setHSL((this.animTime * speed) % 1, 1.0, 0.55);
+      }
+
+      // Spinning Floating Secret Diamond inside Vault!
+      if (inst.diamondObj) {
+        inst.diamondObj.rotation.y += dt * 2.2;
+      }
+
+      // Flickering Fireplace Flame
+      if (inst.fireFlame && this.fireplaceOn) {
+        inst.fireFlame.scale.set(1, 0.9 + Math.sin(this.animTime * 14) * 0.18, 1);
+      }
+    }
+
+    // 5. Throttled 15 FPS Live Animated TV Screen
+    if (now - this.tvLastDraw > 66 && this.isInsideVilla && this.viewFloor === 1) {
+      this.tvLastDraw = now;
+      this.drawTvFrame(this.animTime);
+    }
+
+    // 6. Animate Station Ground Rings
+    for (const st of this.stations) {
+      if (st.ringMesh && st.ringMesh.visible) {
+        st.ringMesh.scale.setScalar(1 + Math.sin(this.animTime * 4.5 + st.bx) * 0.1);
+      }
+    }
+
+    // 7. Animate Flying UFO across the sky when summoned by Telescope!
+    if (now < this.ufoActiveUntil) {
+      this.ufoGroup.visible = true;
+      this.ufoAngle += dt * 0.65;
+      this.ufoGroup.position.set(
+        this.villaOrigin.x + Math.cos(this.ufoAngle) * 26,
+        19 + Math.sin(this.animTime * 3) * 1.4,
+        this.villaOrigin.z + Math.sin(this.ufoAngle) * 26
+      );
+      this.ufoGroup.rotation.y += dt * 2.0;
+    } else {
+      this.ufoGroup.visible = false;
+    }
+
+    // 8. Architectural Night Glow Modulation
+    const glowStrength = 0.25 + nightFactor * 2.2;
+    const all = this.playerInstance ? [this.playerInstance, ...this.neighborInstances] : this.neighborInstances;
     for (const inst of all) {
       for (const mat of inst.glowMats) {
         mat.emissiveIntensity = glowStrength;

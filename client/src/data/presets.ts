@@ -2,15 +2,7 @@ import type { HouseData, ParkourData } from '../../../shared/types';
 
 export const STARTER_HOUSE: HouseData = {
   schemaVersion: 1,
-  items: [
-    { id: 'h1', assetId: 'rug', pos: [0, 0, 0], rotY: 0, color: '#9B6BFF' },
-    { id: 'h2', assetId: 'sofa', pos: [0, 0, -2.5], rotY: 0, color: '#FF6B9D' },
-    { id: 'h3', assetId: 'table', pos: [0, 0, -0.5], rotY: 0, color: '#FFD23F' },
-    { id: 'h4', assetId: 'plant', pos: [-3.5, 0, -3], rotY: 0, color: '#4CD97B' },
-    { id: 'h5', assetId: 'bed', pos: [3.2, 0, -2.5], rotY: 0, color: '#4D96FF' },
-    { id: 'h6', assetId: 'star_lamp', pos: [3.5, 0, 1.5], rotY: 0, color: '#FFD23F' },
-    { id: 'h7', assetId: 'trampoline', pos: [-3.2, 0, 2], rotY: 0, color: '#4CD97B' }
-  ]
+  items: []
 };
 
 export const STARTER_PARKOUR: ParkourData = {

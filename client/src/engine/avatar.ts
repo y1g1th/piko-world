@@ -439,6 +439,19 @@ export class AvatarMesh {
       }
       this.skateboardMesh = sb;
       this.feetMount.add(sb);
+    } else if (item === 'diamond') {
+      const gem = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.24, 0),
+        new THREE.MeshStandardMaterial({
+          color: '#38f0ff',
+          emissive: '#00d4ff',
+          emissiveIntensity: 1.4,
+          roughness: 0.08,
+          metalness: 0.2
+        })
+      );
+      gem.position.set(0, 0.12, 0.16);
+      this.handMount.add(gem);
     }
   }
 
@@ -571,7 +584,7 @@ export class AvatarMesh {
     if (
       !inCar &&
       this.currentEmote === 'none' &&
-      (held === 'flashlight' || held === 'pizza' || held === 'icecream' || held === 'whistle' || held === 'guitar')
+      (held === 'flashlight' || held === 'pizza' || held === 'icecream' || held === 'whistle' || held === 'guitar' || held === 'diamond')
     ) {
       this.rightArm.rotation.x = held === 'guitar' ? -0.9 : -1.25;
       if (held === 'pizza' || held === 'guitar') {

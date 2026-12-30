@@ -3,7 +3,7 @@ export type GameMode = 'plaza' | 'house_edit' | 'parkour_play' | 'parkour_build'
 export type HatId = 'none' | 'crown' | 'cat_ears' | 'astro' | 'cap' | 'wizard';
 export type BackId = 'none' | 'wings' | 'jetpack' | 'backpack';
 export type VehicleId = 'none' | 'sport' | 'police' | 'suv' | 'scooter';
-export type HeldItemId = 'none' | 'flashlight' | 'pizza' | 'skateboard' | 'guitar' | 'medkit' | 'whistle' | 'icecream';
+export type HeldItemId = 'none' | 'flashlight' | 'pizza' | 'skateboard' | 'guitar' | 'medkit' | 'whistle' | 'icecream' | 'diamond';
 export type PetSpecies = 'cat' | 'dog' | 'dragon' | 'bunny';
 export type EmoteType = 'none' | 'wave' | 'dance' | 'cheer' | 'heart';
 

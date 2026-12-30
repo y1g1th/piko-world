@@ -102,10 +102,14 @@ export class PikoGame {
   public currentVehicle: VehicleId = 'none';
   public speedBoostUntil = 0;
   public jumpBoostUntil = 0;
-  private nearestStation: InteractableStation | null = null;
+  private nearestStation: { id: string; icon: string; label: string; kind: 'town' | 'villa' } | null = null;
   private lastStationId = '';
   private lastBuildingName = '';
   private lastPresetSent: TimePreset = 'day';
+
+  // Balcony-to-Pool Water Slide Ride State!
+  private slideActive = false;
+  private slideT = 0;
 
   private remotePlayers = new Map<string, RemoteEntity>();
   private particles: Particle[] = [];
@@ -580,6 +584,11 @@ export class PikoGame {
       this.speedBoostUntil = performance.now() + 10000;
       this.playerAvatar.showChat('🍦 Ohh buz gibi! Süper hız!');
       this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0)), '#ff7aa2', 16, true);
+    } else if (item === 'diamond') {
+      sound.secretReveal();
+      this.playerAvatar.playEmote('cheer', 2.4);
+      this.playerAvatar.showChat('💎 Gizli Hazine Elması bende!');
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.8, 0)), '#38f0ff', 28, true);
     }
   }
 
@@ -587,11 +596,106 @@ export class PikoGame {
     const st = this.nearestStation;
     if (!st) return;
 
+    // --- 2-STORY LUXURY VILLA INTERACTIONS ---
+    if (st.kind === 'villa') {
+      if (st.id === 'villa_tv') {
+        sound.click();
+        const ch = this.world.houses.cycleTvChannel();
+        this.notify(`📺 Kanal değişti: ${ch}`);
+        if (this.world.houses.tvChannel === 3) {
+          sound.pianoMelody();
+          this.playerAvatar.playEmote('dance', 3.5);
+          this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2, 0)), '#ff5d9e', 22, true);
+        }
+      } else if (st.id === 'villa_fireplace') {
+        sound.click();
+        const on = this.world.houses.toggleFireplace();
+        if (on) {
+          this.notify('🔥 Şömine yandı! Sıcacık salon keyfi!');
+          this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.2, 0)), '#ff7b00', 14);
+        } else {
+          sound.secretReveal();
+          this.playerAvatar.showChat('🤫 Gizli ipucu: 2. kattaki KIRMIZI KİTAP!');
+          this.notify('🕵️ Küllerin arasında gizli not buldun: "Üst kattaki kitaplıkta EĞİK KIRMIZI KİTABI çek!"');
+        }
+      } else if (st.id === 'villa_fridge') {
+        sound.doorSwing();
+        this.world.houses.openFridge();
+        const roll = Math.floor(Math.random() * 3);
+        if (roll === 0) {
+          this.equipItem('icecream');
+          this.notify('🧊 Buzdolabından dev Dondurma çıktı!');
+        } else if (roll === 1) {
+          this.equipItem('pizza');
+          this.notify('🧊 Buzdolabından nefis Pizza çıktı!');
+        } else {
+          sound.trampoline();
+          this.speedBoostUntil = performance.now() + 8000;
+          this.playerAvatar.showChat('🌶️ AYY ACI BİBER! ÇOK HIZLANDIM!');
+          this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0)), '#ff3b30', 22);
+          this.notify('🌶️ Şaka! Acı Biber çıktı — 8 sn süper hızlı koşuyorsun!');
+        }
+      } else if (st.id === 'villa_piano') {
+        sound.pianoMelody();
+        this.playerAvatar.playEmote('dance', 2.4);
+        this.playerAvatar.showChat('🎹 🎵 Neşeli piyano melodisi!');
+        this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.9, 0)), '#ffd23f', 18, true);
+      } else if (st.id === 'villa_gamer') {
+        sound.arcadeWin();
+        this.world.houses.triggerRgbParty();
+        this.addStars(10);
+        this.playerAvatar.playEmote('cheer', 2.2);
+        this.playerAvatar.showChat('🎮 Yüksek Skor! RGB Modu Açık!');
+        this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.8, 0)), '#a855f7', 24, true);
+        this.notify('🎮 RGB Oyuncu Masasında bölümü geçtin! (+10 ⭐)');
+      } else if (st.id === 'villa_jacuzzi') {
+        sound.waterSplash();
+        this.playerAvatar.playEmote('cheer', 2.5);
+        this.playerAvatar.showChat('🛁 Köpüklü Jakuzi harika! 🦆');
+        this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.5, 0)), '#7dd3fc', 28);
+        this.notify('🛁 Renkli baloncuklar fışkırdı!');
+      } else if (st.id === 'villa_bookshelf') {
+        const open = this.world.houses.toggleSecretBookshelf();
+        if (open) {
+          sound.secretReveal();
+          this.playerAvatar.showChat('🕵️ GİZLİ ODA AÇILDI!!');
+          this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.8, 0)), '#ffd23f', 26, true);
+          this.notify('🕵️ VAY BE! Kitaplık kaydı — arkadaki GİZLİ AJAN KASASINA gir!');
+        } else {
+          sound.jailClang();
+          this.notify('📚 Gizli kitaplık kapandı.');
+        }
+      } else if (st.id === 'villa_safe') {
+        sound.victory();
+        sound.secretReveal();
+        this.addStars(25);
+        this.equipItem('diamond');
+        this.playerAvatar.playEmote('cheer', 3.5);
+        this.playerAvatar.showChat('💎 GİZLİ ELMAS HAZİNESİNİ BULDUM!');
+        this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.2, 0)), '#38f0ff', 48, true);
+        this.notify(`🕵️ ${this.avatarConfig.name} villanın gizli hazinesini buldu! (+25 ⭐ + 💎 Gizli Elmas)`);
+      } else if (st.id === 'villa_telescope') {
+        sound.ufoHover();
+        this.world.houses.summonUfo();
+        this.playerAvatar.showChat('🔭 GÖKYÜZÜNDE UFO VAR!! 🛸');
+        this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.0, 0)), '#4cd97b', 20);
+        this.notify('🛸 Teleskopla gökyüzünde ışıklı bir UFO keşfettin! Yukarı bak!');
+      } else if (st.id === 'villa_slide') {
+        this.slideActive = true;
+        this.slideT = 0;
+        sound.slideWhoosh();
+        this.playerAvatar.playEmote('cheer', 2.0);
+        this.playerAvatar.showChat('🌊 VİUUUU! HAVUZA KAYIYORUM!');
+        this.addStars(5);
+      }
+      return;
+    }
+
     if (st.id === 'hosp_xray') {
       sound.xrayScan();
       this.world.interiors.triggerXrayFx();
       this.playerAvatar.showChat('🦴 Röntgen tamam! %100 süper sağlıklı!');
-      this.spawnBurst(st.pos.clone().add(new THREE.Vector3(0, 1.6, 0)), '#22d3ee', 20);
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0)), '#22d3ee', 20);
       this.notify('🦴 Röntgen taraması yapıldı — kalp atışları mükemmel!');
     } else if (st.id === 'hosp_bed') {
       sound.healChime();
@@ -631,18 +735,18 @@ export class PikoGame {
       sound.ovenSizzle();
       this.addStars(5);
       this.equipItem('pizza');
-      this.spawnBurst(st.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), '#ff8c42', 20);
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.4, 0)), '#ff8c42', 20);
       this.notify('🍕 Taş fırından sıcacık pizza eline geldi! (+5 ⭐)');
     } else if (st.id === 'piz_icecream') {
       sound.star();
       this.speedBoostUntil = performance.now() + 10000;
       this.equipItem('icecream');
-      this.spawnBurst(st.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), '#ff7aa2', 20, true);
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.4, 0)), '#ff7aa2', 20, true);
       this.notify('🍦 Dondurma & Milkshake alındı! 10 sn hızlandın!');
     } else if (st.id === 'piz_bell') {
       sound.bellDing();
       this.addStars(5);
-      this.spawnBurst(st.pos.clone().add(new THREE.Vector3(0, 1.5, 0)), '#ffd23f', 24, true);
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.5, 0)), '#ffd23f', 24, true);
       this.playerAvatar.showChat('🔔 Ding! Sipariş hazır!');
       this.notify('🔔 Ding! Müşteri çok memnun! (+5 ⭐)');
     }
@@ -657,7 +761,7 @@ export class PikoGame {
 
     const map: Record<string, { pos: THREE.Vector3; msg: string }> = {
       square: { pos: new THREE.Vector3(TOWN_CENTER.x, 0.16, 11), msg: '⛲ Kasaba Meydanına ışınlandın!' },
-      house: { pos: new THREE.Vector3(HOME_CENTER.x + 12.5, 0.16, HOME_CENTER.z), msg: '🏠 Blender Lüks Villanın önündesin!' },
+      house: { pos: new THREE.Vector3(-24.5, 0.16, 0), msg: '🏠 2 Katlı Lüks Villanın kapısındasın — içeri yürü ve üst kata çık!' },
       hospital: { pos: new THREE.Vector3(HOSPITAL_POS.x, 0.16, HOSPITAL_POS.z + 8.5), msg: '🏥 Hastane kapısındasın — içeri yürü!' },
       police: { pos: new THREE.Vector3(POLICE_POS.x, 0.16, POLICE_POS.z + 8.5), msg: '🚓 Polis Merkezi kapısındasın — içeri yürü!' },
       school: { pos: new THREE.Vector3(SCHOOL_POS.x, 0.16, SCHOOL_POS.z + 13), msg: '🏫 Piko Okulu önündesin!' },
@@ -791,7 +895,7 @@ export class PikoGame {
       flashlightOn: Boolean(this.avatarConfig.flashlightOn),
       timePreset: this.atmosphere.getCurrentPreset(),
       autoCycle: this.atmosphere.autoCycle,
-      activeBuildingName: this.world.interiors.activeBuildingName,
+      activeBuildingName: this.world.interiors.activeBuildingName || this.world.houses.activeFloorLabel,
       nearestStation: this.nearestStation
         ? { id: this.nearestStation.id, icon: this.nearestStation.icon, label: this.nearestStation.label }
         : null,
@@ -807,6 +911,30 @@ export class PikoGame {
   private updatePlayerMovement(dt: number) {
     if (this.mode === 'house_edit' || this.mode === 'parkour_build') {
       this.playerAvatar.update(dt, false, false);
+      return;
+    }
+
+    // Handle 2nd-Floor Balcony -> Backyard Pool Water Slide Ride!
+    if (this.slideActive) {
+      this.slideT += dt * 1.15;
+      const t = Math.min(1, this.slideT);
+      const sy = 8.15 + t * 4.45;
+      const sz = 3.88 * Math.pow(1 - t, 1.25) + 0.35;
+      const wp = this.world.houses.localToWorld(1.85, sy, sz);
+      this.playerPos.copy(wp);
+      this.playerRotY = -Math.PI / 2;
+      this.playerAvatar.root.position.copy(this.playerPos);
+      this.playerAvatar.root.rotation.y = this.playerRotY;
+      this.playerAvatar.update(dt, false, true, false);
+      this.playerPet.update(dt, this.playerPos);
+      if (this.slideT >= 1) {
+        this.slideActive = false;
+        this.playerVelY = 0;
+        this.grounded = true;
+        sound.waterSplash();
+        this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 0.6, 0)), '#38bdf8', 32);
+        this.notify('💦 ŞPLAAŞ! Balkondan havuza muhteşem atlayış! (+5 ⭐)');
+      }
       return;
     }
 
@@ -850,13 +978,27 @@ export class PikoGame {
       this.playerPos.x = Math.max(-68, Math.min(68, this.playerPos.x));
       this.playerPos.z = Math.max(-62, Math.min(62, this.playerPos.z));
 
-      // Resolve Walk-In Building Wall Collisions smoothly!
-      this.world.interiors.resolveWallCollisions(this.playerPos, this.currentVehicle === 'none' ? 0.55 : 1.35);
+      // Resolve Walk-In Building & 2-Story Villa Wall/Door Collisions smoothly!
+      const colRadius = this.currentVehicle === 'none' ? 0.45 : 1.35;
+      this.world.interiors.resolveWallCollisions(this.playerPos, colRadius);
+      this.world.houses.resolveCollisions(this.playerPos, colRadius);
 
-      if (this.playerPos.y <= 0.14) {
-        this.playerPos.y = 0.14;
+      // Multi-Story Surface Height Solver (Ground Floor + Walkable Stairs + 2F + Balcony + Pool!)
+      const villaFloorH = this.world.houses.getSurfaceHeight(this.playerPos.x, this.playerPos.y, this.playerPos.z);
+      const floorY = villaFloorH !== null ? villaFloorH : 0.14;
+
+      if (this.playerPos.y <= floorY + 0.08 && this.playerVelY <= 0.5) {
+        // Smooth stair climb & step-up interpolation!
+        this.playerPos.y += (floorY - this.playerPos.y) * Math.min(1, dt * 26);
+        if (Math.abs(this.playerPos.y - floorY) < 0.04) this.playerPos.y = floorY;
         this.playerVelY = 0;
         this.grounded = true;
+      } else if (this.playerPos.y < floorY) {
+        this.playerPos.y = floorY;
+        this.playerVelY = 0;
+        this.grounded = true;
+      } else {
+        this.grounded = false;
       }
 
       // Check Police Jail Secret Escape Trampoline!
@@ -978,10 +1120,10 @@ export class PikoGame {
       focus = HOME_CENTER.clone().add(new THREE.Vector3(0, 0.8, 0));
     } else if (this.mode === 'parkour_build') {
       focus = new THREE.Vector3(PARKOUR_ORIGIN.x, PARKOUR_ORIGIN.y + this.parkour.buildY, PARKOUR_ORIGIN.z - 16);
-    } else if (this.mode === 'plaza' && this.world.interiors.activeBuildingId) {
-      // Smooth cozy interior camera framing!
-      targetDist = Math.min(this.camDist, 8.2);
-      targetPitch = Math.max(this.camPitch, 0.62);
+    } else if (this.mode === 'plaza' && (this.world.interiors.activeBuildingId || this.world.houses.isInsideVilla)) {
+      // Smooth cozy interior camera framing for both Town Buildings & 2-Story Villa!
+      targetDist = Math.min(this.camDist, this.world.houses.isInsideVilla ? 9.5 : 8.2);
+      targetPitch = Math.max(this.camPitch, 0.64);
     }
 
     const horiz = Math.cos(targetPitch) * targetDist;
@@ -1028,11 +1170,16 @@ export class PikoGame {
     this.updatePlayerMovement(dt);
     this.playerVehicle.setNightFactor(nf);
 
-    // Track nearest interior interactable & building transitions for reactive HUD prompts
-    const st = this.mode === 'plaza' ? this.world.interiors.getNearestInteractable(this.playerPos) : null;
-    this.nearestStation = st;
-    const stId = st ? st.id : '';
-    const bName = this.world.interiors.activeBuildingName;
+    // Track nearest interior/villa interactable & floor transitions for reactive HUD prompts
+    const townSt = this.mode === 'plaza' ? this.world.interiors.getNearestInteractable(this.playerPos) : null;
+    const villaSt = !townSt && this.mode === 'plaza' ? this.world.houses.getNearestStation(this.playerPos) : null;
+    this.nearestStation = townSt
+      ? { id: townSt.id, icon: townSt.icon, label: townSt.label, kind: 'town' }
+      : villaSt
+        ? { id: villaSt.id, icon: villaSt.icon, label: villaSt.label, kind: 'villa' }
+        : null;
+    const stId = this.nearestStation ? this.nearestStation.id : '';
+    const bName = this.world.interiors.activeBuildingName || this.world.houses.activeFloorLabel;
     const curPreset = this.atmosphere.getCurrentPreset();
     if (stId !== this.lastStationId || bName !== this.lastBuildingName || curPreset !== this.lastPresetSent) {
       this.lastStationId = stId;

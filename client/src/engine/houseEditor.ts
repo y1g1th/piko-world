@@ -3,7 +3,7 @@ import type { FurnitureId, HouseData, HouseItem } from '../../../shared/types';
 import { HOME_CENTER } from './world';
 import { STARTER_HOUSE } from '../data/presets';
 
-const STORAGE_KEY = 'piko_world_house_v1';
+const STORAGE_KEY = 'piko_world_house_v2';
 
 export class HouseSystem {
   public readonly group = new THREE.Group();

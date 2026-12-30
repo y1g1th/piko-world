@@ -812,8 +812,8 @@ export class PlazaWorld {
 
     // Update Enterable Buildings (doors, roof cutaway, interior lights, beacons)
     this.interiors.update(dt, playerPos, nightFactor);
-    // Update Blender-Crafted Luxury Houses (roof cutaway + warm architectural night lighting)
-    this.houses.update(playerPos, nightFactor, houseEditMode);
+    // Update Blender-Crafted 2-Story Luxury Houses (stairs, doors, cutaway, TV, secret vault, UFO)
+    this.houses.update(dt, playerPos, nightFactor, houseEditMode);
 
     // Deterministic Synchronized Traffic Lights (8s cycle)
     const phase = Math.floor(this.animTime / 5) % 3;

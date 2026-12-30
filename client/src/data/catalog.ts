@@ -31,7 +31,8 @@ export const RP_ITEM_CATALOG: { id: HeldItemId; label: string; icon: string; act
   { id: 'guitar', label: 'Gitar', icon: '🎸', actionLabel: 'Müzik Çal!' },
   { id: 'medkit', label: 'İlk Yardım', icon: '🩺', actionLabel: 'İyileştir!' },
   { id: 'whistle', label: 'Polis Düdüğü', icon: '🚨', actionLabel: 'Düdük Çal!' },
-  { id: 'icecream', label: 'Dondurma', icon: '🍦', actionLabel: 'Yala & Hızlan!' }
+  { id: 'icecream', label: 'Dondurma', icon: '🍦', actionLabel: 'Yala & Hızlan!' },
+  { id: 'diamond', label: 'Gizli Elmas', icon: '💎', actionLabel: 'Parıltı Saç!' }
 ];
 
 export const VEHICLE_CATALOG: { id: VehicleId; label: string; icon: string; speed: number; cost: number; color: string }[] = [

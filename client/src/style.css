@@ -130,11 +130,84 @@ body {
 }
 
 .brand-badge {
-  background: linear-gradient(135deg, #ff5d9e, #9b6bff);
+  background: linear-gradient(135deg, #2563eb, #3b82f6);
   color: #fff;
-  border-color: rgba(255, 255, 255, 0.9);
-  font-size: 17px;
+  border-color: rgba(255, 255, 255, 0.92);
+  font-size: 16px;
   letter-spacing: 0.3px;
+}
+
+/* Brookhaven Minimalist Right-Side Icon Sidebar */
+.brookhaven-sidebar {
+  position: fixed;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  pointer-events: auto;
+  z-index: 15;
+}
+
+.bh-icon-btn {
+  width: 62px;
+  height: 58px;
+  border-radius: 16px;
+  border: 2.5px solid rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 5px 14px rgba(15, 23, 42, 0.16);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  color: #1e293b;
+  font-family: 'Fredoka', 'Nunito', sans-serif;
+  transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.bh-icon-btn:hover {
+  transform: translateX(-3px) scale(1.04);
+  background: #ffffff;
+  border-color: #3b82f6;
+}
+
+.bh-icon-btn.active {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #ffffff;
+}
+
+.bh-ic {
+  font-size: 22px;
+  line-height: 1.1;
+}
+
+.bh-lbl {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.driving-dock {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(30, 41, 59, 0.88);
+  color: #fff;
+  border: 2.5px solid rgba(255, 255, 255, 0.8);
+  border-radius: 999px;
+  padding: 7px 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: 'Fredoka', sans-serif;
+  font-size: 15px;
+  pointer-events: auto;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.25);
 }
 
 .star-pill {
@@ -231,7 +304,7 @@ body {
 /* Editor Palette Dock */
 .editor-bar {
   position: fixed;
-  bottom: 84px;
+  bottom: 16px;
   left: 50%;
   transform: translateX(-50%);
   background: var(--bg-glass);
@@ -244,7 +317,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-width: 94vw;
+  max-width: calc(100vw - 170px);
 }
 
 .editor-row {
@@ -299,16 +372,17 @@ body {
 /* Emote & Safe Chat Floating Panel */
 .side-panel {
   position: fixed;
-  right: 16px;
-  bottom: 92px;
-  width: 310px;
-  max-width: 90vw;
-  max-height: 62vh;
+  right: 88px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 300px;
+  max-width: calc(100vw - 104px);
+  max-height: 68vh;
   overflow-y: auto;
   background: var(--bg-glass);
   backdrop-filter: blur(12px);
   border: 3px solid #fff;
-  border-radius: 24px;
+  border-radius: 22px;
   padding: 14px;
   box-shadow: 0 14px 36px rgba(39, 48, 77, 0.24);
   pointer-events: auto;
@@ -502,8 +576,8 @@ body {
 .controls-hint {
   position: fixed;
   left: 14px;
-  top: 66px;
-  background: rgba(34, 42, 68, 0.72);
+  bottom: 14px;
+  background: rgba(34, 42, 68, 0.76);
   color: #fff;
   padding: 7px 12px;
   border-radius: 14px;

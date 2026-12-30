@@ -6,11 +6,25 @@ import {
   type AvatarConfig,
   type EmoteType,
   type GameMode,
-  type PetConfig
+  type PetConfig,
+  type VehicleId
 } from '../../../shared/types';
 import { AvatarMesh } from './avatar';
 import { PetCompanion } from './pet';
-import { HOME_CENTER, PET_PARK_CENTER, PlazaWorld, PORTAL_CENTER } from './world';
+import { VehicleMesh } from './vehicle';
+import {
+  BANK_POS,
+  HOME_CENTER,
+  HOSPITAL_POS,
+  PET_PARK_CENTER,
+  PIZZA_POS,
+  PlazaWorld,
+  POLICE_POS,
+  PORTAL_CENTER,
+  SCHOOL_POS,
+  TOWN_CENTER
+} from './world';
+import { VEHICLE_CATALOG } from '../data/catalog';
 import { HouseSystem } from './houseEditor';
 import { PARKOUR_ORIGIN, ParkourSystem } from './parkour';
 import { MultiplayerClient, type RemotePlayerSnapshot } from '../net/multiplayer';
@@ -25,6 +39,8 @@ interface Particle {
 interface RemoteEntity {
   avatar: AvatarMesh;
   pet: PetCompanion;
+  vehicle: VehicleMesh;
+  vehicleId: VehicleId;
   targetPos: THREE.Vector3;
   targetRotY: number;
   isMoving: boolean;
@@ -39,6 +55,7 @@ export interface GameStateSnapshot {
   stars: number;
   avatar: AvatarConfig;
   pet: PetConfig;
+  vehicle: VehicleId;
   online: boolean;
   playerCount: number;
   parkourTime: number;
@@ -68,6 +85,8 @@ export class PikoGame {
   public petConfig: PetConfig;
   public playerAvatar: AvatarMesh;
   public playerPet: PetCompanion;
+  public playerVehicle = new VehicleMesh();
+  public currentVehicle: VehicleId = 'none';
 
   private remotePlayers = new Map<string, RemoteEntity>();
   private particles: Particle[] = [];
@@ -113,9 +132,9 @@ export class PikoGame {
     this.stars = loaded.stars;
     loaded.unlocked.forEach((id: string) => this.unlockedIds.add(id));
 
-    // Scene & pastel sky
-    this.scene.background = new THREE.Color('#9be2ff');
-    this.scene.fog = new THREE.Fog('#c8f0ff', 55, 165);
+    // Scene & crisp bright Brookhaven daytime sky
+    this.scene.background = new THREE.Color('#7ec8f8');
+    this.scene.fog = new THREE.Fog('#b8e4ff', 75, 195);
 
     this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.1, 300);
 
@@ -133,10 +152,13 @@ export class PikoGame {
     this.scene.add(this.house.group);
     this.scene.add(this.parkour.group);
 
-    // Local player & pet
+    // Local player, vehicle & pet
     this.playerAvatar = new AvatarMesh(this.avatarConfig);
     this.playerAvatar.root.position.copy(this.playerPos);
     this.scene.add(this.playerAvatar.root);
+
+    this.playerVehicle.root.position.copy(this.playerPos);
+    this.scene.add(this.playerVehicle.root);
 
     this.playerPet = new PetCompanion(this.petConfig);
     this.playerPet.root.position.set(1.5, 0, 13.2);
@@ -228,9 +250,17 @@ export class PikoGame {
     pet.root.position.set(data.x + 1.4, data.y, data.z + 1.2);
     this.scene.add(pet.root);
 
+    const vehicle = new VehicleMesh();
+    const vId = (cfg.vehicle || 'none') as VehicleId;
+    vehicle.setVehicle(vId);
+    vehicle.root.position.set(data.x, data.y, data.z);
+    this.scene.add(vehicle.root);
+
     this.remotePlayers.set(id, {
       avatar,
       pet,
+      vehicle,
+      vehicleId: vId,
       targetPos: new THREE.Vector3(data.x, data.y, data.z),
       targetRotY: data.rotY,
       isMoving: data.isMoving,
@@ -259,7 +289,13 @@ export class PikoGame {
     if (data.avatarJson && data.avatarJson !== ent.lastAvatarJson) {
       ent.lastAvatarJson = data.avatarJson;
       try {
-        ent.avatar.rebuild({ ...DEFAULT_AVATAR, ...JSON.parse(data.avatarJson) });
+        const parsed = { ...DEFAULT_AVATAR, ...JSON.parse(data.avatarJson) };
+        ent.avatar.rebuild(parsed);
+        const vId = (parsed.vehicle || 'none') as VehicleId;
+        if (vId !== ent.vehicleId) {
+          ent.vehicleId = vId;
+          ent.vehicle.setVehicle(vId);
+        }
       } catch {
         // ignore
       }
@@ -279,6 +315,7 @@ export class PikoGame {
     if (!ent) return;
     this.scene.remove(ent.avatar.root);
     this.scene.remove(ent.pet.root);
+    this.scene.remove(ent.vehicle.root);
     this.remotePlayers.delete(id);
   }
 
@@ -296,6 +333,8 @@ export class PikoGame {
 
       if (k === 'Space' && (this.mode === 'plaza' || this.mode === 'parkour_play')) {
         this.triggerJump();
+      } else if (k === 'KeyH' && this.currentVehicle !== 'none') {
+        this.honkHorn();
       } else if (k === 'KeyR' && this.mode === 'house_edit') {
         this.house.rotatePreview();
         sound.placeBlock();
@@ -386,19 +425,21 @@ export class PikoGame {
 
     if (newMode === 'plaza') {
       if (this.playerPos.y > 20) {
-        this.playerPos.set(14, 0, -4);
+        this.playerPos.set(22, 0.16, 0);
       }
       this.playerVelY = 0;
-      this.camDist = 11;
-      this.camPitch = 0.42;
-      this.notify('🏛️ Piko Meydanına geldin!');
+      this.camDist = 12;
+      this.camPitch = 0.4;
+      this.notify('🏙️ Brookhaven Kasaba Meydanındasın!');
     } else if (newMode === 'house_edit') {
+      this.setVehicle('none', true);
       this.playerPos.set(HOME_CENTER.x, 0.22, HOME_CENTER.z + 5.8);
       this.camYaw = 0;
       this.camPitch = 0.85;
-      this.camDist = 14.5;
-      this.notify('🏠 Ev Dekorasyon Modu! Tıkla yerleştir, R ile döndür, Sağ Tık ile kamerayı çevir.');
+      this.camDist = 15;
+      this.notify('🏠 Modern Villa Dekorasyonu! Tıkla yerleştir, R ile döndür, Sağ Tık ile kamerayı çevir.');
     } else if (newMode === 'parkour_play') {
+      this.setVehicle('none', true);
       this.parkour.startRun();
       this.playerPos.copy(this.parkour.spawnPos);
       this.playerVelY = 0;
@@ -407,6 +448,7 @@ export class PikoGame {
       this.camDist = 11;
       this.notify('🌈 Gökyüzü Parkuru başladı! Yıldızları topla ve bitiş kemerine ulaş!');
     } else if (newMode === 'parkour_build') {
+      this.setVehicle('none', true);
       this.camYaw = 0.45;
       this.camPitch = 0.78;
       this.camDist = 22;
@@ -416,10 +458,58 @@ export class PikoGame {
     this.emitState();
   }
 
+  public setVehicle(v: VehicleId, silent = false) {
+    if (this.mode !== 'plaza' && v !== 'none') {
+      this.setMode('plaza');
+    }
+    this.currentVehicle = v;
+    this.playerVehicle.setVehicle(v);
+    this.avatarConfig = { ...this.avatarConfig, vehicle: v };
+    this.net.sendAvatar(this.avatarConfig);
+    if (!silent) {
+      if (v === 'none') {
+        this.notify('🚶 Araçtan indin.');
+      } else {
+        const meta = VEHICLE_CATALOG.find((x) => x.id === v);
+        sound.horn();
+        this.notify(`${meta?.icon || '🚗'} ${meta?.label || 'Araç'} çağırıldı! Korna için H tuşuna bas!`);
+      }
+    }
+    this.emitState();
+  }
+
+  public honkHorn() {
+    sound.horn();
+    this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.2, 0)), '#ffd23f', 8);
+  }
+
+  public teleportToPlace(place: 'square' | 'house' | 'hospital' | 'police' | 'school' | 'pizza' | 'bank' | 'petpark' | 'parkour') {
+    if (place === 'parkour') {
+      this.setMode('parkour_play');
+      return;
+    }
+    if (this.mode !== 'plaza') this.setMode('plaza');
+
+    const map: Record<string, { pos: THREE.Vector3; msg: string }> = {
+      square: { pos: new THREE.Vector3(TOWN_CENTER.x, 0.16, 11), msg: '⛲ Kasaba Meydanına ışınlandın!' },
+      house: { pos: new THREE.Vector3(HOME_CENTER.x + 8, 0.16, HOME_CENTER.z), msg: '🏠 Modern Villanın önündesin!' },
+      hospital: { pos: new THREE.Vector3(HOSPITAL_POS.x, 0.16, HOSPITAL_POS.z + 11), msg: '🏥 Hastane önündesin!' },
+      police: { pos: new THREE.Vector3(POLICE_POS.x, 0.16, POLICE_POS.z + 11), msg: '🚓 Polis Merkezi önündesin!' },
+      school: { pos: new THREE.Vector3(SCHOOL_POS.x, 0.16, SCHOOL_POS.z + 13), msg: '🏫 Piko Okulu önündesin!' },
+      pizza: { pos: new THREE.Vector3(PIZZA_POS.x, 0.16, PIZZA_POS.z - 10), msg: '🍕 Pizza & Dondurma Kafesindesin!' },
+      bank: { pos: new THREE.Vector3(BANK_POS.x, 0.16, BANK_POS.z - 10), msg: '🏦 Şehir Bankası önündesin!' },
+      petpark: { pos: new THREE.Vector3(PET_PARK_CENTER.x, 0.16, PET_PARK_CENTER.z - 5), msg: '🐾 Pati Parkındasın!' }
+    };
+    const target = map[place];
+    if (target) {
+      this.playerPos.copy(target.pos);
+      this.playerVelY = 0;
+      this.notify(target.msg);
+    }
+  }
+
   public teleportToPetPark() {
-    this.setMode('plaza');
-    this.playerPos.set(PET_PARK_CENTER.x, 0, PET_PARK_CENTER.z - 5.5);
-    this.notify('🐾 Pati Parkındasın! Evcil hayvanını sev ve büyüt!');
+    this.teleportToPlace('petpark');
   }
 
   public changeBuildHeight(delta: number) {
@@ -530,6 +620,7 @@ export class PikoGame {
       stars: this.stars,
       avatar: { ...this.avatarConfig },
       pet: { ...this.petConfig },
+      vehicle: this.currentVehicle,
       online: this.net.connected,
       playerCount: this.net.playerCount,
       parkourTime: this.parkour.elapsedSec,
@@ -563,7 +654,8 @@ export class PikoGame {
       const worldX = moveX * cos + moveZ * sin;
       const worldZ = -moveX * sin + moveZ * cos;
 
-      const speed = 8.4;
+      const vMeta = VEHICLE_CATALOG.find((x) => x.id === this.currentVehicle);
+      const speed = this.mode === 'plaza' && vMeta ? vMeta.speed : 8.6;
       this.playerPos.x += worldX * speed * dt;
       this.playerPos.z += worldZ * speed * dt;
       this.playerRotY = Math.atan2(worldX, worldZ);
@@ -574,16 +666,12 @@ export class PikoGame {
     this.playerPos.y += this.playerVelY * dt;
 
     if (this.mode === 'plaza') {
-      // Keep inside island boundary
-      const distFromCenter = Math.hypot(this.playerPos.x, this.playerPos.z);
-      if (distFromCenter > 44) {
-        const s = 44 / distFromCenter;
-        this.playerPos.x *= s;
-        this.playerPos.z *= s;
-      }
+      // Keep inside Brookhaven town perimeter
+      this.playerPos.x = Math.max(-68, Math.min(68, this.playerPos.x));
+      this.playerPos.z = Math.max(-62, Math.min(62, this.playerPos.z));
 
-      if (this.playerPos.y <= 0) {
-        this.playerPos.y = 0;
+      if (this.playerPos.y <= 0.14) {
+        this.playerPos.y = 0.14;
         this.playerVelY = 0;
         this.grounded = true;
       }
@@ -671,9 +759,18 @@ export class PikoGame {
       }
     }
 
+    const inCar = this.currentVehicle !== 'none' && this.currentVehicle !== 'scooter';
     this.playerAvatar.root.position.copy(this.playerPos);
+    if (this.currentVehicle === 'scooter') {
+      this.playerAvatar.root.position.y += 0.25;
+    }
     this.playerAvatar.root.rotation.y = this.playerRotY;
-    this.playerAvatar.update(dt, isMoving, !this.grounded);
+    this.playerAvatar.update(dt, isMoving, !this.grounded, inCar);
+
+    this.playerVehicle.root.position.copy(this.playerPos);
+    this.playerVehicle.root.rotation.y = this.playerRotY;
+    this.playerVehicle.update(dt, isMoving);
+
     this.playerPet.update(dt, this.playerPos);
 
     this.net.sendMove(this.playerPos.x, this.playerPos.y, this.playerPos.z, this.playerRotY, isMoving, !this.grounded, this.mode);
@@ -724,7 +821,11 @@ export class PikoGame {
     for (const ent of this.remotePlayers.values()) {
       ent.avatar.root.position.lerp(ent.targetPos, Math.min(1, dt * 10));
       ent.avatar.root.rotation.y = ent.targetRotY;
-      ent.avatar.update(dt, ent.isMoving, ent.isJumping);
+      const rInCar = ent.vehicleId !== 'none' && ent.vehicleId !== 'scooter';
+      ent.avatar.update(dt, ent.isMoving, ent.isJumping, rInCar);
+      ent.vehicle.root.position.copy(ent.avatar.root.position);
+      ent.vehicle.root.rotation.y = ent.targetRotY;
+      ent.vehicle.update(dt, ent.isMoving);
       ent.pet.update(dt, ent.avatar.root.position);
     }
 

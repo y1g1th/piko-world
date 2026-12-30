@@ -2,6 +2,7 @@ export type GameMode = 'plaza' | 'house_edit' | 'parkour_play' | 'parkour_build'
 
 export type HatId = 'none' | 'crown' | 'cat_ears' | 'astro' | 'cap' | 'wizard';
 export type BackId = 'none' | 'wings' | 'jetpack' | 'backpack';
+export type VehicleId = 'none' | 'sport' | 'police' | 'suv' | 'scooter';
 export type PetSpecies = 'cat' | 'dog' | 'dragon' | 'bunny';
 export type EmoteType = 'none' | 'wave' | 'dance' | 'cheer' | 'heart';
 
@@ -13,6 +14,7 @@ export interface AvatarConfig {
   hairColor: string;
   hat: HatId;
   back: BackId;
+  vehicle?: VehicleId;
 }
 
 export interface PetConfig {
@@ -77,14 +79,14 @@ export interface SafePhrase {
 
 export const SAFE_CHAT_PHRASES: SafePhrase[] = [
   { id: 'hi', text: 'Selam arkadaşlar!', emoji: '👋', contexts: ['plaza', 'house_edit', 'parkour_play', 'parkour_build'] },
-  { id: 'play_together', text: 'Birlikte oynayalım mı?', emoji: '🎮', contexts: ['plaza', 'parkour_play'] },
-  { id: 'come_house', text: 'Evime gelin!', emoji: '🏠', contexts: ['plaza', 'house_edit'] },
+  { id: 'come_house', text: 'Villama gelin!', emoji: '🏠', contexts: ['plaza', 'house_edit'] },
+  { id: 'play_together', text: 'Arabama bin, gezelim!', emoji: '🚗', contexts: ['plaza', 'parkour_play'] },
+  { id: 'dance_party', text: 'Pizza Kafede buluşalım!', emoji: '🍕', contexts: ['plaza', 'house_edit'] },
+  { id: 'wait_me', text: 'Polis devriyesi başlıyor!', emoji: '🚓', contexts: ['plaza', 'parkour_play'] },
   { id: 'nice_house', text: 'Evin harika olmuş!', emoji: '✨', contexts: ['plaza', 'house_edit'] },
   { id: 'race_parkour', text: 'Parkurda yarışalım!', emoji: '🏃', contexts: ['plaza', 'parkour_play'] },
   { id: 'cute_pet', text: 'Evcil hayvanın çok tatlı!', emoji: '🐾', contexts: ['plaza', 'house_edit'] },
-  { id: 'dance_party', text: 'Dans partisi başlasın!', emoji: '💃', contexts: ['plaza', 'house_edit'] },
   { id: 'good_job', text: 'Süpersin, harika!', emoji: '🌟', contexts: ['plaza', 'parkour_play', 'parkour_build'] },
-  { id: 'wait_me', text: 'Bekle, geliyorum!', emoji: '🚀', contexts: ['plaza', 'parkour_play'] },
   { id: 'building', text: 'Yeni parkur inşa ediyorum!', emoji: '🧱', contexts: ['parkour_build', 'house_edit'] },
   { id: 'yay_win', text: 'Başardım! Yaşasın!', emoji: '🎉', contexts: ['parkour_play', 'plaza'] }
 ];
@@ -92,11 +94,12 @@ export const SAFE_CHAT_PHRASES: SafePhrase[] = [
 export const DEFAULT_AVATAR: AvatarConfig = {
   name: 'PikoKaşif',
   skinColor: '#FFD5B4',
-  shirtColor: '#FF6B9D',
-  pantsColor: '#4D96FF',
+  shirtColor: '#4D96FF',
+  pantsColor: '#2B3A67',
   hairColor: '#5C3D2E',
-  hat: 'cat_ears',
-  back: 'wings'
+  hat: 'cap',
+  back: 'backpack',
+  vehicle: 'none'
 };
 
 export const DEFAULT_PET: PetConfig = {

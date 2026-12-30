@@ -1,4 +1,4 @@
-import type { BackId, FurnitureId, HatId, ParkourBlockType, PetSpecies } from '../../../shared/types';
+import type { BackId, FurnitureId, HatId, ParkourBlockType, PetSpecies, VehicleId } from '../../../shared/types';
 
 export interface CatalogItem<T extends string> {
   id: T;
@@ -21,6 +21,14 @@ export const BACK_CATALOG: CatalogItem<BackId>[] = [
   { id: 'backpack', label: 'Okul Çantası', icon: '🎒', cost: 0 },
   { id: 'wings', label: 'Peri Kanadı', icon: '🧚', cost: 0 },
   { id: 'jetpack', label: 'Roket Çanta', icon: '🚀', cost: 45 }
+];
+
+export const VEHICLE_CATALOG: { id: VehicleId; label: string; icon: string; speed: number; cost: number; color: string }[] = [
+  { id: 'none', label: 'Yürüyerek', icon: '🚶', speed: 8.6, cost: 0, color: '#ffffff' },
+  { id: 'scooter', label: 'Scooter', icon: '🛴', speed: 13.5, cost: 0, color: '#FFD23F' },
+  { id: 'suv', label: 'Aile SUV', icon: '🚙', speed: 15.0, cost: 0, color: '#4D96FF' },
+  { id: 'sport', label: 'Spor Araba', icon: '🏎️', speed: 18.0, cost: 0, color: '#FF4757' },
+  { id: 'police', label: 'Polis Arabası', icon: '🚓', speed: 17.5, cost: 0, color: '#1E293B' }
 ];
 
 export const PET_CATALOG: CatalogItem<PetSpecies>[] = [

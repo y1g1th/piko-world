@@ -14,4 +14,4 @@ const game = new PikoGame(container, {
 
 hud = new HudController(hudRoot, game);
 game.emitState();
-hud.showToast('🌟 PikoWorld\'e hoş geldin! Çeşmeye zıpla, evini süsle veya Parkur Portalına gir!');
+hud.showToast('🏙️ PikoHaven RP\'ye hoş geldin! Sağ menüden arabanı çağır, kasabayı gez veya villanı süsle!');

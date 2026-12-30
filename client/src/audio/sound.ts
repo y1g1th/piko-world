@@ -96,6 +96,13 @@ class SoundEngine {
       this.playTone(n, 0.24, 'triangle', 0.16, undefined, i * 0.085);
     });
   }
+
+  horn() {
+    this.playTone(392, 0.18, 'sawtooth', 0.08);
+    this.playTone(493.88, 0.18, 'sawtooth', 0.07);
+    this.playTone(392, 0.22, 'sawtooth', 0.08, undefined, 0.22);
+    this.playTone(493.88, 0.22, 'sawtooth', 0.07, undefined, 0.22);
+  }
 }
 
 export const sound = new SoundEngine();

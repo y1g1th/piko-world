@@ -5,13 +5,14 @@ import {
   HAT_CATALOG,
   PARKOUR_BLOCK_CATALOG,
   PET_CATALOG,
-  SKIN_SWATCHES
+  SKIN_SWATCHES,
+  VEHICLE_CATALOG
 } from '../data/catalog';
-import { SAFE_CHAT_PHRASES, type EmoteType, type FurnitureId, type ParkourBlockType } from '../../../shared/types';
+import { SAFE_CHAT_PHRASES, type EmoteType, type FurnitureId, type ParkourBlockType, type VehicleId } from '../../../shared/types';
 import type { GameStateSnapshot, PikoGame } from '../engine/game';
 import { sound } from '../audio/sound';
 
-type ActiveModal = 'none' | 'wardrobe' | 'pet' | 'share';
+type ActiveModal = 'none' | 'wardrobe' | 'pet' | 'share' | 'vehicles' | 'map';
 
 export class HudController {
   private root: HTMLElement;
@@ -72,21 +73,46 @@ export class HudController {
     this.root.innerHTML = `
       <div class="top-bar">
         <div class="top-left">
-          <div class="pill-card brand-badge">🌟 PikoWorld</div>
+          <div class="pill-card brand-badge">🏙️ PikoHaven RP</div>
           <div class="pill-card">
             <span class="status-dot ${s.online ? '' : 'offline'}"></span>
-            <span>${s.online ? `Canlı Oda (${s.playerCount} Oyuncu)` : 'Keşif Modu (Yerel)'}</span>
+            <span>${s.online ? `Canlı Kasaba (${s.playerCount})` : 'Keşif Modu'}</span>
           </div>
         </div>
         <div class="top-right">
-          <div class="pill-card star-pill">⭐ <span id="star-count">${s.stars}</span> Yıldız</div>
-          <button class="btn-toy btn-white" id="btn-mute">${sound.muted ? '🔇 Sessiz' : '🔊 Ses Açık'}</button>
+          <div class="pill-card star-pill">⭐ <span id="star-count">${s.stars}</span></div>
+          <button class="btn-toy btn-white" id="btn-mute" style="padding:7px 12px;font-size:14px">${sound.muted ? '🔇' : '🔊'}</button>
         </div>
       </div>
 
       <div class="center-banner">
         ${this.renderModeBanner(s)}
         ${this.toastMsg ? `<div class="toast">${this.toastMsg}</div>` : ''}
+      </div>
+
+      <!-- Brookhaven Minimalist Right-Side Icon Sidebar -->
+      <div class="brookhaven-sidebar">
+        <button class="bh-icon-btn ${this.modal === 'vehicles' || s.vehicle !== 'none' ? 'active' : ''}" id="nav-vehicles" title="Araçlar">
+          <span class="bh-ic">🚗</span><span class="bh-lbl">Araçlar</span>
+        </button>
+        <button class="bh-icon-btn ${this.modal === 'map' ? 'active' : ''}" id="nav-map" title="Kasaba Haritası">
+          <span class="bh-ic">📍</span><span class="bh-lbl">Harita</span>
+        </button>
+        <button class="bh-icon-btn ${s.mode === 'house_edit' ? 'active' : ''}" id="nav-house" title="Villam">
+          <span class="bh-ic">🏠</span><span class="bh-lbl">Villam</span>
+        </button>
+        <button class="bh-icon-btn ${s.mode === 'parkour_play' || s.mode === 'parkour_build' ? 'active' : ''}" id="nav-parkour" title="Parkur & UGC">
+          <span class="bh-ic">🌈</span><span class="bh-lbl">Parkur</span>
+        </button>
+        <button class="bh-icon-btn ${this.modal === 'wardrobe' ? 'active' : ''}" id="nav-wardrobe" title="Avatar">
+          <span class="bh-ic">👕</span><span class="bh-lbl">Avatar</span>
+        </button>
+        <button class="bh-icon-btn ${this.modal === 'pet' ? 'active' : ''}" id="nav-pet" title="Evcil Hayvan">
+          <span class="bh-ic">🐾</span><span class="bh-lbl">Pet</span>
+        </button>
+        <button class="bh-icon-btn ${this.chatOpen ? 'active' : ''}" id="nav-chat" title="Güvenli Sohbet">
+          <span class="bh-ic">💬</span><span class="bh-lbl">Sohbet</span>
+        </button>
       </div>
 
       ${s.mode === 'house_edit' ? this.renderHouseBar(s) : ''}
@@ -100,9 +126,22 @@ export class HudController {
             ? '<b>Sol Tık:</b> Eşya Koy • <b>Shift+Tık:</b> Sil • <b>R:</b> Döndür • <b>Sağ Tık:</b> Kamera'
             : s.mode === 'parkour_build'
               ? '<b>Sol Tık:</b> Blok Koy • <b>Shift+Tık:</b> Sil • <b>Q/E:</b> Yükseklik • <b>Sağ Tık:</b> Kamera'
-              : '<b>WASD / Oklar:</b> Yürü • <b>Boşluk:</b> Zıpla • <b>Sürükle:</b> Kamera'
+              : s.vehicle !== 'none'
+                ? '<b>WASD / Oklar:</b> Sür • <b>H:</b> Korna • <b>Boşluk:</b> Zıpla • <b>Sürükle:</b> Kamera'
+                : '<b>WASD / Oklar:</b> Yürü • <b>Boşluk:</b> Zıpla • <b>Sürükle:</b> Kamera'
         }
       </div>
+
+      ${
+        s.mode === 'plaza' && s.vehicle !== 'none'
+          ? `
+        <div class="driving-dock">
+          <span>${VEHICLE_CATALOG.find((v) => v.id === s.vehicle)?.icon || '🚗'} ${VEHICLE_CATALOG.find((v) => v.id === s.vehicle)?.label || 'Araç'}</span>
+          <button class="btn-toy btn-yellow" style="padding:6px 12px;font-size:13px" id="btn-horn">📯 Korna (H)</button>
+          <button class="btn-toy btn-pink" style="padding:6px 12px;font-size:13px" id="btn-exit-car">🚶 İn</button>
+        </div>`
+          : ''
+      }
 
       ${
         s.mode === 'plaza' || s.mode === 'parkour_play'
@@ -113,15 +152,6 @@ export class HudController {
         </div>`
           : ''
       }
-
-      <div class="bottom-dock">
-        <button class="btn-toy btn-blue ${s.mode === 'plaza' ? 'active' : ''}" id="nav-plaza">🏛️ Meydan</button>
-        <button class="btn-toy btn-pink ${s.mode === 'house_edit' ? 'active' : ''}" id="nav-house">🏠 Evim</button>
-        <button class="btn-toy btn-purple ${s.mode === 'parkour_play' || s.mode === 'parkour_build' ? 'active' : ''}" id="nav-parkour">🌈 Parkur & UGC</button>
-        <button class="btn-toy btn-orange" id="nav-wardrobe">👕 Dolap</button>
-        <button class="btn-toy btn-green" id="nav-pet">🐾 Petim</button>
-        <button class="btn-toy btn-yellow ${this.chatOpen ? 'active' : ''}" id="nav-chat">💬 Sohbet</button>
-      </div>
     `;
 
     this.bindEvents();
@@ -246,6 +276,60 @@ export class HudController {
   }
 
   private renderModal(s: GameStateSnapshot): string {
+    if (this.modal === 'vehicles') {
+      return `
+        <div class="modal-backdrop" id="modal-backdrop">
+          <div class="modal-card">
+            <div class="panel-header">
+              <h3 class="panel-title">🚗 Brookhaven Garajı</h3>
+              <button class="close-btn" id="btn-close-modal">✕</button>
+            </div>
+            <label class="section-label">Kasabada sürmek için bir araç seç (Ücretsiz!)</label>
+            <div class="option-grid">
+              ${VEHICLE_CATALOG.map(
+                (v) => `<button class="option-card ${s.vehicle === v.id ? 'selected' : ''}" data-vehicle="${v.id}">
+                  <span class="icon">${v.icon}</span>${v.label}
+                </button>`
+              ).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (this.modal === 'map') {
+      const places = [
+        { id: 'square', icon: '⛲', label: 'Kasaba Meydanı' },
+        { id: 'house', icon: '🏠', label: 'Benim Villam' },
+        { id: 'hospital', icon: '🏥', label: 'Hastane' },
+        { id: 'police', icon: '🚓', label: 'Polis Merkezi' },
+        { id: 'school', icon: '🏫', label: 'Piko Okulu' },
+        { id: 'pizza', icon: '🍕', label: 'Pizza & Kafe' },
+        { id: 'bank', icon: '🏦', label: 'Şehir Bankası' },
+        { id: 'petpark', icon: '🐾', label: 'Pati Parkı' },
+        { id: 'parkour', icon: '🌈', label: 'Gökyüzü Parkuru' }
+      ];
+      return `
+        <div class="modal-backdrop" id="modal-backdrop">
+          <div class="modal-card">
+            <div class="panel-header">
+              <h3 class="panel-title">📍 Kasaba Haritası (Hızlı Git)</h3>
+              <button class="close-btn" id="btn-close-modal">✕</button>
+            </div>
+            <div class="option-grid">
+              ${places
+                .map(
+                  (p) => `<button class="option-card" data-place="${p.id}">
+                    <span class="icon">${p.icon}</span>${p.label}
+                  </button>`
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
     if (this.modal === 'wardrobe') {
       return `
         <div class="modal-backdrop" id="modal-backdrop">
@@ -364,10 +448,35 @@ export class HudController {
       this.render();
     });
 
-    q('nav-plaza')?.addEventListener('click', () => {
-      this.modal = 'none';
-      this.game.setMode('plaza');
+    q('nav-vehicles')?.addEventListener('click', () => {
+      this.modal = this.modal === 'vehicles' ? 'none' : 'vehicles';
+      this.chatOpen = false;
+      this.render();
     });
+    q('nav-map')?.addEventListener('click', () => {
+      this.modal = this.modal === 'map' ? 'none' : 'map';
+      this.chatOpen = false;
+      this.render();
+    });
+    q('btn-horn')?.addEventListener('click', () => this.game.honkHorn());
+    q('btn-exit-car')?.addEventListener('click', () => this.game.setVehicle('none'));
+
+    this.root.querySelectorAll('[data-vehicle]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const vId = (el as HTMLElement).dataset.vehicle as VehicleId;
+        this.modal = 'none';
+        this.game.setVehicle(vId);
+      });
+    });
+
+    this.root.querySelectorAll('[data-place]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const pId = (el as HTMLElement).dataset.place as Parameters<PikoGame['teleportToPlace']>[0];
+        this.modal = 'none';
+        this.game.teleportToPlace(pId);
+      });
+    });
+
     q('nav-house')?.addEventListener('click', () => {
       this.modal = 'none';
       this.chatOpen = false;

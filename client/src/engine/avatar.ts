@@ -46,99 +46,104 @@ export class AvatarMesh {
     const eyeMat = new THREE.MeshStandardMaterial({ color: '#1f2438', roughness: 0.2 });
     const cheekMat = new THREE.MeshStandardMaterial({ color: '#ff8fab', roughness: 0.8 });
 
-    // Torso (chunky rounded pill look)
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.36, 0.42, 8, 16), shirtMat);
-    torso.position.y = 1.05;
+    // Roblox Brookhaven R15-style clean modern blocky-beveled torso
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.78, 0.42), shirtMat);
+    torso.position.y = 1.08;
     torso.castShadow = true;
     this.bodyGroup.add(torso);
 
     // Belt accent
     const belt = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.37, 0.37, 0.1, 16),
-      new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 })
+      new THREE.BoxGeometry(0.76, 0.1, 0.44),
+      new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.4 })
     );
-    belt.position.y = 0.78;
+    belt.position.y = 0.74;
     this.bodyGroup.add(belt);
 
-    // Head
-    this.headGroup.position.set(0, 1.72, 0);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.42, 20, 20), skinMat);
+    // Head (classic smooth Roblox cylinder-sphere head)
+    this.headGroup.position.set(0, 1.76, 0);
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.56, 20), skinMat);
     head.castShadow = true;
     this.headGroup.add(head);
+    const headTop = new THREE.Mesh(new THREE.SphereGeometry(0.36, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), skinMat);
+    headTop.position.y = 0.28;
+    this.headGroup.add(headTop);
+    const headBot = new THREE.Mesh(new THREE.SphereGeometry(0.36, 20, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), skinMat);
+    headBot.position.y = -0.28;
+    this.headGroup.add(headBot);
 
     // Cute Eyes + White Sparkle
     for (const side of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 12), eyeMat);
-      eye.position.set(side * 0.15, 0.03, 0.38);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 12), eyeMat);
+      eye.position.set(side * 0.13, 0.04, 0.34);
       this.headGroup.add(eye);
 
       const glint = new THREE.Mesh(
-        new THREE.SphereGeometry(0.02, 8, 8),
+        new THREE.SphereGeometry(0.018, 8, 8),
         new THREE.MeshBasicMaterial({ color: '#ffffff' })
       );
-      glint.position.set(side * 0.17, 0.055, 0.42);
+      glint.position.set(side * 0.15, 0.065, 0.38);
       this.headGroup.add(glint);
 
-      const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 10), cheekMat);
+      const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 10), cheekMat);
       cheek.scale.set(1.2, 0.7, 0.5);
-      cheek.position.set(side * 0.25, -0.06, 0.34);
+      cheek.position.set(side * 0.23, -0.05, 0.3);
       this.headGroup.add(cheek);
     }
 
     // Smile
     const smile = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.018, 8, 16, Math.PI), eyeMat);
-    smile.position.set(0, -0.06, 0.38);
+    smile.position.set(0, -0.06, 0.34);
     smile.rotation.z = Math.PI;
     this.headGroup.add(smile);
 
     // Stylized Hair Cap
     const hairTop = new THREE.Mesh(
-      new THREE.SphereGeometry(0.445, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.56),
+      new THREE.SphereGeometry(0.41, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.56),
       hairMat
     );
-    hairTop.position.y = 0.03;
+    hairTop.position.y = 0.2;
     hairTop.rotation.x = -0.18;
     hairTop.castShadow = true;
     this.headGroup.add(hairTop);
 
     // Cute Hair Tuft
-    const tuft = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 12), hairMat);
-    tuft.position.set(0, 0.42, 0.18);
-    tuft.scale.set(1.2, 0.7, 1.1);
+    const tuft = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.22), hairMat);
+    tuft.position.set(0, 0.55, 0.16);
     this.headGroup.add(tuft);
 
     // Hat Mount
-    this.hatMount.position.set(0, 0.38, 0);
+    this.hatMount.position.set(0, 0.48, 0);
     this.buildHat(config.hat);
     this.headGroup.add(this.hatMount);
     this.bodyGroup.add(this.headGroup);
 
-    // Arms
-    this.leftArm.position.set(-0.46, 1.24, 0);
-    this.rightArm.position.set(0.46, 1.24, 0);
+    // Blocky-modern Roblox Arms
+    this.leftArm.position.set(-0.5, 1.38, 0);
+    this.rightArm.position.set(0.5, 1.38, 0);
     for (const armGroup of [this.leftArm, this.rightArm]) {
-      const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.3, 6, 12), shirtMat);
-      sleeve.position.y = -0.18;
+      const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.44, 0.26), shirtMat);
+      sleeve.position.y = -0.2;
       sleeve.castShadow = true;
       armGroup.add(sleeve);
 
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), skinMat);
-      hand.position.y = -0.4;
+      const hand = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.24, 0.24), skinMat);
+      hand.position.y = -0.5;
       armGroup.add(hand);
       this.bodyGroup.add(armGroup);
     }
 
-    // Legs
-    this.leftLeg.position.set(-0.17, 0.68, 0);
-    this.rightLeg.position.set(0.17, 0.68, 0);
+    // Blocky-modern Roblox Legs
+    this.leftLeg.position.set(-0.19, 0.68, 0);
+    this.rightLeg.position.set(0.19, 0.68, 0);
     for (const legGroup of [this.leftLeg, this.rightLeg]) {
-      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.28, 6, 12), pantsMat);
-      leg.position.y = -0.25;
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.56, 0.32), pantsMat);
+      leg.position.y = -0.28;
       leg.castShadow = true;
       legGroup.add(leg);
 
-      const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.34), shoeMat);
-      shoe.position.set(0, -0.52, 0.05);
+      const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.38), shoeMat);
+      shoe.position.set(0, -0.6, 0.04);
       shoe.castShadow = true;
       legGroup.add(shoe);
       this.bodyGroup.add(legGroup);
@@ -283,7 +288,7 @@ export class AvatarMesh {
     this.chatHideAt = performance.now() + 4500;
   }
 
-  public update(dt: number, isMoving: boolean, isJumping: boolean) {
+  public update(dt: number, isMoving: boolean, isJumping: boolean, inCar = false) {
     this.animTime += dt;
 
     if (this.chatSprite && performance.now() > this.chatHideAt) {
@@ -293,6 +298,18 @@ export class AvatarMesh {
 
     if (this.currentEmote !== 'none' && performance.now() > this.emoteEndAt) {
       this.currentEmote = 'none';
+    }
+
+    if (inCar) {
+      this.bodyGroup.position.y = 0.25;
+      this.bodyGroup.rotation.z = 0;
+      this.leftLeg.rotation.x = -1.35;
+      this.rightLeg.rotation.x = -1.35;
+      this.leftArm.rotation.x = -1.05;
+      this.rightArm.rotation.x = -1.05;
+      this.leftArm.rotation.z = -0.1;
+      this.rightArm.rotation.z = 0.1;
+      return;
     }
 
     // Wings gentle flap

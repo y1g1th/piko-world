@@ -7,14 +7,14 @@ import { Schema, MapSchema, type } from '@colyseus/schema';
 
 const SAFE_PHRASE_MAP: Record<string, string> = {
   hi: '👋 Selam arkadaşlar!',
-  play_together: '🎮 Birlikte oynayalım mı?',
-  come_house: '🏠 Evime gelin!',
+  play_together: '🚗 Arabama bin, gezelim!',
+  come_house: '🏠 Villama gelin!',
   nice_house: '✨ Evin harika olmuş!',
   race_parkour: '🏃 Parkurda yarışalım!',
   cute_pet: '🐾 Evcil hayvanın çok tatlı!',
-  dance_party: '💃 Dans partisi başlasın!',
+  dance_party: '🍕 Pizza Kafede buluşalım!',
   good_job: '🌟 Süpersin, harika!',
-  wait_me: '🚀 Bekle, geliyorum!',
+  wait_me: '🚓 Polis devriyesi başlıyor!',
   building: '🧱 Yeni parkur inşa ediyorum!',
   yay_win: '🎉 Başardım! Yaşasın!'
 };

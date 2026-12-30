@@ -84,7 +84,40 @@ export class MultiplayerClient {
   public weather: WeatherId = 'sunny';
   public timePreset: TimePreset = 'day';
 
+  public activeServerUrl = '';
+
   private lastSend = 0;
+
+  public normalizeServerUrl(raw: string): string | null {
+    const trimmed = raw.trim().replace(/\/+$/, '');
+    if (!trimmed) return null;
+    if (/^wss?:\/\//i.test(trimmed)) return trimmed;
+    if (/^https:\/\//i.test(trimmed)) return trimmed.replace(/^https:\/\//i, 'wss://');
+    if (/^http:\/\//i.test(trimmed)) return trimmed.replace(/^http:\/\//i, 'ws://');
+    if (/^(localhost|127\.0\.0\.1|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(trimmed)) {
+      return `ws://${trimmed}`;
+    }
+    return `wss://${trimmed}`;
+  }
+
+  public setCustomServerUrl(raw: string): string | null {
+    const normalized = this.normalizeServerUrl(raw);
+    try {
+      if (normalized) localStorage.setItem('piko_mp_url', normalized);
+      else localStorage.removeItem('piko_mp_url');
+    } catch {
+      // ignore storage errors
+    }
+    return normalized;
+  }
+
+  public getSavedCustomServerUrl(): string {
+    try {
+      return localStorage.getItem('piko_mp_url')?.trim() || '';
+    } catch {
+      return '';
+    }
+  }
 
   private readRoomCodeFromUrl(): string {
     try {
@@ -104,24 +137,35 @@ export class MultiplayerClient {
       return null;
     }
 
-    const envUrl = import.meta.env.VITE_MP_SERVER_URL?.trim();
-    if (envUrl) {
-      return envUrl;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const querySrv = params.get('server');
+      if (querySrv) {
+        const norm = this.normalizeServerUrl(querySrv);
+        if (norm) return norm;
+      }
+    } catch {
+      // ignore
     }
 
     try {
       const storedUrl = localStorage.getItem('piko_mp_url')?.trim();
       if (storedUrl) {
-        return storedUrl;
+        return this.normalizeServerUrl(storedUrl);
       }
     } catch {
       // Ignore storage access errors in restricted WebViews
     }
 
+    const envUrl = import.meta.env.VITE_MP_SERVER_URL?.trim();
+    if (envUrl) {
+      return this.normalizeServerUrl(envUrl);
+    }
+
     const isNativeCapacitor = Boolean(
       (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
     );
-    const { protocol, hostname } = window.location;
+    const { protocol, hostname, port, host } = window.location;
     const isStandaloneProtocol = protocol === 'file:' || protocol === 'capacitor:' || protocol === 'app:';
     const isCapacitorHttpsLocal = protocol === 'https:' && (hostname === 'localhost' || hostname === '127.0.0.1');
 
@@ -135,7 +179,13 @@ export class MultiplayerClient {
       return null;
     }
 
-    return (protocol === 'https:' ? 'wss://' : 'ws://') + hostname + ':2567';
+    const wsProto = protocol === 'https:' ? 'wss://' : 'ws://';
+    // Local Vite dev server runs on 5290 while Colyseus dev runs on 2567
+    if (port === '5290') {
+      return `${wsProto}${hostname}:2567`;
+    }
+    // Unified production server (Render / Railway / Fly.io / Docker / Tunnel) serves Web + WS on same host!
+    return `${wsProto}${host}`;
   }
 
   private snapshotPlayer(raw: Record<string, unknown>, fallbackSessionId: string): RemotePlayerSnapshot {
@@ -191,6 +241,7 @@ export class MultiplayerClient {
     this.roomCode = normalizedCode;
 
     const wsUrl = this.resolveServerUrl();
+    this.activeServerUrl = wsUrl || '';
     if (!wsUrl) {
       if (seq !== this.connectSeq) return false;
       this.connected = false;
@@ -226,11 +277,13 @@ export class MultiplayerClient {
         () => {}
       );
 
+      const isRemoteCloud = /^wss:\/\//i.test(wsUrl) && !/localhost|127\.0\.0\.1/i.test(wsUrl);
+      const timeoutMs = isRemoteCloud ? 6500 : 2500;
       const timeoutPromise = new Promise<never>((_resolve, reject) => {
         timerId = setTimeout(() => {
           timedOut = true;
           reject(new Error('Multiplayer connection timeout'));
-        }, 2500);
+        }, timeoutMs);
       });
 
       const room = await Promise.race([joinPromise, timeoutPromise]);

@@ -185,6 +185,7 @@ export interface GameStateSnapshot {
   connectionMode: ConnectionMode;
   playerCount: number;
   roomCode: string;
+  serverUrl: string;
   myPlotId: ValidPlotId;
   plots: PlotSnapshot[];
   ridingDriverId: string;
@@ -1851,6 +1852,28 @@ export class PikoGame {
       });
   }
 
+  public setServerUrl(rawUrl: string) {
+    const saved = this.net.setCustomServerUrl(rawUrl);
+    if (this.ridingDriverId !== '') this.exitPassengerSeat(true);
+    this.partyBanner = null;
+    this.partyBannerTimer = 0;
+    if (!saved) {
+      this.notify('🔄 Sunucu adresi varsayılana sıfırlandı...');
+    } else {
+      this.notify(`🌐 Canlı sunucuya bağlanılıyor: ${saved}`);
+    }
+    this.net
+      .switchRoom(this.net.roomCode, this.avatarConfig, this.petConfig, this.world.houses.currentPlayerStyle)
+      .then((ok) => {
+        if (ok) {
+          this.notify(`✅ Canlı sunucuya bağlandın! (${formatRoomCode(this.net.roomCode)})`);
+        } else if (saved) {
+          this.notify('⚠️ Sunucu şu an ulaşılamıyor — adresi kontrol et veya tekrar dene.');
+        }
+        this.emitState();
+      });
+  }
+
   public teleportToPlayer(sessionId: string) {
     const target = this.remotePlayers.get(sessionId);
     if (!target) return;
@@ -3096,6 +3119,7 @@ export class PikoGame {
       connectionMode: this.net.connectionMode,
       playerCount: this.net.playerCount,
       roomCode: this.net.roomCode || ROOM_CODE_PUBLIC,
+      serverUrl: this.net.getSavedCustomServerUrl() || this.net.activeServerUrl,
       myPlotId: this.myPlotId,
       plots: this.getPlotsArray(),
       ridingDriverId: this.ridingDriverId,

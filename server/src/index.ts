@@ -1,4 +1,6 @@
+import fs from 'fs';
 import http from 'http';
+import path from 'path';
 import express from 'express';
 import cors from 'cors';
 import { Server, Room, Client } from 'colyseus';
@@ -773,11 +775,31 @@ class HubRoom extends Room<HubState> {
 }
 
 const PORT = Number(process.env.PORT) || 2567;
+const HOST = process.env.HOST || '0.0.0.0';
+const SERVER_STARTED_AT = Date.now();
 const app = express();
 app.use(cors());
 app.get('/health', (_req, res) => {
-  res.json({ status: 'ok', game: 'PikoHaven RP Hub' });
+  res.json({
+    status: 'ok',
+    game: 'PikoHaven RP Hub',
+    uptimeSec: Math.round((Date.now() - SERVER_STARTED_AT) / 1000),
+    version: '1.0.0'
+  });
 });
+
+// Unified production hosting: serve built client/dist on the exact same domain & port!
+const distCandidates = [
+  path.resolve(__dirname, '../../../../client/dist'), // compiled server/dist/server/src/index.js
+  path.resolve(__dirname, '../../../client/dist'),
+  path.resolve(__dirname, '../../client/dist'), // tsx server/src/index.ts
+  path.resolve(process.cwd(), 'client/dist'),
+  path.resolve(process.cwd(), '../client/dist')
+];
+const clientDistDir = distCandidates.find((dir) => fs.existsSync(path.join(dir, 'index.html')));
+if (clientDistDir) {
+  app.use(express.static(clientDistDir, { maxAge: '1h', index: 'index.html' }));
+}
 
 const httpServer = http.createServer(app);
 const gameServer = new Server({
@@ -786,6 +808,23 @@ const gameServer = new Server({
 
 gameServer.define('piko_hub', HubRoom).filterBy(['roomCode']);
 
-httpServer.listen(PORT, () => {
-  console.log(`🌟 PikoHaven RP Multiplayer Sunucusu çalışıyor: ws://localhost:${PORT}`);
+if (clientDistDir) {
+  const indexHtml = path.join(clientDistDir, 'index.html');
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/matchmake') || req.path === '/health') return next();
+    res.sendFile(indexHtml);
+  });
+}
+
+httpServer.listen(PORT, HOST, () => {
+  console.log(`🌟 PikoHaven RP Canlı Sunucu çalışıyor: http://${HOST}:${PORT}`);
+  if (clientDistDir) {
+    console.log(`📦 Web istemci yayında: ${clientDistDir}`);
+  }
 });
+
+const shutdown = () => {
+  void gameServer.gracefullyShutdown(false).finally(() => process.exit(0));
+};
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);

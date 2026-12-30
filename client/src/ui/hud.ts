@@ -77,6 +77,7 @@ export class HudController {
   private villaStylePopoverOpen = false;
   private housePresetPopoverOpen = false;
   private storyExpanded = false;
+  private serverCfgOpen = false;
   private rotateTipDismissed = readRotateTipSeen();
 
   private phoneTab: 'roles' | 'stories' | 'town' | 'apps' = 'roles';
@@ -1469,12 +1470,32 @@ export class HudController {
             <span class="town-room-pill">🌐 Oda: ${this.escapeHtml(formatRoomCode(s.roomCode))}</span>
             <span class="town-online-badge ${s.connectionMode === 'online' ? 'online' : ''}">${onlineBadge}</span>
           </div>
-          ${
-            isPrivateRoom
-              ? `<button class="btn-toy btn-white town-copy-btn" id="btn-copy-room-code">📋 Kopyala</button>`
-              : ''
-          }
+          <div style="display:flex;gap:5px;align-items:center">
+            ${
+              isPrivateRoom
+                ? `<button class="btn-toy btn-white town-copy-btn" id="btn-copy-room-code">📋 Kopyala</button>`
+                : ''
+            }
+            <button class="btn-toy btn-white town-copy-btn" id="btn-toggle-server-cfg" title="Canlı sunucu adresi">⚙️ Sunucu</button>
+          </div>
         </div>
+        ${
+          this.serverCfgOpen
+            ? `<div class="town-server-row">
+                <input
+                  class="text-input town-code-input"
+                  id="input-server-url"
+                  type="url"
+                  autocomplete="off"
+                  spellcheck="false"
+                  value="${this.escapeHtml(s.serverUrl || '')}"
+                  placeholder="https://pikohaven-rp.onrender.com"
+                />
+                <button class="btn-toy btn-green modal-action-btn" id="btn-save-server-url">🔌 Bağlan</button>
+                <button class="btn-toy btn-white modal-action-btn" id="btn-reset-server-url" title="Varsayılana dön">🔄</button>
+              </div>`
+            : ''
+        }
         <div class="town-room-form">
           <input
             class="text-input town-code-input"
@@ -1766,6 +1787,22 @@ export class HudController {
           this.game.claimPlot(plotId);
         }
       });
+    });
+    q('btn-toggle-server-cfg')?.addEventListener('click', () => {
+      this.serverCfgOpen = !this.serverCfgOpen;
+      sound.click();
+      this.render();
+    });
+    q('btn-save-server-url')?.addEventListener('click', () => {
+      const inp = document.getElementById('input-server-url') as HTMLInputElement | null;
+      const val = inp?.value.trim() || '';
+      inp?.blur();
+      this.serverCfgOpen = false;
+      this.game.setServerUrl(val);
+    });
+    q('btn-reset-server-url')?.addEventListener('click', () => {
+      this.serverCfgOpen = false;
+      this.game.setServerUrl('');
     });
     this.root.querySelectorAll('[data-plot-go]').forEach((el) => {
       el.addEventListener('click', () => {

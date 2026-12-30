@@ -3147,3 +3147,15 @@ body.is-touch .side-panel-body {
   overscroll-behavior: contain;
   touch-action: pan-y;
 }
+
+.town-server-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1.5px dashed #93c5fd;
+}

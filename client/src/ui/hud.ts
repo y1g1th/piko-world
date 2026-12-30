@@ -636,7 +636,7 @@ export class HudController {
 
     q('btn-galakxy-preset')?.addEventListener('click', () => {
       this.game.updateAvatar({
-        shirtColor: '#1E1B2E',
+        shirtColor: '#312A48',
         pantsColor: '#C084FC',
         hairColor: '#C8A2FF',
         hairStyle: 'space_buns',

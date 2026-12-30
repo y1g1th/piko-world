@@ -70,7 +70,7 @@ export const AI_DIRECTOR_CHALLENGES: AiChallenge[] = [
     title: '💜 Galakxy Gotik-Tatlı Moda Günü!',
     quote: 'Büyük Moda Direktörün konuşuyor! Bugün lila örgülü saç, ters şapka, pembe gözlük ve şişen sakız takıp Canavar Kamyonla kasabayı turluyorsun!',
     outfit: {
-      shirtColor: '#1E1B2E',
+      shirtColor: '#312A48',
       pantsColor: '#C084FC',
       hairColor: '#C8A2FF',
       hairStyle: 'space_buns',

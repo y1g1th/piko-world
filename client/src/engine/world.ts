@@ -712,7 +712,9 @@ export class PlazaWorld {
           skinColor: '#FFE0C8',
           shirtColor: '#ffffff',
           pantsColor: '#38bdf8',
-          hairColor: '#3B2820',
+          hairColor: '#5C3D2E',
+          hairStyle: 'space_buns',
+          glasses: true,
           hat: 'none',
           back: 'backpack',
           heldItem: 'medkit'
@@ -724,10 +726,12 @@ export class PlazaWorld {
           name: 'Şef Lina 🍕',
           skinColor: '#FFD5B4',
           shirtColor: '#ef4444',
-          pantsColor: '#27304d',
-          hairColor: '#8D5524',
+          pantsColor: '#FF6B9D',
+          hairColor: '#C8A2FF',
+          hairStyle: 'space_buns',
+          bubblegum: true,
           hat: 'cat_ears',
-          back: 'none',
+          back: 'wings',
           heldItem: 'pizza'
         },
         home: [22, 19]

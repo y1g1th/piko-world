@@ -18,6 +18,7 @@ import {
   type VehicleId
 } from '../../../shared/types';
 import type { GameStateSnapshot, PikoGame } from '../engine/game';
+import { VILLA_STYLE_CATALOG, type VillaStyleId } from '../engine/houses';
 import { sound } from '../audio/sound';
 
 type ActiveModal = 'none' | 'wardrobe' | 'pet' | 'share' | 'vehicles' | 'map' | 'bag';
@@ -216,9 +217,12 @@ export class HudController {
     }
     if (s.mode === 'house_edit') {
       return `
-        <div class="mode-chip">
-          <span>🏠 Rüya Ev Tasarımcısı</span>
-          <button class="btn-toy btn-green" style="padding:5px 14px;font-size:13px" id="btn-done-house">✅ Kaydet & Çık</button>
+        <div class="mode-chip" style="flex-wrap:wrap;justify-content:center;gap:8px">
+          <span>🏠 Lüks Villa Tasarımcısı</span>
+          ${VILLA_STYLE_CATALOG.map(
+            (v) => `<button class="btn-toy ${s.villaStyle === v.id ? 'btn-blue active' : 'btn-white'}" style="padding:5px 11px;font-size:12.5px" data-villa-style="${v.id}">${v.icon} ${v.label}</button>`
+          ).join('')}
+          <button class="btn-toy btn-green" style="padding:5px 13px;font-size:13px" id="btn-done-house">✅ Kaydet & Çık</button>
         </div>
       `;
     }
@@ -604,6 +608,12 @@ export class HudController {
     q('btn-toggle-play')?.addEventListener('click', () => this.game.setMode('parkour_play'));
     q('btn-restart-run')?.addEventListener('click', () => this.game.setMode('parkour_play'));
     q('btn-done-house')?.addEventListener('click', () => this.game.setMode('plaza'));
+    this.root.querySelectorAll('[data-villa-style]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const style = (el as HTMLElement).dataset.villaStyle as VillaStyleId;
+        this.game.setVillaStyle(style);
+      });
+    });
     q('btn-share-parkour')?.addEventListener('click', () => {
       this.modal = 'share';
       this.render();

@@ -23,9 +23,9 @@ export class HouseSystem {
   constructor() {
     this.data = this.load();
 
-    // Grid overlay shown only in edit mode
-    this.gridHelper = new THREE.GridHelper(10, 20, '#ff5d9e', '#ffc2d4');
-    this.gridHelper.position.set(HOME_CENTER.x, 0.25, HOME_CENTER.z);
+    // Grid overlay shown only in edit mode (sits flush on Blender luxury villa hardwood floor!)
+    this.gridHelper = new THREE.GridHelper(9.5, 19, '#3b82f6', '#93c5fd');
+    this.gridHelper.position.set(HOME_CENTER.x - 1.5, 0.48, HOME_CENTER.z + 1.2);
     this.gridHelper.visible = false;
     this.group.add(this.gridHelper);
 
@@ -35,7 +35,7 @@ export class HouseSystem {
       new THREE.MeshBasicMaterial({ visible: false })
     );
     this.editPlane.rotation.x = -Math.PI / 2;
-    this.editPlane.position.set(HOME_CENTER.x, 0.24, HOME_CENTER.z);
+    this.editPlane.position.set(HOME_CENTER.x - 1.5, 0.46, HOME_CENTER.z + 1.2);
     this.group.add(this.editPlane);
 
     this.ghostGroup.visible = false;
@@ -105,11 +105,11 @@ export class HouseSystem {
     const hits = raycaster.intersectObject(this.editPlane);
     if (hits.length > 0) {
       const p = hits[0].point;
-      const localX = Math.round((p.x - HOME_CENTER.x) * 2) / 2;
-      const localZ = Math.round((p.z - HOME_CENTER.z) * 2) / 2;
+      const localX = Math.round((p.x - (HOME_CENTER.x - 1.5)) * 2) / 2;
+      const localZ = Math.round((p.z - (HOME_CENTER.z + 1.2)) * 2) / 2;
       const clampedX = Math.max(-4.2, Math.min(4.2, localX));
       const clampedZ = Math.max(-4.2, Math.min(4.2, localZ));
-      this.ghostGroup.position.set(HOME_CENTER.x + clampedX, 0.23, HOME_CENTER.z + clampedZ);
+      this.ghostGroup.position.set(HOME_CENTER.x - 1.5 + clampedX, 0.46, HOME_CENTER.z + 1.2 + clampedZ);
       this.ghostGroup.visible = true;
     } else {
       this.ghostGroup.visible = false;
@@ -139,8 +139,8 @@ export class HouseSystem {
     const hits = raycaster.intersectObject(this.editPlane);
     if (hits.length > 0 && this.data.items.length < 60) {
       const p = hits[0].point;
-      const localX = Math.max(-4.2, Math.min(4.2, Math.round((p.x - HOME_CENTER.x) * 2) / 2));
-      const localZ = Math.max(-4.2, Math.min(4.2, Math.round((p.z - HOME_CENTER.z) * 2) / 2));
+      const localX = Math.max(-4.2, Math.min(4.2, Math.round((p.x - (HOME_CENTER.x - 1.5)) * 2) / 2));
+      const localZ = Math.max(-4.2, Math.min(4.2, Math.round((p.z - (HOME_CENTER.z + 1.2)) * 2) / 2));
       const newItem: HouseItem = {
         id: 'hi_' + Math.random().toString(36).slice(2, 8),
         assetId: this.selectedAsset,
@@ -170,7 +170,7 @@ export class HouseSystem {
 
     for (const item of this.data.items) {
       const mesh = this.createFurnitureMesh(item.assetId, item.color, false);
-      mesh.position.set(HOME_CENTER.x + item.pos[0], 0.22 + item.pos[1], HOME_CENTER.z + item.pos[2]);
+      mesh.position.set(HOME_CENTER.x - 1.5 + item.pos[0], 0.46 + item.pos[1], HOME_CENTER.z + 1.2 + item.pos[2]);
       mesh.rotation.y = item.rotY;
       mesh.userData.houseItemId = item.id;
       this.group.add(mesh);

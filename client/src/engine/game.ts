@@ -16,6 +16,7 @@ import { VehicleMesh } from './vehicle';
 import { AtmosphereSystem, type TimePreset } from './atmosphere';
 import { getTownTextures } from './textures';
 import type { InteractableStation } from './interiors';
+import { VILLA_STYLE_CATALOG, type VillaStyleId } from './houses';
 import {
   BANK_POS,
   HOME_CENTER,
@@ -60,6 +61,7 @@ export interface GameStateSnapshot {
   avatar: AvatarConfig;
   pet: PetConfig;
   vehicle: VehicleId;
+  villaStyle: VillaStyleId;
   heldItem: HeldItemId;
   flashlightOn: boolean;
   timePreset: TimePreset;
@@ -440,11 +442,11 @@ export class PikoGame {
       this.notify('🏙️ Brookhaven Kasaba Meydanındasın!');
     } else if (newMode === 'house_edit') {
       this.setVehicle('none', true);
-      this.playerPos.set(HOME_CENTER.x, 0.22, HOME_CENTER.z + 5.8);
-      this.camYaw = 0;
+      this.playerPos.set(HOME_CENTER.x + 8.5, 0.22, HOME_CENTER.z);
+      this.camYaw = Math.PI / 2;
       this.camPitch = 0.85;
-      this.camDist = 15;
-      this.notify('🏠 Modern Villa Dekorasyonu! Tıkla yerleştir, R ile döndür, Sağ Tık ile kamerayı çevir.');
+      this.camDist = 16.5;
+      this.notify('🏠 Lüks Villa Tasarımcısı! Üstten ev stilini seç veya mobilya yerleştir (R: Döndür).');
     } else if (newMode === 'parkour_play') {
       this.setVehicle('none', true);
       this.parkour.startRun();
@@ -488,6 +490,15 @@ export class PikoGame {
   public honkHorn() {
     sound.horn();
     this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.2, 0)), '#ffd23f', 8);
+  }
+
+  public setVillaStyle(style: VillaStyleId) {
+    this.world.houses.mountPlayerVilla(style);
+    const meta = VILLA_STYLE_CATALOG.find((x) => x.id === style);
+    sound.victory();
+    this.spawnBurst(HOME_CENTER.clone().add(new THREE.Vector3(0, 3.5, 0)), '#ffd23f', 26, true);
+    this.notify(`${meta?.icon || '🏠'} ${meta?.label || 'Yeni Villa'} arsana kuruldu!`);
+    this.emitState();
   }
 
   public setTimePreset(preset: TimePreset) {
@@ -646,7 +657,7 @@ export class PikoGame {
 
     const map: Record<string, { pos: THREE.Vector3; msg: string }> = {
       square: { pos: new THREE.Vector3(TOWN_CENTER.x, 0.16, 11), msg: '⛲ Kasaba Meydanına ışınlandın!' },
-      house: { pos: new THREE.Vector3(HOME_CENTER.x + 8, 0.16, HOME_CENTER.z), msg: '🏠 Modern Villanın önündesin!' },
+      house: { pos: new THREE.Vector3(HOME_CENTER.x + 12.5, 0.16, HOME_CENTER.z), msg: '🏠 Blender Lüks Villanın önündesin!' },
       hospital: { pos: new THREE.Vector3(HOSPITAL_POS.x, 0.16, HOSPITAL_POS.z + 8.5), msg: '🏥 Hastane kapısındasın — içeri yürü!' },
       police: { pos: new THREE.Vector3(POLICE_POS.x, 0.16, POLICE_POS.z + 8.5), msg: '🚓 Polis Merkezi kapısındasın — içeri yürü!' },
       school: { pos: new THREE.Vector3(SCHOOL_POS.x, 0.16, SCHOOL_POS.z + 13), msg: '🏫 Piko Okulu önündesin!' },
@@ -775,6 +786,7 @@ export class PikoGame {
       avatar: { ...this.avatarConfig },
       pet: { ...this.petConfig },
       vehicle: this.currentVehicle,
+      villaStyle: this.world.houses.currentPlayerStyle,
       heldItem: this.avatarConfig.heldItem || 'none',
       flashlightOn: Boolean(this.avatarConfig.flashlightOn),
       timePreset: this.atmosphere.getCurrentPreset(),
@@ -1011,7 +1023,7 @@ export class PikoGame {
     );
     const nf = this.atmosphere.nightFactor;
 
-    this.world.update(dt, this.playerPos, nf);
+    this.world.update(dt, this.playerPos, nf, this.mode === 'house_edit');
     this.parkour.update(dt);
     this.updatePlayerMovement(dt);
     this.playerVehicle.setNightFactor(nf);

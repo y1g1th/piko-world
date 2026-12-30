@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { AvatarMesh } from './avatar';
 import { InteriorSystem } from './interiors';
+import { BlenderHouseManager } from './houses';
 import { getTownTextures } from './textures';
 import type { StreetLampRef } from './atmosphere';
 import type { AvatarConfig } from '../../../shared/types';
@@ -49,6 +50,7 @@ export const BANK_POS = new THREE.Vector3(-28, 0, 28);
 export class PlazaWorld {
   public readonly group = new THREE.Group();
   public readonly interiors = new InteriorSystem();
+  public readonly houses = new BlenderHouseManager(HOME_CENTER);
   public readonly fountainPads: FountainPad[] = [];
   public readonly stars: CollectibleStar[] = [];
   public readonly npcs: NpcNeighbor[] = [];
@@ -63,6 +65,7 @@ export class PlazaWorld {
 
   constructor() {
     this.group.add(this.interiors.group);
+    this.group.add(this.houses.group);
     this.buildBrookhavenTerrainAndRoads();
     this.buildTownSquareFountain();
     this.buildOuterTownBuildings();
@@ -418,95 +421,28 @@ export class PlazaWorld {
     const tex = getTownTextures();
     const g = new THREE.Group();
 
-    const driveway = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.12, 4.6), tex.sidewalk);
-    driveway.position.set(HOME_CENTER.x + 9.6, 0.05, HOME_CENTER.z);
+    // Paved Concrete Driveway connecting Player's Blender Luxury Villa cleanly to West Avenue!
+    const driveway = new THREE.Mesh(new THREE.BoxGeometry(10.0, 0.12, 6.2), tex.sidewalk);
+    driveway.position.set(HOME_CENTER.x + 10.2, 0.05, HOME_CENTER.z + 2.8);
     driveway.receiveShadow = true;
     g.add(driveway);
 
-    // Textured Hardwood Modern Living Room Floor
-    const floor = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.22, 10.5), tex.woodFloor);
-    floor.position.set(HOME_CENTER.x, 0.12, HOME_CENTER.z);
-    floor.receiveShadow = true;
-    g.add(floor);
+    // Neighbor Estate Driveways along North & South Main Streets
+    const nwDrive = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.12, 6.4), tex.sidewalk);
+    nwDrive.position.set(-42.5, 0.05, -20.5);
+    nwDrive.receiveShadow = true;
+    g.add(nwDrive);
 
-    const darkTrim = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.45 });
-    const woodSlat = new THREE.MeshStandardMaterial({ color: '#b47849', roughness: 0.65 });
+    const swDrive = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.12, 6.4), tex.sidewalk);
+    swDrive.position.set(-48, 0.05, 20.5);
+    swDrive.receiveShadow = true;
+    g.add(swDrive);
 
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(10.6, 4.6, 0.42), tex.stuccoWhite);
-    backWall.position.set(HOME_CENTER.x, 2.4, HOME_CENTER.z - 5.15);
-    backWall.castShadow = true;
-    backWall.receiveShadow = true;
-    g.add(backWall);
-
-    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.42, 4.6, 10.6), tex.stuccoWhite);
-    leftWall.position.set(HOME_CENTER.x - 5.15, 2.4, HOME_CENTER.z);
-    leftWall.castShadow = true;
-    leftWall.receiveShadow = true;
-    g.add(leftWall);
-
-    const accent = new THREE.Mesh(new THREE.BoxGeometry(3.2, 4.4, 0.48), woodSlat);
-    accent.position.set(HOME_CENTER.x - 3.3, 2.4, HOME_CENTER.z - 5.15);
-    g.add(accent);
-
-    const windowGlass = new THREE.Mesh(new THREE.BoxGeometry(4.8, 2.6, 0.48), tex.windowMat);
-    windowGlass.position.set(HOME_CENTER.x + 1.8, 2.5, HOME_CENTER.z - 5.15);
-    g.add(windowGlass);
-
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.55, 2.8), darkTrim);
-    roof.position.set(HOME_CENTER.x, 4.85, HOME_CENTER.z - 4.1);
-    roof.castShadow = true;
-    g.add(roof);
-
-    // Backyard Turquoise Pool
-    const poolDeck = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.18, 4.6), tex.sidewalk);
-    poolDeck.position.set(HOME_CENTER.x, 0.09, HOME_CENTER.z + 8.4);
-    g.add(poolDeck);
-
-    const poolWater = new THREE.Mesh(
-      new THREE.BoxGeometry(5.6, 0.2, 3.4),
-      new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#0ea5e9', emissiveIntensity: 0.28, roughness: 0.12 })
-    );
-    poolWater.position.set(HOME_CENTER.x, 0.11, HOME_CENTER.z + 8.4);
-    g.add(poolWater);
-
-    const sign = this.createSignMesh('🏠 BENİM VİLLAM', '#3b82f6');
-    sign.position.set(HOME_CENTER.x + 6.2, 2.0, HOME_CENTER.z + 4.4);
+    // Crisp Brookhaven Estate Yard Signpost
+    const sign = this.createSignMesh('🏠 BENİM VİLLAM', '#2563eb');
+    sign.position.set(HOME_CENTER.x + 7.2, 2.0, HOME_CENTER.z - 6.6);
     g.add(sign);
 
-    this.addModernNeighborVilla(-50, -16, tex.stuccoWhite, '#334155');
-    this.addModernNeighborVilla(-50, 16, tex.stuccoCream, '#475569');
-
-    this.group.add(g);
-  }
-
-  private addModernNeighborVilla(x: number, z: number, wallMat: THREE.Material, accentColor: string) {
-    const tex = getTownTextures();
-    const g = new THREE.Group();
-    const accMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.45 });
-
-    const floor1 = new THREE.Mesh(new THREE.BoxGeometry(9, 4.2, 8), wallMat);
-    floor1.position.y = 2.1;
-    floor1.castShadow = true;
-    g.add(floor1);
-
-    const floor2 = new THREE.Mesh(new THREE.BoxGeometry(6.8, 3.8, 7.2), wallMat);
-    floor2.position.set(-0.8, 6.0, 0);
-    floor2.castShadow = true;
-    g.add(floor2);
-
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.4, 8), accMat);
-    roof.position.set(-0.8, 8.1, 0);
-    g.add(roof);
-
-    const garage = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.6, 3.2), new THREE.MeshStandardMaterial({ color: '#cbd5e1' }));
-    garage.position.set(4.55, 1.3, 1.8);
-    g.add(garage);
-
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.2, 3.6), tex.windowMat);
-    glass.position.set(2.65, 6.0, 0);
-    g.add(glass);
-
-    g.position.set(x, 0, z);
     this.group.add(g);
   }
 
@@ -871,11 +807,13 @@ export class PlazaWorld {
     return g;
   }
 
-  public update(dt: number, playerPos: THREE.Vector3, nightFactor: number) {
+  public update(dt: number, playerPos: THREE.Vector3, nightFactor: number, houseEditMode = false) {
     this.animTime += dt;
 
     // Update Enterable Buildings (doors, roof cutaway, interior lights, beacons)
     this.interiors.update(dt, playerPos, nightFactor);
+    // Update Blender-Crafted Luxury Houses (roof cutaway + warm architectural night lighting)
+    this.houses.update(playerPos, nightFactor, houseEditMode);
 
     // Deterministic Synchronized Traffic Lights (8s cycle)
     const phase = Math.floor(this.animTime / 5) % 3;

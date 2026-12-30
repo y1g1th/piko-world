@@ -1,26 +1,27 @@
-# 🌟 PikoWorld — 3D Sosyal Dünya & UGC Oyun Prototipi (MVP v0.1)
+# 🏙️ PikoHaven RP — 3D Sosyal Kasaba, 8 Portal Dünyası & Çok Oyunculu RP
 
-**Roblox**'un kullanıcı üretimi mini oyun (UGC) özgürlüğü ile **PK XD**'nin sıcak, çocuk ve aile dostu (6–12 yaş) sosyal mahalle atmosferini birleştiren Web-First 3D oyun prototipi.
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/y1g1th/piko-world)
 
-## Özellikler (v0.1 MVP)
-- **🏛️ Piko Meydanı (Sosyal Hub):** Etkileşimli Müzikli Çeşme, Pati Parkı, Günün Üreticisi Sahnesi, toplanabilir Yıldızlar ve neşeli komşu NPC'ler.
-- **👕 Modüler Stilize Avatar:** Ten/kıyafet renkleri, şapkalar (Kedi Kulağı, Taç, Uzay Kaskı, Büyücü), sırt aksesuarları (Peri Kanadı, Roket Çanta) ve animasyonlu ifadeler.
-- **🐾 Evcil Hayvan (Pet) Yoldaşı:** Kedi, Köpek, Tavşan, Ejderha — peşinden zıplayarak gelir, sevip besledikçe Neşe kazanıp 3 aşamada evrimleşir.
-- **🛡️ Çocuk Güvenli Sohbet (6–12 Yaş):** Sunucu tarafında beyaz liste (whitelist) korumalı, bağlamsal güvenli sohbet ve 3D konuşma balonları + emote çarkı.
-- **🏠 Rüya Ev Dekorasyon Editörü:** 0.5m grid-snap yerleşim, döndürme, renk seçimi, çalışan ev trambolini ve JSON kayıt.
-- **🌈 Gökkuşağı Parkuru & No-Code UGC Atölyesi:** Tek tıkla `OYNA ⇄ İNŞA ET`, trambolinler, hareketli platformlar, kontrol noktaları, bitiş konfetisi ve arkadaşla paylaşım kodu.
-- **🌐 Colyseus Multiplayer Sunucusu:** Aynı odada gerçek zamanlı çok oyunculu senkronizasyon (sunucu kapalıysa otomatik yerel keşif modunda çalışır).
+**Roblox Brookhaven** ve **PK XD**'den ilham alan, 8–12 yaş çocuk dostu 3D sosyal kasaba, çoklu villa dekorasyonu, 8 farklı portal mini-dünyası ve çapraz platform (**PC Web + Android APK**) gerçek zamanlı çok oyunculu oyun!
 
-## Çalıştırma
+## ✨ Öne Çıkan Özellikler
+- **🏡 8 Adet Sahiplenilebilir Villa Arsası (`#01–#08`) & 5 Villa Stili:** Altın Malikâne (2K), Modern Villa (2K), Galakxy Kromi (2K), Coquette Banliyö, Kraliyet Malikânesi; 3 tek tık hazır oda + 60 eşyalık 3D dekorasyon düzenleyicisi + **🎉 Canlı Villa Partisi** (balonlar, gökyüzü projektörü, tıklanabilir davet).
+- **🌀 8 Yol Sonu Portalı & 8 Mini-Dünya:** 🦄 Peri Prenses Bahçesi, 🍭 Şeker Krallığı, 🖤 Kuromi Neon Gecesi, 🏎️ Turbo Kart Pisti, ❄️ Buz Diyarı, 🚀 Ay Üssü, 🧜 Deniz Kızı Resifi, 🌋 Dino Lav Volkanı + `🏆 X/8 Dünya Kupası` ve canlı podyum!
+- **🚗 Çoklu Oyuncu Sosyal Dinamikler:** 20 kişilik Colyseus odaları, `PIKO-XXXX` arkadaş oda kodu, **🙋 Arabaya Yolcu Binme**, oyuncu-oyuncu RP etkileşimleri (iyileştirme, ikram, polis düdüğü, sihirli zıplama), ortak hava/saat ve çocuk güvenli sabit sohbet.
+- **📱 Android APK & Mobil Dokunmatik Arayüz:** Çift parmak analog joystick + sağ aksiyon yayı, çentik uyumlu yatay HUD, tek tık `⚡ Akıcı / ✨ Yüksek` grafik seçimi ve çevrimdışı Türkçe fontlar.
 
-### 1. İstemciyi Başlat (Tarayıcıda Oyna)
+## 🚀 Canlı Yayına Alma (Tek Tık)
+1. Yukarıdaki **Deploy to Render** butonuna tıkla (veya [Render.com](https://render.com) → New → Blueprint → bu repoyu seç; `render.yaml` ve `Dockerfile` otomatik tanınır).
+2. Oluşan `https://pikohaven-rp.onrender.com` adresi hem **3D Web oyununu** hem **Colyseus çok oyunculu sunucusunu** aynı anda yayınlar.
+3. **Android APK bağlantısı:**
+   - Uygulama içinden `📱 Telefon → 👥 Kasaba → ⚙️ Sunucu` bölümüne linki yapıştırıp `🔌 Bağlan` diyebilirsin.
+   - Ya da canlı adresi kalıcı olarak yeni APK'ya gömmek için:
+     ```powershell
+     .\APK_SUNUCULU_DERLE.ps1 "https://pikohaven-rp.onrender.com"
+     ```
+
+## 💻 Yerel Geliştirme
 ```bash
-npm --prefix client run dev
+npm --prefix server run dev   # Colyseus sunucu (ws://localhost:2567)
+npm --prefix client run dev   # 3D istemci (http://127.0.0.1:5290)
 ```
-Tarayıcıda `http://127.0.0.1:5290` adresini aç.
-
-### 2. (Opsiyonel) Gerçek Zamanlı Multiplayer Sunucusunu Başlat
-```bash
-npm --prefix server run dev
-```
-Sunucu `ws://localhost:2567` üzerinde çalışır; iki tarayıcı sekmesi açarak iki oyuncunun aynı meydanda buluştuğunu görebilirsin!

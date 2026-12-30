@@ -24,7 +24,7 @@ import { VehicleMesh } from './vehicle';
 import { AtmosphereSystem, type TimePreset } from './atmosphere';
 import { NeedsSystem, type NeedsState } from './needs';
 import { WeatherSystem } from './weather';
-import { getTownTextures } from './textures';
+import { getTownTextures, setTextureAnisotropy } from './textures';
 import { VILLA_STYLE_CATALOG, type VillaStyleId } from './houses';
 import {
   BANK_POS,
@@ -56,7 +56,7 @@ import { HOUSE_PRESETS } from '../data/presets';
 import { AdventureSystem, ADVENTURE_ORIGIN, PORTAL_SLOTS } from './worlds/adventureSystem';
 import type { AdventureWorldId, WorldContext, WorldHudInfo } from './worlds/types';
 import { PARKOUR_ORIGIN, ParkourSystem } from './parkour';
-import { MultiplayerClient, type RemotePlayerSnapshot } from '../net/multiplayer';
+import { MultiplayerClient, type ConnectionMode, type RemotePlayerSnapshot } from '../net/multiplayer';
 import { sound } from '../audio/sound';
 
 interface Particle {
@@ -125,6 +125,9 @@ export const CCTV_FEEDS: Record<
   }
 };
 
+export type GraphicsQuality = 'auto' | 'low' | 'high';
+export type EditorTouchMode = 'place' | 'camera';
+
 export interface GameStateSnapshot {
   mode: GameMode;
   stars: number;
@@ -154,7 +157,12 @@ export interface GameStateSnapshot {
   activeBuildingName: string;
   nearestStation: { id: string; icon: string; label: string } | null;
   online: boolean;
+  connectionMode: ConnectionMode;
   playerCount: number;
+  graphicsQuality: GraphicsQuality;
+  resolvedQuality: 'low' | 'high';
+  editorTouchMode: EditorTouchMode;
+  isTouch: boolean;
   parkourTime: number;
   parkourBestTime: number | null;
   parkourFinished: boolean;
@@ -177,8 +185,24 @@ export interface GameStateSnapshot {
 }
 
 const SAVE_KEY = 'piko_world_profile_v1';
+const QUALITY_KEY = 'piko_graphics_quality_v1';
 
 export class PikoGame {
+  public readonly isTouch =
+    Boolean(
+      (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
+    ) ||
+    new URLSearchParams(window.location.search).get('touch') === '1' ||
+    'ontouchstart' in window ||
+    navigator.maxTouchPoints > 0 ||
+    window.matchMedia('(pointer: coarse)').matches;
+  public readonly isMobile =
+    /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || this.isTouch;
+
+  public graphicsQuality: GraphicsQuality = 'auto';
+  public resolvedQuality: 'low' | 'high' = 'high';
+  public editorTouchMode: EditorTouchMode = 'place';
+
   private container: HTMLElement;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
@@ -239,6 +263,19 @@ export class PikoGame {
 
   private remotePlayers = new Map<string, RemoteEntity>();
   private particles: Particle[] = [];
+  private readonly particleGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
+  private readonly particleMats = new Map<string, THREE.MeshBasicMaterial>();
+
+  // Pre-allocated camera scratch vectors (zero per-frame GC allocation)
+  private readonly tmpCamFocus = new THREE.Vector3();
+  private readonly tmpCamDesired = new THREE.Vector3();
+  private readonly tmpCamDir = new THREE.Vector3();
+  private readonly tmpAxisY = new THREE.Vector3(0, 1, 0);
+
+  // Lifecycle & context loss state
+  private rafId = 0;
+  private paused = false;
+  private contextLost = false;
 
   // Physics & movement (small random plaza ring offset prevents Z-fighting when 2 tabs join!)
   private playerPos = (() => {
@@ -252,12 +289,16 @@ export class PikoGame {
   private keys = new Set<string>();
   public mobileMove = { x: 0, y: 0 };
 
-  // Camera orbit
+  // Camera orbit & multi-touch gestures
   private camYaw = 0;
   private camPitch = 0.42;
   private camDist = 12.5;
-  private draggingCam = false;
-  private lastMouse = { x: 0, y: 0 };
+  private camPointers = new Map<
+    number,
+    { x: number; y: number; startX: number; startY: number; startAt: number; moved: boolean }
+  >();
+  private pinchPrevDist: number | null = null;
+  private lastPointerWasMouse = !this.isTouch;
   private portalCooldown = 0;
 
   // Raycaster for editors
@@ -285,15 +326,28 @@ export class PikoGame {
     this.stars = loaded.stars;
     loaded.unlocked.forEach((id: string) => this.unlockedIds.add(id));
 
+    // Load graphics quality preference before creating renderer
+    try {
+      const savedQ = localStorage.getItem(QUALITY_KEY);
+      if (savedQ === 'auto' || savedQ === 'low' || savedQ === 'high') {
+        this.graphicsQuality = savedQ;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    this.resolvedQuality = this.resolveQuality(this.graphicsQuality);
+
     // Scene & crisp bright Brookhaven daytime sky (fallback behind gradient sky dome)
     this.scene.background = new THREE.Color('#7ec8f8');
     this.scene.fog = new THREE.Fog('#cdeeff', 72, 198);
 
-    this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.1, 420);
+    this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / Math.max(1, window.innerHeight), 0.25, 380);
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: !(this.isMobile && this.resolvedQuality === 'low'),
+      powerPreference: 'high-performance'
+    });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.86;
@@ -308,6 +362,7 @@ export class PikoGame {
 
     this.atmosphere = new AtmosphereSystem(this.scene);
     this.scene.add(this.weather.group);
+    this.applyGraphicsQuality();
 
     // Add world systems
     this.scene.add(this.world.group);
@@ -547,15 +602,157 @@ export class PikoGame {
     this.remotePlayers.delete(id);
   }
 
+  private resolveQuality(q: GraphicsQuality): 'low' | 'high' {
+    if (q === 'low' || q === 'high') return q;
+    const cores = navigator.hardwareConcurrency || 4;
+    const mem = (navigator as unknown as { deviceMemory?: number }).deviceMemory || 4;
+    return this.isMobile && (cores <= 4 || mem <= 4) ? 'low' : 'high';
+  }
+
+  public applyGraphicsQuality() {
+    this.resolvedQuality = this.resolveQuality(this.graphicsQuality);
+    const resolved = this.resolvedQuality;
+    const dpr = window.devicePixelRatio || 1;
+    const maxDpr = resolved === 'low' ? (this.isMobile ? 1.0 : 1.25) : this.isMobile ? 1.5 : 2.0;
+
+    this.renderer.setPixelRatio(Math.min(dpr, maxDpr));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+
+    if (resolved === 'low') {
+      this.renderer.shadowMap.type = THREE.BasicShadowMap;
+      this.atmosphere.setShadowQuality(512, 32, true);
+    } else if (this.isMobile) {
+      this.renderer.shadowMap.type = THREE.PCFShadowMap;
+      this.atmosphere.setShadowQuality(1024, 42, true);
+    } else {
+      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      this.atmosphere.setShadowQuality(2048, 46, true);
+    }
+    this.renderer.shadowMap.needsUpdate = true;
+
+    this.camera.far = resolved === 'low' ? 260 : this.isMobile ? 300 : 380;
+    this.camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    this.camera.updateProjectionMatrix();
+
+    this.weather.setQualityScale(resolved === 'low' ? 0.4 : 1.0);
+    setTextureAnisotropy(resolved === 'low' ? 1 : this.isMobile ? 2 : 4);
+  }
+
+  public toggleGraphicsQuality() {
+    const order: GraphicsQuality[] = ['auto', 'low', 'high'];
+    const next = order[(order.indexOf(this.graphicsQuality) + 1) % order.length];
+    this.graphicsQuality = next;
+    try {
+      localStorage.setItem(QUALITY_KEY, next);
+    } catch {
+      // ignore
+    }
+    this.applyGraphicsQuality();
+    const msg =
+      next === 'auto'
+        ? `⚙️ Grafik: Otomatik (${this.resolvedQuality === 'low' ? 'Performans' : 'Yüksek'})`
+        : next === 'low'
+          ? '🔋 Grafik: Performans Modu (Pil Dostu)'
+          : '✨ Grafik: Yüksek Kalite';
+    this.notify(msg);
+    this.emitState();
+  }
+
+  public setEditorTouchMode(mode: EditorTouchMode) {
+    if (this.editorTouchMode === mode) return;
+    this.editorTouchMode = mode;
+    sound.click();
+    this.notify(mode === 'place' ? '👆 Dokunarak Yerleştirme Modu' : '🔄 Kamera Döndürme Modu');
+    this.emitState();
+  }
+
+  private getParticleMat(hex: string): THREE.MeshBasicMaterial {
+    let mat = this.particleMats.get(hex);
+    if (!mat) {
+      mat = new THREE.MeshBasicMaterial({ color: hex });
+      this.particleMats.set(hex, mat);
+    }
+    return mat;
+  }
+
+  private handleEditorActionAtPointer(forceDelete: boolean) {
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    if (this.mode === 'house_edit') {
+      const res = this.house.handleClick(this.raycaster, forceDelete);
+      if (res === 'placed') {
+        sound.placeBlock();
+        this.emitState();
+      } else if (res === 'deleted') {
+        sound.deleteBlock();
+        this.emitState();
+      } else if (res === 'limit') {
+        this.notify('🏠 Maksimum 60 eşya limitine ulaştın!');
+      }
+    } else if (this.mode === 'parkour_build') {
+      const res = this.parkour.handleBuildClick(this.raycaster, forceDelete);
+      if (res === 'placed') {
+        sound.placeBlock();
+        this.emitState();
+      } else if (res === 'deleted') {
+        sound.deleteBlock();
+        this.emitState();
+      } else if (res === 'limit') {
+        this.notify('🧱 Maksimum 120 blok limitine ulaştın!');
+      }
+    }
+  }
+
   private bindInputs() {
-    window.addEventListener('resize', () => {
-      this.camera.aspect = window.innerWidth / window.innerHeight;
+    const handleViewportResize = () => {
+      const dpr = window.devicePixelRatio || 1;
+      const maxDpr =
+        this.resolvedQuality === 'low' ? (this.isMobile ? 1.0 : 1.25) : this.isMobile ? 1.5 : 2.0;
+      this.renderer.setPixelRatio(Math.min(dpr, maxDpr));
+      this.camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(window.innerWidth, window.innerHeight);
+    };
+
+    window.addEventListener('resize', handleViewportResize);
+    window.addEventListener('orientationchange', () => {
+      handleViewportResize();
+      window.setTimeout(handleViewportResize, 150);
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this.paused = true;
+        if (this.rafId) {
+          cancelAnimationFrame(this.rafId);
+          this.rafId = 0;
+        }
+        this.clock.stop();
+        sound.suspend();
+        this.keys.clear();
+        this.camPointers.clear();
+        this.pinchPrevDist = null;
+        this.mobileMove = { x: 0, y: 0 };
+      } else {
+        this.paused = false;
+        this.clock.start();
+        this.clock.getDelta();
+        sound.resume();
+        if (!this.contextLost && !this.rafId) {
+          this.animate();
+        }
+      }
+    });
+
+    window.addEventListener('blur', () => {
+      this.keys.clear();
+      this.camPointers.clear();
+      this.pinchPrevDist = null;
+      this.mobileMove = { x: 0, y: 0 };
     });
 
     window.addEventListener('keydown', (e) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT' || (e.target as HTMLElement)?.tagName === 'TEXTAREA') return;
+      sound.unlock();
       const k = e.code;
       this.keys.add(k);
 
@@ -608,60 +805,152 @@ export class PikoGame {
     const dom = this.renderer.domElement;
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
 
+    dom.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.contextLost = true;
+      if (this.rafId) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = 0;
+      }
+      this.clock.stop();
+      this.notify('⚠️ Grafik bağlantısı duraklatıldı, yeniden bağlanıyor...');
+    });
+
+    dom.addEventListener('webglcontextrestored', () => {
+      this.contextLost = false;
+      this.envRenderTarget?.dispose();
+      this.envRenderTarget = this.createProceduralSkyEnvMap();
+      this.scene.environment = this.envRenderTarget.texture;
+      this.applyGraphicsQuality();
+      this.clock.start();
+      this.clock.getDelta();
+      if (!this.paused && !this.rafId) {
+        this.animate();
+      }
+      this.notify('✅ Grafik bağlantısı geri yüklendi!');
+    });
+
     dom.addEventListener('pointerdown', (e) => {
+      sound.unlock();
+      this.lastPointerWasMouse = e.pointerType === 'mouse';
       this.updatePointer(e);
-      if (this.mode === 'house_edit' || this.mode === 'parkour_build') {
+
+      const isGameplayMode = this.mode === 'plaza' || this.mode === 'parkour_play' || this.mode === 'adventure';
+      if (
+        e.pointerType === 'touch' &&
+        isGameplayMode &&
+        !this.photoMode &&
+        this.cctvFeed === null &&
+        this.camPointers.size === 0 &&
+        e.clientX < window.innerWidth * 0.34 &&
+        e.clientY > window.innerHeight * 0.45
+      ) {
+        return;
+      }
+
+      if (e.pointerType === 'mouse' && (this.mode === 'house_edit' || this.mode === 'parkour_build')) {
         if (e.button === 2 && !e.shiftKey) {
-          this.draggingCam = true;
-          this.lastMouse = { x: e.clientX, y: e.clientY };
+          this.camPointers.set(e.pointerId, {
+            x: e.clientX,
+            y: e.clientY,
+            startX: e.clientX,
+            startY: e.clientY,
+            startAt: performance.now(),
+            moved: true
+          });
           return;
         }
         if (e.button === 0) {
-          this.raycaster.setFromCamera(this.pointer, this.camera);
-          if (this.mode === 'house_edit') {
-            const res = this.house.handleClick(this.raycaster, e.shiftKey);
-            if (res === 'placed') {
-              sound.placeBlock();
-              this.emitState();
-            } else if (res === 'deleted') {
-              sound.deleteBlock();
-              this.emitState();
-            } else if (res === 'limit') {
-              this.notify('🏠 Maksimum 60 eşya limitine ulaştın!');
-            }
-          } else {
-            const res = this.parkour.handleBuildClick(this.raycaster, e.shiftKey);
-            if (res === 'placed') {
-              sound.placeBlock();
-              this.emitState();
-            } else if (res === 'deleted') {
-              sound.deleteBlock();
-              this.emitState();
-            } else if (res === 'limit') {
-              this.notify('🧱 Maksimum 120 blok limitine ulaştın!');
-            }
-          }
+          this.handleEditorActionAtPointer(e.shiftKey);
           return;
         }
       }
 
-      this.draggingCam = true;
-      this.lastMouse = { x: e.clientX, y: e.clientY };
-    });
+      this.camPointers.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY,
+        startX: e.clientX,
+        startY: e.clientY,
+        startAt: performance.now(),
+        moved: false
+      });
 
-    window.addEventListener('pointermove', (e) => {
-      this.updatePointer(e);
-      if (this.draggingCam) {
-        const dx = e.clientX - this.lastMouse.x;
-        const dy = e.clientY - this.lastMouse.y;
-        this.lastMouse = { x: e.clientX, y: e.clientY };
-        this.camYaw -= dx * 0.0065;
-        this.camPitch = Math.max(0.15, Math.min(1.25, this.camPitch + dy * 0.005));
+      if (this.camPointers.size === 2) {
+        const pts = Array.from(this.camPointers.values());
+        this.pinchPrevDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        pts[0].moved = true;
+        pts[1].moved = true;
       }
     });
 
-    window.addEventListener('pointerup', () => {
-      this.draggingCam = false;
+    window.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'mouse') {
+        this.lastPointerWasMouse = true;
+        this.updatePointer(e);
+      }
+
+      const rec = this.camPointers.get(e.pointerId);
+      if (!rec) return;
+
+      const dx = e.clientX - rec.x;
+      const dy = e.clientY - rec.y;
+      rec.x = e.clientX;
+      rec.y = e.clientY;
+
+      if (!rec.moved && Math.hypot(e.clientX - rec.startX, e.clientY - rec.startY) > 10) {
+        rec.moved = true;
+      }
+
+      if (this.camPointers.size >= 2) {
+        const pts = Array.from(this.camPointers.values());
+        const curDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        if (this.pinchPrevDist !== null) {
+          const deltaDist = curDist - this.pinchPrevDist;
+          this.camDist = THREE.MathUtils.clamp(this.camDist - deltaDist * 0.045, 6, 26);
+        }
+        this.pinchPrevDist = curDist;
+        pts[0].moved = true;
+        pts[1].moved = true;
+        return;
+      }
+
+      const inEditor = this.mode === 'house_edit' || this.mode === 'parkour_build';
+      const canOrbit =
+        !inEditor || e.pointerType === 'mouse' || this.editorTouchMode === 'camera' || rec.moved;
+      if (canOrbit) {
+        const sensX = e.pointerType === 'touch' ? 0.0075 : 0.0065;
+        const sensY = e.pointerType === 'touch' ? 0.0055 : 0.005;
+        this.camYaw -= dx * sensX;
+        this.camPitch = Math.max(0.15, Math.min(1.25, this.camPitch + dy * sensY));
+      }
+    });
+
+    window.addEventListener('pointerup', (e) => {
+      const rec = this.camPointers.get(e.pointerId);
+      if (!rec) return;
+
+      const wasQuickTap = !rec.moved && performance.now() - rec.startAt < 320;
+      this.camPointers.delete(e.pointerId);
+      if (this.camPointers.size < 2) {
+        this.pinchPrevDist = null;
+      }
+
+      if (
+        e.pointerType !== 'mouse' &&
+        wasQuickTap &&
+        this.editorTouchMode === 'place' &&
+        (this.mode === 'house_edit' || this.mode === 'parkour_build')
+      ) {
+        this.updatePointer(e);
+        this.handleEditorActionAtPointer(false);
+      }
+    });
+
+    window.addEventListener('pointercancel', (e) => {
+      this.camPointers.delete(e.pointerId);
+      if (this.camPointers.size < 2) {
+        this.pinchPrevDist = null;
+      }
     });
 
     dom.addEventListener(
@@ -728,7 +1017,11 @@ export class PikoGame {
       this.camYaw = Math.PI / 2;
       this.camPitch = 1.05;
       this.camDist = 17.5;
-      this.notify('🏠 Lüks Villa Tasarımcısı! Üstten ev stilini seç veya mobilya yerleştir (R: Döndür).');
+      this.notify(
+        this.isTouch
+          ? '🏠 Lüks Villa Tasarımcısı! Üstten ev stilini seç veya dokunarak mobilya yerleştir!'
+          : '🏠 Lüks Villa Tasarımcısı! Üstten ev stilini seç veya mobilya yerleştir (R: Döndür).'
+      );
     } else if (newMode === 'parkour_play') {
       this.setVehicle('none', true);
       this.parkour.startRun();
@@ -744,7 +1037,11 @@ export class PikoGame {
       this.camYaw = 0.45;
       this.camPitch = 0.78;
       this.camDist = 22;
-      this.notify('🧱 Parkur İnşa Modu! Tıkla blok koy, Q/E ile yükseklik değiştir, OYNA ile hemen test et!');
+      this.notify(
+        this.isTouch
+          ? '🧱 Parkur İnşa Modu! Dokunarak blok koy, alttan yüksekliği ayarla, OYNA ile hemen test et!'
+          : '🧱 Parkur İnşa Modu! Tıkla blok koy, Q/E ile yükseklik değiştir, OYNA ile hemen test et!'
+      );
     }
 
     this.emitState();
@@ -902,7 +1199,11 @@ export class PikoGame {
       } else {
         const meta = VEHICLE_CATALOG.find((x) => x.id === v);
         sound.horn();
-        this.notify(`${meta?.icon || '🚗'} ${meta?.label || 'Araç'} çağırıldı! Turbo için [T], korna için [H] bas!`);
+        this.notify(
+          this.isTouch
+            ? `${meta?.icon || '🚗'} ${meta?.label || 'Araç'} çağırıldı! Sağdaki Turbo ve Korna butonlarını dene!`
+            : `${meta?.icon || '🚗'} ${meta?.label || 'Araç'} çağırıldı! Turbo için [T], korna için [H] bas!`
+        );
       }
     }
     this.emitState();
@@ -1007,7 +1308,9 @@ export class PikoGame {
     const labels: Record<TimePreset, string> = {
       day: '☀️ Güneşli Sabah!',
       sunset: '🌅 Altın Gün Batımı! Sokak lambaları yanıyor...',
-      night: '🌙 Yıldızlı Gece! Fenerini (F) ve araç farlarını dene!'
+      night: this.isTouch
+        ? '🌙 Yıldızlı Gece! El fenerini ve araç farlarını dene!'
+        : '🌙 Yıldızlı Gece! Fenerini (F) ve araç farlarını dene!'
     };
     this.notify(labels[preset]);
     this.emitState();
@@ -1038,7 +1341,11 @@ export class PikoGame {
     this.net.sendAvatar(this.avatarConfig);
     sound.click();
     if (item !== 'none') {
-      this.notify(`🎒 Eşya alındı! Kullanmak için [F] tuşuna veya aşağıdaki butona bas!`);
+      this.notify(
+        this.isTouch
+          ? '🎒 Eşya alındı! Sağdaki Kullan butonuna basarak dene!'
+          : '🎒 Eşya alındı! Kullanmak için [F] tuşuna veya aşağıdaki butona bas!'
+      );
     } else {
       this.notify('✋ Elindeki eşyayı çantaya koydun.');
     }
@@ -1691,17 +1998,49 @@ export class PikoGame {
   public capturePhoto() {
     sound.cameraShutter();
     this.renderer.render(this.scene, this.camera);
-    try {
-      const dataUrl = this.renderer.domElement.toDataURL('image/png');
-      const a = document.createElement('a');
-      a.href = dataUrl;
-      a.download = `PikoHaven_Foto_${Date.now()}.png`;
-      a.click();
-      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.2, 0)), '#ffffff', 16);
-      this.notify('📸 Harika poz! Fotoğraf kaydedildi!');
-    } catch {
-      this.notify('📸 Flaş patladı!');
+    const filename = `PikoHaven_Foto_${Date.now()}.png`;
+    const triggerDownload = () => {
+      try {
+        const dataUrl = this.renderer.domElement.toDataURL('image/png');
+        const a = document.createElement('a');
+        a.href = dataUrl;
+        a.download = filename;
+        a.click();
+        this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.2, 0)), '#ffffff', 16);
+        this.notify('📸 Harika poz! Fotoğraf kaydedildi!');
+      } catch {
+        this.notify('📸 Flaş patladı!');
+      }
+    };
+
+    if (
+      this.isMobile &&
+      typeof navigator.share === 'function' &&
+      typeof this.renderer.domElement.toBlob === 'function'
+    ) {
+      this.renderer.domElement.toBlob(async (blob) => {
+        if (!blob) {
+          triggerDownload();
+          return;
+        }
+        try {
+          const file = new File([blob], filename, { type: 'image/png' });
+          const shareData: ShareData = { files: [file], title: 'PikoHaven RP' };
+          if (!navigator.canShare || navigator.canShare(shareData)) {
+            await navigator.share(shareData);
+            this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.2, 0)), '#ffffff', 16);
+            this.notify('📸 Harika poz! Fotoğraf paylaşıldı!');
+            return;
+          }
+        } catch (err) {
+          if ((err as DOMException)?.name === 'AbortError') return;
+        }
+        triggerDownload();
+      }, 'image/png');
+      return;
     }
+
+    triggerDownload();
   }
 
   public switchParkourTheme(theme: 'rainbow' | 'lava') {
@@ -1904,10 +2243,7 @@ export class PikoGame {
     const palette = ['#ff5d9e', '#ffd23f', '#4cd97b', '#4d96ff', '#9b6bff', '#ff8c42'];
     for (let i = 0; i < count; i++) {
       const col = rainbow ? palette[i % palette.length] : colorHex;
-      const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.18, 0.18, 0.18),
-        new THREE.MeshBasicMaterial({ color: col })
-      );
+      const mesh = new THREE.Mesh(this.particleGeo, this.getParticleMat(col));
       mesh.position.copy(origin);
       this.scene.add(mesh);
       this.particles.push({
@@ -1951,7 +2287,12 @@ export class PikoGame {
         ? { id: this.nearestStation.id, icon: this.nearestStation.icon, label: this.nearestStation.label }
         : null,
       online: this.net.connected,
+      connectionMode: this.net.connectionMode,
       playerCount: this.net.playerCount,
+      graphicsQuality: this.graphicsQuality,
+      resolvedQuality: this.resolvedQuality,
+      editorTouchMode: this.editorTouchMode,
+      isTouch: this.isTouch,
       parkourTime: this.parkour.elapsedSec,
       parkourBestTime: this.parkour.currentBestSec,
       parkourFinished: this.parkour.finished,
@@ -2014,12 +2355,12 @@ export class PikoGame {
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) moveX -= 1;
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) moveX += 1;
 
-    const len = Math.hypot(moveX, moveZ);
-    const isMoving = len > 0.08;
+    const rawLen = Math.hypot(moveX, moveZ);
+    const isMoving = rawLen > 0.08;
 
     if (isMoving) {
-      moveX /= len;
-      moveZ /= len;
+      moveX /= rawLen;
+      moveZ /= rawLen;
       const sin = Math.sin(this.camYaw);
       const cos = Math.cos(this.camYaw);
       const worldX = moveX * cos + moveZ * sin;
@@ -2043,8 +2384,13 @@ export class PikoGame {
       if (this.needs.state.wellbeingBoost) {
         speed *= 1.1;
       }
-      this.playerPos.x += worldX * speed * dt;
-      this.playerPos.z += worldZ * speed * dt;
+
+      const analogScale = Math.min(1, rawLen);
+      const sprintBonus = rawLen >= 0.92 && this.currentVehicle === 'none' ? 1.06 : 1.0;
+      const effectiveSpeed = speed * (0.35 + 0.65 * analogScale) * sprintBonus;
+
+      this.playerPos.x += worldX * effectiveSpeed * dt;
+      this.playerPos.z += worldZ * effectiveSpeed * dt;
       this.playerRotY = Math.atan2(worldX, worldZ);
     }
 
@@ -2254,8 +2600,8 @@ export class PikoGame {
               : ['#ff5500', '#ffd23f'];
         for (let i = 0; i < 2; i++) {
           const mesh = new THREE.Mesh(
-            new THREE.BoxGeometry(0.16, 0.16, 0.16),
-            new THREE.MeshBasicMaterial({ color: flameColors[i % flameColors.length] })
+            this.particleGeo,
+            this.getParticleMat(flameColors[i % flameColors.length])
           );
           mesh.position.copy(exhaust);
           mesh.position.x += (Math.random() - 0.5) * 0.35;
@@ -2302,26 +2648,27 @@ export class PikoGame {
     this.net.sendMove(this.playerPos.x, this.playerPos.y, this.playerPos.z, this.playerRotY, isMoving, !this.grounded, this.mode);
   }
 
-  private updateCamera() {
+  private updateCamera(dt: number) {
     // Live CCTV Security Camera Feed Mode (zero double-render overhead!)
     if (this.cctvFeed !== null) {
       const def = CCTV_FEEDS[this.cctvFeed];
       this.camera.position.copy(def.pos);
-      const dir = def.lookAt.clone().sub(def.pos);
+      this.tmpCamDir.copy(def.lookAt).sub(def.pos);
       const sweep = Math.sin(performance.now() * 0.001 * def.panSpeed) * def.panAmp;
-      dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), sweep);
-      this.camera.lookAt(def.pos.clone().add(dir));
+      this.tmpCamDir.applyAxisAngle(this.tmpAxisY, sweep);
+      this.tmpCamFocus.copy(def.pos).add(this.tmpCamDir);
+      this.camera.lookAt(this.tmpCamFocus);
       return;
     }
 
-    let focus = this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0));
+    this.tmpCamFocus.set(this.playerPos.x, this.playerPos.y + 1.6, this.playerPos.z);
     let targetDist = this.camDist;
     let targetPitch = this.camPitch;
 
     if (this.mode === 'house_edit') {
-      focus = HOME_CENTER.clone().add(new THREE.Vector3(0, 0.8, 0));
+      this.tmpCamFocus.set(HOME_CENTER.x, HOME_CENTER.y + 0.8, HOME_CENTER.z);
     } else if (this.mode === 'parkour_build') {
-      focus = new THREE.Vector3(PARKOUR_ORIGIN.x, PARKOUR_ORIGIN.y + this.parkour.buildY, PARKOUR_ORIGIN.z - 16);
+      this.tmpCamFocus.set(PARKOUR_ORIGIN.x, PARKOUR_ORIGIN.y + this.parkour.buildY, PARKOUR_ORIGIN.z - 16);
     } else if (this.mode === 'plaza' && this.world.houses.isOnRearBalcony) {
       // Unobstructed panoramic framing for 2F Rear Balcony (Telescope + Water Slide + Pool!)
       targetDist = Math.min(this.camDist, 10.5);
@@ -2333,16 +2680,19 @@ export class PikoGame {
     }
 
     const horiz = Math.cos(targetPitch) * targetDist;
-    const camX = focus.x + Math.sin(this.camYaw) * horiz;
-    const camY = focus.y + Math.sin(targetPitch) * targetDist;
-    const camZ = focus.z + Math.cos(this.camYaw) * horiz;
+    this.tmpCamDesired.set(
+      this.tmpCamFocus.x + Math.sin(this.camYaw) * horiz,
+      this.tmpCamFocus.y + Math.sin(targetPitch) * targetDist,
+      this.tmpCamFocus.z + Math.cos(this.camYaw) * horiz
+    );
 
-    this.camera.position.lerp(new THREE.Vector3(camX, camY, camZ), 0.12);
+    const smooth = 1 - Math.exp(-7.5 * dt);
+    this.camera.position.lerp(this.tmpCamDesired, smooth);
     if (this.tornadoShake > 0.005) {
       this.camera.position.x += (Math.random() - 0.5) * this.tornadoShake;
       this.camera.position.y += (Math.random() - 0.5) * this.tornadoShake;
     }
-    this.camera.lookAt(focus);
+    this.camera.lookAt(this.tmpCamFocus);
   }
 
   private updateParticles(dt: number) {
@@ -2362,7 +2712,11 @@ export class PikoGame {
   }
 
   private animate = () => {
-    requestAnimationFrame(this.animate);
+    if (this.paused || this.contextLost) {
+      this.rafId = 0;
+      return;
+    }
+    this.rafId = requestAnimationFrame(this.animate);
     const dt = Math.min(0.05, this.clock.getDelta());
 
     const tex = getTownTextures();
@@ -2439,15 +2793,20 @@ export class PikoGame {
       ent.pet.update(dt, ent.avatar.root.position);
     }
 
-    // Update editor placement ghosts
+    // Update editor placement ghosts (mouse hover only so touchscreens don't show stale floating ghosts)
     if (this.mode === 'house_edit' || this.mode === 'parkour_build') {
-      this.raycaster.setFromCamera(this.pointer, this.camera);
-      this.house.updateGhostFromRay(this.raycaster, this.mode === 'house_edit');
-      this.parkour.updateGhostFromRay(this.raycaster, this.mode === 'parkour_build');
+      if (this.lastPointerWasMouse) {
+        this.raycaster.setFromCamera(this.pointer, this.camera);
+        this.house.updateGhostFromRay(this.raycaster, this.mode === 'house_edit');
+        this.parkour.updateGhostFromRay(this.raycaster, this.mode === 'parkour_build');
+      } else {
+        this.house.updateGhostFromRay(this.raycaster, false);
+        this.parkour.updateGhostFromRay(this.raycaster, false);
+      }
     }
 
     this.updateParticles(dt);
-    this.updateCamera();
+    this.updateCamera(dt);
     this.renderer.render(this.scene, this.camera);
   };
 }

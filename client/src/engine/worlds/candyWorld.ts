@@ -98,7 +98,7 @@ export class CandyWorld implements AdventureWorld {
   public readonly accent = '#ff8fc8';
   public readonly group = new THREE.Group();
   public readonly spawnLocal = new THREE.Vector3(0, 0, 24);
-  public readonly exitLocal = new THREE.Vector3(0, 0, 30);
+  public readonly exitLocal = new THREE.Vector3(-7.5, 0, 28);
   public readonly gravityMul = 1;
   public readonly speedMul = 1;
 

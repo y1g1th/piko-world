@@ -42,12 +42,14 @@ export class WeatherSystem {
   private rainLines: THREE.LineSegments;
   private rainPos: Float32Array;
   private readonly rainCount = 650;
+  private activeRain = 650;
 
   // 2. Snow (single Points draw call)
   private snowPoints: THREE.Points;
   private snowPos: Float32Array;
   private snowPhase: Float32Array;
   private readonly snowCount = 650;
+  private activeSnow = 650;
 
   // 3. 3D Spinning Town Tornado (funnel + sheath + dust collar + 120 instanced debris)
   private tornadoGroup = new THREE.Group();
@@ -57,6 +59,7 @@ export class WeatherSystem {
   private dustCollar: THREE.Mesh;
   private debrisInst: THREE.InstancedMesh;
   private readonly debrisCount = 120;
+  private activeDebris = 120;
   private debrisAngles: Float32Array;
   private debrisHeights: Float32Array;
   private debrisSpeeds: Float32Array;
@@ -218,6 +221,17 @@ export class WeatherSystem {
 
     this.tornadoGroup.visible = false;
     this.group.add(this.tornadoGroup);
+    this.setQualityScale(1.0);
+  }
+
+  public setQualityScale(scale: number): void {
+    const clamped = THREE.MathUtils.clamp(scale, 0.25, 1.0);
+    this.activeRain = Math.max(1, Math.round(this.rainCount * clamped));
+    this.activeSnow = Math.max(1, Math.round(this.snowCount * clamped));
+    this.activeDebris = Math.max(1, Math.round(this.debrisCount * clamped));
+    this.rainLines.geometry.setDrawRange(0, this.activeRain * 2);
+    this.snowPoints.geometry.setDrawRange(0, this.activeSnow);
+    this.debrisInst.count = this.activeDebris;
   }
 
   private setRainVert(i: number, x: number, y: number, z: number) {
@@ -294,7 +308,7 @@ export class WeatherSystem {
     this.rainLines.visible = rainVis;
     if (rainVis) {
       const half = 27;
-      for (let i = 0; i < this.rainCount; i++) {
+      for (let i = 0; i < this.activeRain; i++) {
         const idx = i * 6;
         let x = this.rainPos[idx] - 3.5 * dt;
         let y = this.rainPos[idx + 1] - 26 * dt;
@@ -314,7 +328,7 @@ export class WeatherSystem {
     this.snowPoints.visible = snowVis;
     if (snowVis) {
       const half = 29;
-      for (let i = 0; i < this.snowCount; i++) {
+      for (let i = 0; i < this.activeSnow; i++) {
         const idx = i * 3;
         const ph = this.snowPhase[i];
         let x = this.snowPos[idx] + Math.sin(this.animTime * 1.4 + ph) * 1.2 * dt;
@@ -352,7 +366,7 @@ export class WeatherSystem {
       const ds = 1 + Math.sin(this.animTime * 7) * 0.14;
       this.dustCollar.scale.set(ds, ds, 1);
 
-      for (let i = 0; i < this.debrisCount; i++) {
+      for (let i = 0; i < this.activeDebris; i++) {
         this.debrisHeights[i] = (this.debrisHeights[i] + (3.2 + this.debrisSpeeds[i] * 0.8) * dt) % 24;
         const h = this.debrisHeights[i];
         const r = Math.max(0.8, 1.2 + h * 0.27 + this.debrisRadii[i]);

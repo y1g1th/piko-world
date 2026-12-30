@@ -82,7 +82,8 @@ export class AtmosphereSystem {
   private starsMat: THREE.PointsMaterial;
   private pooledLampLights: THREE.PointLight[] = [];
 
-  private readonly shadowHalfSize = 46;
+  private shadowMapSize = 2048;
+  private shadowHalfSize = 46;
   private readonly shadowDist = 78;
 
   private readonly cDayZenith = new THREE.Color('#1f6fd4');
@@ -132,7 +133,7 @@ export class AtmosphereSystem {
     this.sunLight = new THREE.DirectionalLight('#fff3d9', 1.28);
     this.sunLight.position.set(35, 55, 25);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.mapSize.set(this.shadowMapSize, this.shadowMapSize);
     this.sunLight.shadow.camera.near = 10;
     this.sunLight.shadow.camera.far = 175;
     const d = this.shadowHalfSize;
@@ -213,6 +214,22 @@ export class AtmosphereSystem {
     }
 
     this.scene.add(this.group);
+  }
+
+  public setShadowQuality(mapSize: number, halfSize: number, enabled: boolean): void {
+    const nextMapSize = Math.max(1, Math.round(mapSize));
+    const nextHalfSize = Math.max(1, halfSize);
+    this.shadowMapSize = nextMapSize;
+    this.shadowHalfSize = nextHalfSize;
+    this.sunLight.castShadow = enabled;
+    this.sunLight.shadow.mapSize.set(nextMapSize, nextMapSize);
+    this.sunLight.shadow.camera.left = -nextHalfSize;
+    this.sunLight.shadow.camera.right = nextHalfSize;
+    this.sunLight.shadow.camera.top = nextHalfSize;
+    this.sunLight.shadow.camera.bottom = -nextHalfSize;
+    this.sunLight.shadow.camera.updateProjectionMatrix();
+    this.sunLight.shadow.map?.dispose();
+    this.sunLight.shadow.map = null;
   }
 
   public setPreset(preset: TimePreset) {
@@ -322,7 +339,7 @@ export class AtmosphereSystem {
 
     this.tmpRight.crossVectors(this.worldUp, this.tmpLightDir).normalize();
     this.tmpUp.crossVectors(this.tmpLightDir, this.tmpRight).normalize();
-    const texelSize = (this.shadowHalfSize * 2) / 2048;
+    const texelSize = (this.shadowHalfSize * 2) / this.shadowMapSize;
     const snapX = Math.round(playerPos.dot(this.tmpRight) / texelSize) * texelSize;
     const snapY = Math.round(playerPos.dot(this.tmpUp) / texelSize) * texelSize;
     const projZ = playerPos.dot(this.tmpLightDir);
@@ -361,18 +378,46 @@ export class AtmosphereSystem {
     }
 
     if (lampStrength > 0.05 && streetLamps.length > 0 && !insideInterior) {
-      const sorted = [...streetLamps].sort(
-        (a, b) => a.pos.distanceToSquared(playerPos) - b.pos.distanceToSquared(playerPos)
-      );
-      for (let i = 0; i < this.pooledLampLights.length; i++) {
-        const l = sorted[i];
-        if (l) {
-          this.pooledLampLights[i].position.set(l.pos.x, 4.4, l.pos.z);
-          this.pooledLampLights[i].intensity = lampStrength * 2.6;
+      let nearest0: StreetLampRef | null = null;
+      let nearest1: StreetLampRef | null = null;
+      let bestDist0 = Infinity;
+      let bestDist1 = Infinity;
+
+      for (let i = 0; i < streetLamps.length; i++) {
+        const lamp = streetLamps[i];
+        const distSq = lamp.pos.distanceToSquared(playerPos);
+        if (distSq < bestDist0) {
+          bestDist1 = bestDist0;
+          nearest1 = nearest0;
+          bestDist0 = distSq;
+          nearest0 = lamp;
+        } else if (distSq < bestDist1) {
+          bestDist1 = distSq;
+          nearest1 = lamp;
+        }
+      }
+
+      const lampIntensity = lampStrength * 2.6;
+      if (this.pooledLampLights[0]) {
+        if (nearest0) {
+          this.pooledLampLights[0].position.set(nearest0.pos.x, 4.4, nearest0.pos.z);
+          this.pooledLampLights[0].intensity = lampIntensity;
+        } else {
+          this.pooledLampLights[0].intensity = 0;
+        }
+      }
+      if (this.pooledLampLights[1]) {
+        if (nearest1) {
+          this.pooledLampLights[1].position.set(nearest1.pos.x, 4.4, nearest1.pos.z);
+          this.pooledLampLights[1].intensity = lampIntensity;
+        } else {
+          this.pooledLampLights[1].intensity = 0;
         }
       }
     } else {
-      for (const pl of this.pooledLampLights) pl.intensity = 0;
+      for (let i = 0; i < this.pooledLampLights.length; i++) {
+        this.pooledLampLights[i].intensity = 0;
+      }
     }
   }
 }

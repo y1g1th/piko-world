@@ -1,5 +1,8 @@
+/// <reference types="vite/client" />
 import { Client, Room } from 'colyseus.js';
 import type { AvatarConfig, EmoteType, GameMode, PetConfig } from '../../../shared/types';
+
+export type ConnectionMode = 'online' | 'standalone' | 'offline';
 
 export interface RemotePlayerSnapshot {
   sessionId: string;
@@ -21,10 +24,50 @@ export interface RemotePlayerSnapshot {
 export class MultiplayerClient {
   private room: Room | null = null;
   public connected = false;
+  public connectionMode: ConnectionMode = 'standalone';
   public mySessionId = '';
   public playerCount = 1;
 
   private lastSend = 0;
+
+  private resolveServerUrl(): string | null {
+    if (import.meta.env.VITE_OFFLINE_ONLY === 'true') {
+      return null;
+    }
+
+    const envUrl = import.meta.env.VITE_MP_SERVER_URL?.trim();
+    if (envUrl) {
+      return envUrl;
+    }
+
+    try {
+      const storedUrl = localStorage.getItem('piko_mp_url')?.trim();
+      if (storedUrl) {
+        return storedUrl;
+      }
+    } catch {
+      // Ignore storage access errors in restricted WebViews
+    }
+
+    const isNativeCapacitor = Boolean(
+      (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
+    );
+    const { protocol, hostname } = window.location;
+    const isStandaloneProtocol = protocol === 'file:' || protocol === 'capacitor:' || protocol === 'app:';
+    const isCapacitorHttpsLocal = protocol === 'https:' && (hostname === 'localhost' || hostname === '127.0.0.1');
+
+    if (
+      isNativeCapacitor ||
+      isStandaloneProtocol ||
+      isCapacitorHttpsLocal ||
+      !hostname ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false)
+    ) {
+      return null;
+    }
+
+    return (protocol === 'https:' ? 'wss://' : 'ws://') + hostname + ':2567';
+  }
 
   async connect(
     avatar: AvatarConfig,
@@ -36,16 +79,47 @@ export class MultiplayerClient {
       onStatusChange: (connected: boolean, count: number) => void;
     }
   ) {
+    const wsUrl = this.resolveServerUrl();
+    if (!wsUrl) {
+      this.connected = false;
+      this.room = null;
+      this.connectionMode = 'standalone';
+      this.playerCount = 1;
+      callbacks.onStatusChange(false, 1);
+      return;
+    }
+
+    let timedOut = false;
+    let timerId: ReturnType<typeof setTimeout> | undefined;
+
     try {
-      const wsUrl = (window.location.protocol === 'https:' ? 'wss://' : 'ws://') + window.location.hostname + ':2567';
       const client = new Client(wsUrl);
-      const room = await client.joinOrCreate('piko_hub', {
+      const joinPromise = client.joinOrCreate('piko_hub', {
         avatarJson: JSON.stringify(avatar),
         petJson: JSON.stringify(pet)
       });
+      joinPromise.then(
+        (lateRoom) => {
+          if (timedOut) {
+            lateRoom.leave().catch(() => {});
+          }
+        },
+        () => {}
+      );
+
+      const timeoutPromise = new Promise<never>((_resolve, reject) => {
+        timerId = setTimeout(() => {
+          timedOut = true;
+          reject(new Error('Multiplayer connection timeout'));
+        }, 2500);
+      });
+
+      const room = await Promise.race([joinPromise, timeoutPromise]);
+      if (timerId !== undefined) clearTimeout(timerId);
 
       this.room = room;
       this.connected = true;
+      this.connectionMode = 'online';
       this.mySessionId = room.sessionId;
 
       const updateCount = () => {
@@ -76,15 +150,20 @@ export class MultiplayerClient {
 
       room.onLeave(() => {
         this.connected = false;
+        this.connectionMode = 'offline';
         this.room = null;
+        this.playerCount = 1;
         callbacks.onStatusChange(false, 1);
       });
 
       updateCount();
     } catch {
-      // Graceful fallback when running standalone without multiplayer server
+      if (timerId !== undefined) clearTimeout(timerId);
+      // Graceful offline fallback when server is unreachable or times out
       this.connected = false;
+      this.connectionMode = 'offline';
       this.room = null;
+      this.playerCount = 1;
       callbacks.onStatusChange(false, 1);
     }
   }

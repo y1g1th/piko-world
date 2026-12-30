@@ -3,18 +3,59 @@ class SoundEngine {
   private ctx: AudioContext | null = null;
   public muted = false;
 
-  private ensureContext(): AudioContext | null {
-    if (this.muted) return null;
+  private getOrCreateContext(): AudioContext | null {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
         this.ctx = new AudioCtx();
       }
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
+    return this.ctx;
+  }
+
+  private ensureContext(): AudioContext | null {
+    if (this.muted) return null;
+    const ctx = this.getOrCreateContext();
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    return ctx;
+  }
+
+  public unlock(): void {
+    const ctx = this.getOrCreateContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      try {
+        const silentBuf = ctx.createBuffer(1, 1, 22050);
+        const src = ctx.createBufferSource();
+        src.buffer = silentBuf;
+        src.connect(ctx.destination);
+        src.onended = () => {
+          try {
+            src.disconnect();
+          } catch {
+            // Ignore already-disconnected node
+          }
+        };
+        src.start(0);
+      } catch {
+        // Ignore silent buffer unlock failures
+      }
+      ctx.resume().catch(() => {});
+    }
+  }
+
+  public suspend(): void {
+    if (this.ctx && this.ctx.state === 'running') {
+      this.ctx.suspend().catch(() => {});
+    }
+  }
+
+  public resume(): void {
+    if (!this.muted && this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
-    return this.ctx;
   }
 
   private playTone(
@@ -44,6 +85,14 @@ class SoundEngine {
 
     osc.connect(gain);
     gain.connect(ctx.destination);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        gain.disconnect();
+      } catch {
+        // Ignore already-disconnected nodes
+      }
+    };
     osc.start(now);
     osc.stop(now + duration + 0.02);
   }

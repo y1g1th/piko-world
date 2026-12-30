@@ -27,6 +27,19 @@ function mulberry32(seed: number) {
   };
 }
 
+let textureAnisotropy = 4;
+const cachedTextures: THREE.CanvasTexture[] = [];
+
+export function setTextureAnisotropy(maxAniso: number): void {
+  const clamped = Math.max(1, Math.min(8, Math.round(maxAniso)));
+  textureAnisotropy = clamped;
+  for (let i = 0; i < cachedTextures.length; i++) {
+    const tex = cachedTextures[i];
+    tex.anisotropy = clamped;
+    tex.needsUpdate = true;
+  }
+}
+
 function makeCanvasTex(
   size: number,
   draw: (ctx: CanvasRenderingContext2D, s: number) => void,
@@ -42,8 +55,9 @@ function makeCanvasTex(
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
-  tex.anisotropy = 4;
+  tex.anisotropy = textureAnisotropy;
   tex.colorSpace = THREE.SRGBColorSpace;
+  cachedTextures.push(tex);
   return tex;
 }
 
@@ -62,7 +76,8 @@ function makeDataTex(
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
-  tex.anisotropy = 4;
+  tex.anisotropy = textureAnisotropy;
+  cachedTextures.push(tex);
   return tex;
 }
 

@@ -43,12 +43,22 @@ import { VILLA_STYLE_CATALOG, type VillaStyleId } from '../engine/houses';
 import { HOUSE_PRESETS } from '../data/presets';
 import { PORTAL_SLOTS } from '../engine/worlds/adventureSystem';
 import { sound } from '../audio/sound';
+import { TouchControlsController } from './touchControls';
 
 type ActiveModal = 'none' | 'wardrobe' | 'pet' | 'share' | 'vehicles' | 'map' | 'bag' | 'phone';
+
+function readRotateTipSeen(): boolean {
+  try {
+    return sessionStorage.getItem('piko_rotate_tip_seen') === '1';
+  } catch {
+    return false;
+  }
+}
 
 export class HudController {
   private root: HTMLElement;
   private game: PikoGame;
+  private touchControls?: TouchControlsController;
   private state: GameStateSnapshot | null = null;
 
   private chatOpen = false;
@@ -56,6 +66,10 @@ export class HudController {
   private lastModal: ActiveModal = 'none';
   private lastChatOpen = false;
   private seenChatCount = 0;
+  private mobileMenuOpen = false;
+  private envPopoverOpen = false;
+  private storyExpanded = false;
+  private rotateTipDismissed = readRotateTipSeen();
 
   private phoneTab: 'roles' | 'stories' | 'apps' = 'roles';
   private bagCategory: RpItemCategory = 'all';
@@ -79,7 +93,12 @@ export class HudController {
   private onKeyDown = (e: KeyboardEvent) => {
     if (this.state?.cctvFeed) return;
     if (e.code === 'Escape') {
-      if (this.modal !== 'none') {
+      if (this.mobileMenuOpen || this.envPopoverOpen) {
+        this.mobileMenuOpen = false;
+        this.envPopoverOpen = false;
+        sound.click();
+        this.render();
+      } else if (this.modal !== 'none') {
         this.modal = 'none';
         sound.click();
         this.render();
@@ -121,9 +140,10 @@ export class HudController {
     }
   };
 
-  constructor(root: HTMLElement, game: PikoGame) {
+  constructor(root: HTMLElement, game: PikoGame, touchControls?: TouchControlsController) {
     this.root = root;
     this.game = game;
+    this.touchControls = touchControls;
 
     window.addEventListener('keydown', this.onKeyDown);
 
@@ -151,6 +171,36 @@ export class HudController {
     window.removeEventListener('keydown', this.onKeyDown);
   }
 
+  public closeActiveOverlay(): boolean {
+    if (this.mobileMenuOpen || this.envPopoverOpen) {
+      this.mobileMenuOpen = false;
+      this.envPopoverOpen = false;
+      sound.click();
+      this.render();
+      return true;
+    }
+    if (this.modal !== 'none' || this.chatOpen) {
+      this.modal = 'none';
+      this.chatOpen = false;
+      sound.click();
+      this.render();
+      return true;
+    }
+    if (this.state?.cctvFeed) {
+      this.game.setCctvFeed(null);
+      return true;
+    }
+    if (this.state?.photoMode) {
+      this.game.setPhotoMode(false);
+      return true;
+    }
+    if (this.state?.mode === 'adventure') {
+      this.game.exitAdventure();
+      return true;
+    }
+    return false;
+  }
+
   private patchMapDistances() {
     const metrics = this.game.getMapPlaceMetrics();
     this.root.querySelectorAll<HTMLElement>('[data-place-dist]').forEach((badge) => {
@@ -166,7 +216,12 @@ export class HudController {
   }
 
   public updateState(snap: GameStateSnapshot) {
+    const prevStoryId = this.state?.activeStory?.scenarioId ?? null;
     this.state = snap;
+    if (!snap.activeStory || snap.activeStory.scenarioId !== prevStoryId) {
+      this.storyExpanded = false;
+    }
+    this.touchControls?.syncState(snap);
     if (this.chatOpen) {
       this.seenChatCount = snap.chatHistory.length;
     }
@@ -248,7 +303,7 @@ export class HudController {
               .join('')}
             <button class="btn-toy ${s.frontDoorLocked ? 'btn-pink' : 'btn-blue'}" style="padding:7px 12px;font-size:12.5px" id="btn-cctv-lock">${s.frontDoorLocked ? '🔒 Kapı Kilitli' : '🔓 Kapı Açık'}</button>
             <button class="btn-toy btn-yellow" style="padding:7px 11px;font-size:12.5px" id="btn-cctv-bell">🔔 Zil</button>
-            <button class="btn-toy btn-orange" style="padding:7px 12px;font-size:13px" id="btn-exit-cctv">✕ Kapat (ESC)</button>
+            <button class="btn-toy btn-orange" style="padding:7px 12px;font-size:13px" id="btn-exit-cctv">${s.isTouch ? '✕ Kapat' : '✕ Kapat (ESC)'}</button>
           </div>
         </div>
       `;
@@ -262,14 +317,14 @@ export class HudController {
         <div class="center-banner">
           ${this.toastMsg ? `<div class="toast">${this.toastMsg}</div>` : ''}
         </div>
-        <div class="driving-dock" style="bottom:22px;flex-wrap:wrap;justify-content:center">
+        <div class="driving-dock photo-dock">
           <button class="btn-toy btn-purple" style="padding:7px 11px;font-size:13px" data-emote="backflip">🤸 Takla</button>
           <button class="btn-toy btn-pink" style="padding:7px 11px;font-size:13px" data-emote="dance">💃 Dans</button>
           <button class="btn-toy btn-yellow" style="padding:7px 11px;font-size:13px" data-emote="wave">👋 Selam</button>
           <button class="btn-toy btn-orange" style="padding:7px 11px;font-size:13px" data-emote="heart">❤️ Kalp</button>
           <button class="btn-toy btn-blue" style="padding:7px 11px;font-size:13px" id="btn-flip-photo-cam">🔄 Kamera</button>
           <button class="btn-toy btn-green" style="padding:7px 14px;font-size:14px" id="btn-snap-photo">📸 Fotoğraf Çek!</button>
-          <button class="btn-toy btn-white" style="padding:7px 12px;font-size:13px" id="btn-exit-photo">✕ Çık (ESC)</button>
+          <button class="btn-toy btn-white" style="padding:7px 12px;font-size:13px" id="btn-exit-photo">${s.isTouch ? '✕ Çık' : '✕ Çık (ESC)'}</button>
         </div>
       `;
       this.bindEvents();
@@ -311,32 +366,117 @@ export class HudController {
 
     const chatBadge = unreadChat > 0 ? `<span class="bh-badge purple">${unreadChat}</span>` : '';
 
+    const connDotCls =
+      s.connectionMode === 'online' ? '' : s.connectionMode === 'standalone' ? 'standalone' : 'offline';
+    const connLabel =
+      s.connectionMode === 'online'
+        ? `Canlı (${s.playerCount})`
+        : s.connectionMode === 'standalone'
+          ? 'Tek Kişilik RP'
+          : 'Çevrimdışı RP';
+
+    const activeWeatherMeta = WEATHER_CATALOG.find((w) => w.id === s.weather);
+    const activeTimeIcon = s.timePreset === 'night' ? '🌙' : s.timePreset === 'sunset' ? '🌅' : '☀️';
+    const menuAlertBadge = s.doorbellRinging
+      ? `<span class="bh-dot alert"></span>`
+      : unreadChat > 0
+        ? `<span class="bh-badge purple">${unreadChat}</span>`
+        : '';
+
+    const renderNavButtons = (includeIds: boolean) => `
+        <button class="bh-icon-btn ${this.modal === 'phone' ? 'active' : s.activeStory && !s.activeStory.completed ? 'has-state' : ''}" ${includeIds ? 'id="nav-phone"' : ''} data-nav="phone" title="PikoPhone & Roller (P)">
+          <span class="bh-ic">📱</span><span class="bh-lbl">Telefon</span>${phoneBadge}
+        </button>
+        <button class="bh-icon-btn ${this.modal === 'bag' ? 'active' : s.heldItem !== 'none' ? 'has-state' : ''}" ${includeIds ? 'id="nav-bag"' : ''} data-nav="bag" title="RP Eşya Çantası (B)">
+          <span class="bh-ic">🎒</span><span class="bh-lbl">Çanta</span>${bagBadge}
+        </button>
+        <button class="bh-icon-btn ${this.modal === 'vehicles' ? 'active' : s.vehicle !== 'none' ? 'has-state' : ''}" ${includeIds ? 'id="nav-vehicles"' : ''} data-nav="vehicles" title="Garaj & Araçlar (V)">
+          <span class="bh-ic">🚗</span><span class="bh-lbl">Araçlar</span>${vehBadge}
+        </button>
+        <button class="bh-icon-btn ${this.modal === 'map' ? 'active' : s.activeBuildingName ? 'has-state' : ''}" ${includeIds ? 'id="nav-map"' : ''} data-nav="map" title="Kasaba Haritası (M)">
+          <span class="bh-ic">📍</span><span class="bh-lbl">Harita</span>${mapBadge}
+        </button>
+        <button class="bh-icon-btn ${s.mode === 'house_edit' ? 'active' : s.frontDoorLocked ? 'has-state' : ''}" ${includeIds ? 'id="nav-house"' : ''} data-nav="house" title="Villam Tasarımcısı">
+          <span class="bh-ic">🏠</span><span class="bh-lbl">Villam</span>${houseBadge}
+        </button>
+        <button class="bh-icon-btn ${s.mode === 'parkour_play' || s.mode === 'parkour_build' ? 'active' : ''}" ${includeIds ? 'id="nav-parkour"' : ''} data-nav="parkour" title="Gökyüzü Parkuru & UGC">
+          <span class="bh-ic">🌈</span><span class="bh-lbl">Parkur</span>${parkourBadge}
+        </button>
+        <button class="bh-icon-btn ${this.modal === 'wardrobe' ? 'active' : s.avatar.umbrellaMode || activeRoleMeta ? 'has-state' : ''}" ${includeIds ? 'id="nav-wardrobe"' : ''} data-nav="wardrobe" title="Avatar Dolabı">
+          <span class="bh-ic">👕</span><span class="bh-lbl">Avatar</span>${avatarBadge}
+        </button>
+        <button class="bh-icon-btn ${this.modal === 'pet' ? 'active' : ''}" ${includeIds ? 'id="nav-pet"' : ''} data-nav="pet" title="Evcil Hayvanım">
+          <span class="bh-ic">🐾</span><span class="bh-lbl">Pet</span>${petBadge}
+        </button>
+        <button class="bh-icon-btn ${this.chatOpen ? 'active' : unreadChat > 0 ? 'has-state' : ''}" ${includeIds ? 'id="nav-chat"' : ''} data-nav="chat" title="Güvenli Sohbet & İfade (C)">
+          <span class="bh-ic">💬</span><span class="bh-lbl">Sohbet</span>${chatBadge}
+        </button>
+    `;
+
     this.root.innerHTML = `
       <div class="top-bar">
         <div class="top-left">
           <div class="pill-card brand-badge">🏙️ PikoHaven RP</div>
-          <div class="pill-card">
-            <span class="status-dot ${s.online ? '' : 'offline'}"></span>
-            <span>${s.online ? `Canlı (${s.playerCount})` : 'Keşif Modu'}</span>
+          <div class="pill-card status-pill">
+            <span class="status-dot ${connDotCls}"></span>
+            <span>${connLabel}</span>
           </div>
           ${s.activeBuildingName ? `<div class="pill-card interior-pill" title="${this.escapeHtml(s.activeBuildingName)}">${s.activeBuildingName}</div>` : ''}
         </div>
         <div class="top-right">
-          <div class="pill-card time-pill" title="Hava Durumu">
+          <div class="pill-card time-pill desktop-env-pill" title="Hava Durumu">
             ${WEATHER_CATALOG.map(
               (w) => `<button class="time-btn ${s.weather === w.id ? 'active' : ''}" data-weather="${w.id}" title="${w.label}">${w.icon}</button>`
             ).join('')}
           </div>
-          <div class="pill-card time-pill">
-            <button class="time-btn ${s.timePreset === 'day' ? 'active' : ''}" id="btn-time-day" title="Gündüz">☀️</button>
-            <button class="time-btn ${s.timePreset === 'sunset' ? 'active' : ''}" id="btn-time-sunset" title="Gün Batımı">🌅</button>
-            <button class="time-btn ${s.timePreset === 'night' ? 'active' : ''}" id="btn-time-night" title="Yıldızlı Gece">🌙</button>
-            <button class="time-btn ${s.autoCycle ? 'active' : ''}" id="btn-time-auto" title="Otomatik Döngü">⏯️</button>
+          <div class="pill-card time-pill desktop-env-pill">
+            <button class="time-btn ${s.timePreset === 'day' ? 'active' : ''}" id="btn-time-day" data-time-preset="day" title="Gündüz">☀️</button>
+            <button class="time-btn ${s.timePreset === 'sunset' ? 'active' : ''}" id="btn-time-sunset" data-time-preset="sunset" title="Gün Batımı">🌅</button>
+            <button class="time-btn ${s.timePreset === 'night' ? 'active' : ''}" id="btn-time-night" data-time-preset="night" title="Yıldızlı Gece">🌙</button>
+            <button class="time-btn ${s.autoCycle ? 'active' : ''}" id="btn-time-auto" data-time-auto="1" title="Otomatik Döngü">⏯️</button>
           </div>
+          <button class="pill-card mobile-only-pill ${this.envPopoverOpen ? 'active' : ''}" id="btn-env-toggle" title="Hava & Saat">
+            <span>${activeWeatherMeta?.icon || '☀️'}${activeTimeIcon}</span>
+          </button>
           <div class="pill-card star-pill">⭐ <span id="star-count">${s.stars}</span></div>
+          <button class="btn-toy btn-white quality-btn" id="btn-quality" title="Grafik Kalitesi (${s.graphicsQuality === 'auto' ? 'Otomatik' : s.resolvedQuality === 'high' ? 'Yüksek' : 'Akıcı'})">
+            ${s.resolvedQuality === 'low' ? '⚡ Akıcı' : '✨ Yüksek'}
+          </button>
           <button class="btn-toy btn-white" id="btn-mute" style="padding:6px 11px;font-size:14px">${sound.muted ? '🔇' : '🔊'}</button>
+          <div class="mobile-quick-bar">
+            <button class="btn-toy btn-white mobile-quick-btn ${this.modal === 'map' ? 'active' : ''}" id="quick-map" title="Kasaba Haritası">📍</button>
+            <button class="btn-toy btn-white mobile-quick-btn ${this.modal === 'bag' || s.heldItem !== 'none' ? 'active' : ''}" id="quick-bag" title="RP Eşya Çantası">${activeItemMeta && activeItemMeta.id !== 'none' ? activeItemMeta.icon : '🎒'}</button>
+            <button class="btn-toy btn-blue mobile-menu-btn ${this.mobileMenuOpen ? 'active' : ''}" id="btn-mobile-menu" title="Menü">
+              <span>☰ Menü</span>${menuAlertBadge}
+            </button>
+          </div>
         </div>
       </div>
+
+      ${
+        this.envPopoverOpen
+          ? `<div class="env-popover-backdrop" id="env-popover-backdrop"></div>
+             <div class="env-popover animate-pop">
+               <div class="env-popover-row">
+                 <span class="env-popover-lbl">Hava</span>
+                 <div class="env-popover-strip">
+                   ${WEATHER_CATALOG.map(
+                     (w) => `<button class="time-btn ${s.weather === w.id ? 'active' : ''}" data-weather="${w.id}" title="${w.label}">${w.icon}</button>`
+                   ).join('')}
+                 </div>
+               </div>
+               <div class="env-popover-row">
+                 <span class="env-popover-lbl">Saat</span>
+                 <div class="env-popover-strip">
+                   <button class="time-btn ${s.timePreset === 'day' ? 'active' : ''}" data-time-preset="day" title="Gündüz">☀️</button>
+                   <button class="time-btn ${s.timePreset === 'sunset' ? 'active' : ''}" data-time-preset="sunset" title="Gün Batımı">🌅</button>
+                   <button class="time-btn ${s.timePreset === 'night' ? 'active' : ''}" data-time-preset="night" title="Yıldızlı Gece">🌙</button>
+                   <button class="time-btn ${s.autoCycle ? 'active' : ''}" data-time-auto="1" title="Otomatik Döngü">⏯️</button>
+                 </div>
+               </div>
+             </div>`
+          : ''
+      }
 
       ${s.mode === 'plaza' ? this.renderNeedsAndStoryHud(s) : ''}
 
@@ -353,41 +493,40 @@ export class HudController {
         ${this.toastMsg ? `<div class="toast">${this.toastMsg}</div>` : ''}
       </div>
 
-      <!-- Brookhaven + PK XD Minimalist Right-Side Icon Sidebar -->
+      <!-- Brookhaven + PK XD Minimalist Right-Side Icon Sidebar (Desktop) -->
       <div class="brookhaven-sidebar">
-        <button class="bh-icon-btn ${this.modal === 'phone' ? 'active' : s.activeStory && !s.activeStory.completed ? 'has-state' : ''}" id="nav-phone" title="PikoPhone & Roller (P)">
-          <span class="bh-ic">📱</span><span class="bh-lbl">Telefon</span>${phoneBadge}
-        </button>
-        <button class="bh-icon-btn ${this.modal === 'bag' ? 'active' : s.heldItem !== 'none' ? 'has-state' : ''}" id="nav-bag" title="RP Eşya Çantası (B)">
-          <span class="bh-ic">🎒</span><span class="bh-lbl">Çanta</span>${bagBadge}
-        </button>
-        <button class="bh-icon-btn ${this.modal === 'vehicles' ? 'active' : s.vehicle !== 'none' ? 'has-state' : ''}" id="nav-vehicles" title="Garaj & Araçlar (V)">
-          <span class="bh-ic">🚗</span><span class="bh-lbl">Araçlar</span>${vehBadge}
-        </button>
-        <button class="bh-icon-btn ${this.modal === 'map' ? 'active' : s.activeBuildingName ? 'has-state' : ''}" id="nav-map" title="Kasaba Haritası (M)">
-          <span class="bh-ic">📍</span><span class="bh-lbl">Harita</span>${mapBadge}
-        </button>
-        <button class="bh-icon-btn ${s.mode === 'house_edit' ? 'active' : s.frontDoorLocked ? 'has-state' : ''}" id="nav-house" title="Villam Tasarımcısı">
-          <span class="bh-ic">🏠</span><span class="bh-lbl">Villam</span>${houseBadge}
-        </button>
-        <button class="bh-icon-btn ${s.mode === 'parkour_play' || s.mode === 'parkour_build' ? 'active' : ''}" id="nav-parkour" title="Gökyüzü Parkuru & UGC">
-          <span class="bh-ic">🌈</span><span class="bh-lbl">Parkur</span>${parkourBadge}
-        </button>
-        <button class="bh-icon-btn ${this.modal === 'wardrobe' ? 'active' : s.avatar.umbrellaMode || activeRoleMeta ? 'has-state' : ''}" id="nav-wardrobe" title="Avatar Dolabı">
-          <span class="bh-ic">👕</span><span class="bh-lbl">Avatar</span>${avatarBadge}
-        </button>
-        <button class="bh-icon-btn ${this.modal === 'pet' ? 'active' : ''}" id="nav-pet" title="Evcil Hayvanım">
-          <span class="bh-ic">🐾</span><span class="bh-lbl">Pet</span>${petBadge}
-        </button>
-        <button class="bh-icon-btn ${this.chatOpen ? 'active' : unreadChat > 0 ? 'has-state' : ''}" id="nav-chat" title="Güvenli Sohbet & İfade (C)">
-          <span class="bh-ic">💬</span><span class="bh-lbl">Sohbet</span>${chatBadge}
-        </button>
+        ${renderNavButtons(!this.mobileMenuOpen)}
       </div>
+
+      ${
+        this.mobileMenuOpen
+          ? `<div class="mobile-menu-backdrop" id="mobile-menu-backdrop">
+              <div class="mobile-menu-drawer animate-pop">
+                <div class="mobile-menu-header">
+                  <span class="panel-title">🏙️ PikoHaven Menü</span>
+                  <button class="close-btn" id="btn-close-mobile-menu" title="Kapat">✕</button>
+                </div>
+                <div class="mobile-menu-grid">
+                  ${renderNavButtons(true)}
+                </div>
+              </div>
+            </div>`
+          : ''
+      }
 
       ${s.mode === 'house_edit' ? this.renderHouseBar(s) : ''}
       ${s.mode === 'parkour_build' ? this.renderParkourBuildBar(s) : ''}
       ${this.chatOpen ? this.renderSafeChatPanel(s, animateChat) : ''}
       ${this.modal !== 'none' ? this.renderModal(s, animateModal) : ''}
+
+      ${
+        !this.rotateTipDismissed
+          ? `<div class="rotate-tip-pill">
+              <span>📱 Yan çevirirsen ekran kocaman olur! 🔄</span>
+              <button class="rotate-tip-close" id="btn-dismiss-rotate" aria-label="Kapat">✕</button>
+            </div>`
+          : ''
+      }
 
       ${
         s.mode !== 'house_edit' && s.mode !== 'parkour_build'
@@ -435,16 +574,6 @@ export class HudController {
         </div>`
               : ''
       }
-
-      ${
-        s.mode === 'plaza' || s.mode === 'parkour_play' || s.mode === 'adventure'
-          ? `
-        <div class="mobile-controls">
-          <div class="joystick-base" id="joystick-base"><div class="joystick-knob" id="joystick-knob"></div></div>
-          <button class="jump-touch-btn" id="btn-touch-jump">ZIPLA!</button>
-        </div>`
-          : ''
-      }
     `;
 
     // Restore scroll positions cleanly before binding events
@@ -473,22 +602,35 @@ export class HudController {
     if (s.activeStory) {
       const sc = RP_STORY_SCENARIOS.find((x) => x.id === s.activeStory!.scenarioId);
       if (sc) {
+        const stepNum = Math.min(s.activeStory.stepIndex, sc.steps.length);
+        const totalSteps = sc.steps.length;
         const step = sc.steps[s.activeStory.stepIndex];
-        storyCard = `
-          <div class="story-hud-card" style="border-color:${sc.accent}">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-              <b>${sc.icon} ${sc.title} (${Math.min(s.activeStory.stepIndex, sc.steps.length)}/${sc.steps.length})</b>
-              <button class="close-btn" style="width:22px;height:22px;font-size:12px" id="btn-stop-story">✕</button>
+        const compactMobile = s.isTouch || window.innerWidth <= 960 || window.innerHeight <= 520;
+        if (compactMobile && !this.storyExpanded) {
+          storyCard = `
+            <div class="story-hud-card compact-story" style="border-color:${sc.accent}">
+              <button class="story-pill-btn" id="btn-toggle-story" title="${this.escapeHtml(sc.title)}">
+                <span>🎬 ${stepNum}/${totalSteps} Görev ▸</span>
+              </button>
             </div>
-            ${
-              s.activeStory.completed
-                ? `<div style="color:#16a34a;font-weight:800;margin-top:4px">🏆 Hikaye Tamamlandı! Yeni hikaye seç!</div>`
-                : `<div style="margin-top:4px;font-weight:700">${step.label}</div>
-                   <div style="font-size:11.5px;color:#64748b">${step.hint}</div>
-                   ${step.quickPlace ? `<button class="btn-toy btn-blue" style="margin-top:6px;padding:4px 10px;font-size:11.5px" data-place="${step.quickPlace}">📍 Oraya Git</button>` : ''}`
-            }
-          </div>
-        `;
+          `;
+        } else {
+          storyCard = `
+            <div class="story-hud-card" style="border-color:${sc.accent}">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                <b ${compactMobile ? 'id="btn-toggle-story" style="cursor:pointer"' : ''}>${sc.icon} ${sc.title} (${stepNum}/${totalSteps})${compactMobile ? ' ▾' : ''}</b>
+                <button class="close-btn" style="width:24px;height:24px;font-size:12px" id="btn-stop-story">✕</button>
+              </div>
+              ${
+                s.activeStory.completed
+                  ? `<div style="color:#16a34a;font-weight:800;margin-top:4px">🏆 Hikaye Tamamlandı! Yeni hikaye seç!</div>`
+                  : `<div style="margin-top:4px;font-weight:700">${step.label}</div>
+                     <div style="font-size:11.5px;color:#64748b">${step.hint}</div>
+                     ${step.quickPlace ? `<button class="btn-toy btn-blue" style="margin-top:6px;padding:4px 10px;font-size:11.5px" data-place="${step.quickPlace}">📍 Oraya Git</button>` : ''}`
+              }
+            </div>
+          `;
+        }
       }
     }
 
@@ -514,7 +656,7 @@ export class HudController {
     if (s.mode === 'adventure' && s.adventure) {
       const a = s.adventure;
       return `
-        <div class="mode-chip adv-chip" style="flex-wrap:wrap;justify-content:center;border-color:${a.accent}">
+        <div class="mode-chip adv-chip" style="border-color:${a.accent}">
           <span class="adv-title">${a.icon} ${a.label}</span>
           <span class="adv-status" id="adv-status-val">${this.escapeHtml(a.hud.status)}</span>
           ${a.hud.best ? `<span>${this.escapeHtml(a.hud.best)}</span>` : ''}
@@ -591,13 +733,14 @@ export class HudController {
         </div>
         <div class="editor-row editor-tools-row">
           <div class="editor-swatch-group">${swatches}</div>
-          <button class="catalog-chip" id="btn-house-rotate">🔄 Döndür (R)</button>
+          <button class="catalog-chip touch-only-chip ${s.editorTouchMode === 'camera' ? 'selected' : ''}" id="btn-editor-cam-toggle">${s.editorTouchMode === 'camera' ? '✋ Kamera' : '🧱 Koy'}</button>
+          <button class="catalog-chip" id="btn-house-rotate">${s.isTouch ? '🔄 Döndür' : '🔄 Döndür (R)'}</button>
           <button class="catalog-chip" id="btn-house-undo" ${s.houseCanUndo ? '' : 'disabled style="opacity:0.45;cursor:not-allowed"'}>↩️ Geri Al</button>
           <button class="catalog-chip ${this.houseDelete ? 'selected' : ''}" id="btn-house-delete">🗑️ Sil</button>
           ${presetButtons}
           <button class="catalog-chip" id="btn-house-reset">✨ Temizle</button>
         </div>
-        <div class="editor-mini-hint">Sol Tık: Koy • Shift+Tık: Sil • R: Döndür • Ctrl+Z: Geri Al • Sağ Tık: Kamera • ‹ › Kaydır</div>
+        <div class="editor-mini-hint">${s.isTouch ? 'Dokun: Koy • Sürükle: Döndür • 2 Parmak: Yakınlaştır' : 'Sol Tık: Koy • Shift+Tık: Sil • R: Döndür • Ctrl+Z: Geri Al • Sağ Tık: Kamera • ‹ › Kaydır'}</div>
       </div>
     `;
   }
@@ -617,15 +760,16 @@ export class HudController {
     return `
       <div class="editor-bar">
         <div class="editor-row editor-catalog-row">${blocks}</div>
-        <div class="editor-row">
-          ${swatches}
-          <button class="catalog-chip" id="btn-height-up">⬆️ Yukarı (E)</button>
-          <button class="catalog-chip" id="btn-height-down">⬇️ Aşağı (Q)</button>
+        <div class="editor-row editor-tools-row">
+          <div class="editor-swatch-group">${swatches}</div>
+          <button class="catalog-chip touch-only-chip ${s.editorTouchMode === 'camera' ? 'selected' : ''}" id="btn-editor-cam-toggle">${s.editorTouchMode === 'camera' ? '✋ Kamera' : '🧱 Koy'}</button>
+          <button class="catalog-chip" id="btn-height-up">${s.isTouch ? '⬆️ +1m' : '⬆️ Yukarı (E)'}</button>
+          <button class="catalog-chip" id="btn-height-down">${s.isTouch ? '⬇️ -1m' : '⬇️ Aşağı (Q)'}</button>
           <button class="catalog-chip" id="btn-parkour-undo" ${s.parkourCanUndo ? '' : 'disabled style="opacity:0.45;cursor:not-allowed"'}>↩️ Geri Al</button>
           <button class="catalog-chip ${this.blockDelete ? 'selected' : ''}" id="btn-block-delete">🗑️ Sil</button>
           <button class="catalog-chip" id="btn-parkour-reset">✨ Hazır Parkur</button>
         </div>
-        <div class="editor-mini-hint">Sol Tık: Blok Koy • Shift+Tık: Sil • Q/E: Yükseklik • Ctrl+Z: Geri Al • Sağ Tık: Kamera</div>
+        <div class="editor-mini-hint">${s.isTouch ? 'Dokun: Koy • Sürükle: Döndür • 2 Parmak: Yakınlaştır' : 'Sol Tık: Blok Koy • Shift+Tık: Sil • Q/E: Yükseklik • Ctrl+Z: Geri Al • Sağ Tık: Kamera'}</div>
       </div>
     `;
   }
@@ -699,7 +843,7 @@ export class HudController {
 
       return `
         <div class="modal-backdrop" id="modal-backdrop">
-          <div class="modal-card ${popCls}" style="width:520px">
+          <div class="modal-card modal-wide ${popCls}">
             <div class="modal-header">
               <h3 class="panel-title">📱 PikoPhone — RP, Hikayeler & Güvenlik</h3>
               <button class="close-btn" id="btn-close-modal" title="Kapat (ESC)">✕</button>
@@ -790,7 +934,7 @@ export class HudController {
 
       return `
         <div class="modal-backdrop" id="modal-backdrop">
-          <div class="modal-card ${popCls}" style="width:500px">
+          <div class="modal-card modal-wide ${popCls}">
             <div class="modal-header">
               <h3 class="panel-title">🎒 Brookhaven RP Eşya Çantası</h3>
               <button class="close-btn" id="btn-close-modal" title="Kapat (ESC)">✕</button>
@@ -833,7 +977,7 @@ export class HudController {
       const activePaint = (s.avatar.vehicleColor || '').toLowerCase();
       return `
         <div class="modal-backdrop" id="modal-backdrop">
-          <div class="modal-card ${popCls}" style="width:500px">
+          <div class="modal-card modal-wide ${popCls}">
             <div class="modal-header">
               <h3 class="panel-title">🚗 Brookhaven Garajı</h3>
               <button class="close-btn" id="btn-close-modal" title="Kapat (ESC)">✕</button>
@@ -881,7 +1025,7 @@ export class HudController {
       ];
       return `
         <div class="modal-backdrop" id="modal-backdrop">
-          <div class="modal-card ${popCls}" style="width:500px">
+          <div class="modal-card modal-wide ${popCls}">
             <div class="modal-header">
               <h3 class="panel-title">📍 Kasaba Haritası (Hızlı Git)</h3>
               <button class="close-btn" id="btn-close-modal" title="Kapat (ESC)">✕</button>
@@ -922,7 +1066,7 @@ export class HudController {
     if (this.modal === 'wardrobe') {
       return `
         <div class="modal-backdrop" id="modal-backdrop">
-          <div class="modal-card ${popCls}" style="width:500px">
+          <div class="modal-card modal-wide ${popCls}">
             <div class="modal-header">
               <h3 class="panel-title">👕 Avatar Dolabı</h3>
               <div style="display:flex;align-items:center;gap:8px">
@@ -946,7 +1090,7 @@ export class HudController {
               ${
                 this.wardrobeTab === 'style'
                   ? `<label class="section-label">Saç Modeli</label>
-                     <div class="option-grid" style="grid-template-columns:repeat(2,1fr)">
+                     <div class="option-grid option-grid-2">
                        <button class="option-card ${s.avatar.hairStyle !== 'space_buns' ? 'selected' : ''}" id="btn-hair-short"><span class="icon">🧑</span>Kısa Saç</button>
                        <button class="option-card ${s.avatar.hairStyle === 'space_buns' ? 'selected' : ''}" id="btn-hair-buns"><span class="icon">👧</span>Örgülü Topuz</button>
                      </div>
@@ -1026,7 +1170,7 @@ export class HudController {
       const activePetHat: PetHatId = s.pet.hat || 'none';
       return `
         <div class="modal-backdrop" id="modal-backdrop">
-          <div class="modal-card ${popCls}" style="width:490px">
+          <div class="modal-card modal-wide ${popCls}">
             <div class="modal-header">
               <h3 class="panel-title">🐾 Evcil Hayvanım</h3>
               <div style="display:flex;align-items:center;gap:8px">
@@ -1118,10 +1262,82 @@ export class HudController {
       this.render();
     });
 
-    q('btn-time-day')?.addEventListener('click', () => this.game.setTimePreset('day'));
-    q('btn-time-sunset')?.addEventListener('click', () => this.game.setTimePreset('sunset'));
-    q('btn-time-night')?.addEventListener('click', () => this.game.setTimePreset('night'));
-    q('btn-time-auto')?.addEventListener('click', () => this.game.toggleAutoTime());
+    q('btn-quality')?.addEventListener('click', () => {
+      sound.click();
+      this.game.toggleGraphicsQuality();
+    });
+
+    q('btn-env-toggle')?.addEventListener('click', () => {
+      this.envPopoverOpen = !this.envPopoverOpen;
+      this.mobileMenuOpen = false;
+      sound.click();
+      this.render();
+    });
+    q('env-popover-backdrop')?.addEventListener('click', () => {
+      this.envPopoverOpen = false;
+      this.render();
+    });
+
+    q('quick-map')?.addEventListener('click', () => {
+      this.mobileMenuOpen = false;
+      this.envPopoverOpen = false;
+      this.chatOpen = false;
+      this.modal = this.modal === 'map' ? 'none' : 'map';
+      sound.click();
+      this.render();
+    });
+    q('quick-bag')?.addEventListener('click', () => {
+      this.mobileMenuOpen = false;
+      this.envPopoverOpen = false;
+      this.chatOpen = false;
+      this.modal = this.modal === 'bag' ? 'none' : 'bag';
+      sound.click();
+      this.render();
+    });
+    q('btn-mobile-menu')?.addEventListener('click', () => {
+      this.mobileMenuOpen = !this.mobileMenuOpen;
+      this.envPopoverOpen = false;
+      sound.click();
+      this.render();
+    });
+    q('btn-close-mobile-menu')?.addEventListener('click', () => {
+      this.mobileMenuOpen = false;
+      sound.click();
+      this.render();
+    });
+    q('mobile-menu-backdrop')?.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).id === 'mobile-menu-backdrop') {
+        this.mobileMenuOpen = false;
+        this.render();
+      }
+    });
+
+    q('btn-toggle-story')?.addEventListener('click', () => {
+      this.storyExpanded = !this.storyExpanded;
+      sound.click();
+      this.render();
+    });
+
+    q('btn-dismiss-rotate')?.addEventListener('click', () => {
+      this.rotateTipDismissed = true;
+      try {
+        sessionStorage.setItem('piko_rotate_tip_seen', '1');
+      } catch {
+        // ignore storage errors
+      }
+      sound.click();
+      this.render();
+    });
+
+    this.root.querySelectorAll('[data-time-preset]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const preset = (el as HTMLElement).dataset.timePreset as 'day' | 'sunset' | 'night';
+        this.game.setTimePreset(preset);
+      });
+    });
+    this.root.querySelectorAll('[data-time-auto]').forEach((el) => {
+      el.addEventListener('click', () => this.game.toggleAutoTime());
+    });
 
     this.root.querySelectorAll('[data-weather]').forEach((el) => {
       el.addEventListener('click', () => this.game.setWeather((el as HTMLElement).dataset.weather as WeatherId));
@@ -1209,11 +1425,38 @@ export class HudController {
       el.addEventListener('click', () => this.game.setFaceEmotion((el as HTMLElement).dataset.faceEmotion as FaceEmotionId));
     });
 
-    q('nav-phone')?.addEventListener('click', () => {
-      this.modal = this.modal === 'phone' ? 'none' : 'phone';
-      this.chatOpen = false;
-      this.render();
+    const handleNav = (nav: string) => {
+      this.mobileMenuOpen = false;
+      this.envPopoverOpen = false;
+      if (nav === 'phone' || nav === 'bag' || nav === 'vehicles' || nav === 'map' || nav === 'wardrobe' || nav === 'pet') {
+        this.chatOpen = false;
+        this.modal = this.modal === nav ? 'none' : nav;
+        sound.click();
+        this.render();
+      } else if (nav === 'house') {
+        this.modal = 'none';
+        this.chatOpen = false;
+        this.game.setMode(this.state?.mode === 'house_edit' ? 'plaza' : 'house_edit');
+      } else if (nav === 'parkour') {
+        this.modal = 'none';
+        this.chatOpen = false;
+        const inParkour = this.state?.mode === 'parkour_play' || this.state?.mode === 'parkour_build';
+        this.game.setMode(inParkour ? 'plaza' : 'parkour_play');
+      } else if (nav === 'chat') {
+        this.modal = 'none';
+        this.chatOpen = !this.chatOpen;
+        if (this.chatOpen && this.state) {
+          this.seenChatCount = this.state.chatHistory.length;
+        }
+        sound.click();
+        this.render();
+      }
+    };
+
+    this.root.querySelectorAll<HTMLElement>('[data-nav]').forEach((el) => {
+      el.addEventListener('click', () => handleNav(el.dataset.nav!));
     });
+
     q('btn-apply-ai')?.addEventListener('click', () => {
       this.modal = 'none';
       this.game.applyAiChallenge(this.aiChallengeIdx);
@@ -1276,11 +1519,6 @@ export class HudController {
       el.addEventListener('click', () => this.game.updateAvatar({ hairColor: (el as HTMLElement).dataset.haircolor! }));
     });
 
-    q('nav-bag')?.addEventListener('click', () => {
-      this.modal = this.modal === 'bag' ? 'none' : 'bag';
-      this.chatOpen = false;
-      this.render();
-    });
     q('btn-interact-station')?.addEventListener('click', () => this.game.interactNearestStation());
     q('btn-use-item')?.addEventListener('click', () => this.game.useHeldItem());
     q('btn-drop-item')?.addEventListener('click', () => this.game.equipItem('none'));
@@ -1293,16 +1531,6 @@ export class HudController {
       });
     });
 
-    q('nav-vehicles')?.addEventListener('click', () => {
-      this.modal = this.modal === 'vehicles' ? 'none' : 'vehicles';
-      this.chatOpen = false;
-      this.render();
-    });
-    q('nav-map')?.addEventListener('click', () => {
-      this.modal = this.modal === 'map' ? 'none' : 'map';
-      this.chatOpen = false;
-      this.render();
-    });
     q('btn-turbo')?.addEventListener('click', () => this.game.triggerTurboBoost());
     q('btn-horn')?.addEventListener('click', () => this.game.honkHorn());
     q('btn-exit-car')?.addEventListener('click', () => this.game.setVehicle('none'));
@@ -1338,36 +1566,6 @@ export class HudController {
         this.modal = 'none';
         this.game.teleportToPlace(pId);
       });
-    });
-
-    q('nav-house')?.addEventListener('click', () => {
-      this.modal = 'none';
-      this.chatOpen = false;
-      this.game.setMode(this.state?.mode === 'house_edit' ? 'plaza' : 'house_edit');
-    });
-    q('nav-parkour')?.addEventListener('click', () => {
-      this.modal = 'none';
-      this.chatOpen = false;
-      const inParkour = this.state?.mode === 'parkour_play' || this.state?.mode === 'parkour_build';
-      this.game.setMode(inParkour ? 'plaza' : 'parkour_play');
-    });
-    q('nav-wardrobe')?.addEventListener('click', () => {
-      this.chatOpen = false;
-      this.modal = this.modal === 'wardrobe' ? 'none' : 'wardrobe';
-      this.render();
-    });
-    q('nav-pet')?.addEventListener('click', () => {
-      this.chatOpen = false;
-      this.modal = this.modal === 'pet' ? 'none' : 'pet';
-      this.render();
-    });
-    q('nav-chat')?.addEventListener('click', () => {
-      this.modal = 'none';
-      this.chatOpen = !this.chatOpen;
-      if (this.chatOpen && this.state) {
-        this.seenChatCount = this.state.chatHistory.length;
-      }
-      this.render();
     });
 
     q('btn-close-chat')?.addEventListener('click', () => {
@@ -1419,6 +1617,13 @@ export class HudController {
         const phraseId = (el as HTMLElement).dataset.phrase!;
         this.game.sendSafeChat(phraseId);
       });
+    });
+
+    // Editor Touch Camera/Place toggle (shared between House Edit & Parkour Build)
+    q('btn-editor-cam-toggle')?.addEventListener('click', () => {
+      const nextMode = this.state?.editorTouchMode === 'place' ? 'camera' : 'place';
+      sound.click();
+      this.game.setEditorTouchMode(nextMode);
     });
 
     // House Editor Toolbar
@@ -1592,45 +1797,6 @@ export class HudController {
         this.showToast('⚠️ Geçersiz parkur kodu!');
       }
     });
-
-    // Mobile Virtual Joystick & Jump
-    const joyBase = q('joystick-base');
-    const joyKnob = q('joystick-knob');
-    if (joyBase && joyKnob) {
-      let activeId: number | null = null;
-      const updateJoy = (clientX: number, clientY: number) => {
-        const rect = joyBase.getBoundingClientRect();
-        const cx = rect.left + rect.width / 2;
-        const cy = rect.top + rect.height / 2;
-        const maxR = rect.width / 2 - 14;
-        let dx = clientX - cx;
-        let dy = clientY - cy;
-        const d = Math.hypot(dx, dy);
-        if (d > maxR) {
-          dx = (dx / d) * maxR;
-          dy = (dy / d) * maxR;
-        }
-        joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
-        this.game.mobileMove = { x: dx / maxR, y: dy / maxR };
-      };
-      joyBase.addEventListener('pointerdown', (e) => {
-        activeId = e.pointerId;
-        joyBase.setPointerCapture(e.pointerId);
-        updateJoy(e.clientX, e.clientY);
-      });
-      joyBase.addEventListener('pointermove', (e) => {
-        if (e.pointerId === activeId) updateJoy(e.clientX, e.clientY);
-      });
-      const resetJoy = () => {
-        activeId = null;
-        joyKnob.style.transform = 'translate(0px, 0px)';
-        this.game.mobileMove = { x: 0, y: 0 };
-      };
-      joyBase.addEventListener('pointerup', resetJoy);
-      joyBase.addEventListener('pointercancel', resetJoy);
-    }
-
-    q('btn-touch-jump')?.addEventListener('pointerdown', () => this.game.triggerJump());
   }
 
   private escapeHtml(str: string): string {

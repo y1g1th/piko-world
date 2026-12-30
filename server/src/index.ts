@@ -318,7 +318,7 @@ class HubRoom extends Room<HubState> {
     this.setMetadata({ roomCode: state.roomCode });
     this.setPatchRate(80); // ~12.5 Hz smooth social hub sync
 
-    // Application-level heartbeat + 10s stale-client reaper (eliminates mobile/proxy ghost players!)
+    // Application-level heartbeat + 15s stale-client reaper (proxy-safe on Render/Cloudflare/4G!)
     this.onMessage('hb', (client) => {
       this.lastSeenMap.set(client.sessionId, Date.now());
     });
@@ -326,7 +326,7 @@ class HubRoom extends Room<HubState> {
       const now = Date.now();
       for (const client of this.clients) {
         const last = this.lastSeenMap.get(client.sessionId) ?? now;
-        if (now - last > 10_000) {
+        if (now - last > 15_000) {
           console.log(`[PikoHaven Hub:${this.state.roomCode}] Zaman aşımı düşürülüyor: ${client.sessionId}`);
           client.leave(4000);
         }
@@ -822,11 +822,12 @@ if (clientDistDir) {
 }
 
 const httpServer = http.createServer(app);
+// Disable low-level WS ping termination (Render/Cloudflare proxies can drop raw ping/pong frames);
+// application-level 'hb' heartbeat + 15s reaper above handles disconnects cleanly and reliably!
 const gameServer = new Server({
   transport: new WebSocketTransport({
     server: httpServer,
-    pingInterval: 3000,
-    pingMaxRetries: 2
+    pingInterval: 0
   })
 });
 

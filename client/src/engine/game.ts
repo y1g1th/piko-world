@@ -1133,7 +1133,7 @@ export class PikoGame {
         this.pinchPrevDist = null;
         this.mobileMove = { x: 0, y: 0 };
 
-        // Drop cleanly from server if app/tab stays backgrounded > 4s (prevents mobile ghost players!)
+        // Drop cleanly from server if app/tab stays backgrounded > 6s (prevents mobile ghost players!)
         if (this.bgLeaveTimer) window.clearTimeout(this.bgLeaveTimer);
         if (this.net.connected) {
           this.bgLeaveTimer = window.setTimeout(() => {
@@ -1142,7 +1142,7 @@ export class PikoGame {
               this.leftOnBackground = true;
               this.net.disconnectGraceful();
             }
-          }, 4000);
+          }, 6000);
         }
       } else {
         if (this.bgLeaveTimer) {

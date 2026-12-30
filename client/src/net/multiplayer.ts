@@ -88,6 +88,15 @@ export class MultiplayerClient {
 
   private lastSend = 0;
   private heartbeatTimer: number | null = null;
+  private reconnectTimer: number | null = null;
+  private lastJoinArgs: { avatar: AvatarConfig; pet: PetConfig; villaStyle?: VillaStyleId } | null = null;
+
+  private stopReconnect() {
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
 
   private stopHeartbeat() {
     if (this.heartbeatTimer !== null) {
@@ -98,6 +107,11 @@ export class MultiplayerClient {
 
   private startHeartbeat(room: Room) {
     this.stopHeartbeat();
+    try {
+      room.send('hb');
+    } catch {
+      // ignore
+    }
     this.heartbeatTimer = window.setInterval(() => {
       if (this.room !== room || !this.connected) {
         this.stopHeartbeat();
@@ -114,6 +128,7 @@ export class MultiplayerClient {
 
   public disconnectGraceful(): void {
     this.stopHeartbeat();
+    this.stopReconnect();
     const prev = this.room;
     if (!prev) return;
     this.connectSeq++;
@@ -283,6 +298,8 @@ export class MultiplayerClient {
 
     const normalizedCode = normalizeRoomCode(targetRoomCode);
     this.roomCode = normalizedCode;
+    this.lastJoinArgs = { avatar, pet, villaStyle };
+    this.stopReconnect();
 
     const wsUrl = this.resolveServerUrl();
     this.activeServerUrl = wsUrl || '';
@@ -474,7 +491,7 @@ export class MultiplayerClient {
         callbacks.onEnvChanged?.(ev);
       });
 
-      room.onLeave(() => {
+      room.onLeave((code) => {
         if (seq !== this.connectSeq || this.room !== room) return;
         this.stopHeartbeat();
         this.connected = false;
@@ -485,6 +502,21 @@ export class MultiplayerClient {
         this.plots.clear();
         callbacks.onRoomReset?.();
         callbacks.onStatusChange(false, 1);
+
+        // Auto-reconnect on unexpected network/proxy drop while app is foregrounded
+        const isForeground = typeof document === 'undefined' || !document.hidden;
+        if (code !== 1000 && isForeground && this.lastJoinArgs) {
+          const retrySeq = seq;
+          const args = this.lastJoinArgs;
+          this.stopReconnect();
+          this.reconnectTimer = window.setTimeout(() => {
+            this.reconnectTimer = null;
+            if (retrySeq !== this.connectSeq || this.connected) return;
+            if (typeof document !== 'undefined' && document.hidden) return;
+            const nextSeq = ++this.connectSeq;
+            void this.joinHub(nextSeq, this.roomCode, args.avatar, args.pet, args.villaStyle);
+          }, 2500);
+        }
       });
 
       this.startHeartbeat(room);

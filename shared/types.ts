@@ -1,4 +1,4 @@
-export type GameMode = 'plaza' | 'house_edit' | 'parkour_play' | 'parkour_build';
+export type GameMode = 'plaza' | 'house_edit' | 'parkour_play' | 'parkour_build' | 'adventure';
 
 export type HatId = 'none' | 'crown' | 'cat_ears' | 'jester_ears' | 'reversed_cap' | 'astro' | 'cap' | 'wizard';
 export type BackId = 'none' | 'wings' | 'bat_wings' | 'jetpack' | 'backpack';
@@ -145,7 +145,9 @@ export interface SafePhrase {
 }
 
 export const SAFE_CHAT_PHRASES: SafePhrase[] = [
-  { id: 'hi', text: 'Selam arkadaşlar!', emoji: '👋', contexts: ['plaza', 'house_edit', 'parkour_play', 'parkour_build'] },
+  { id: 'hi', text: 'Selam arkadaşlar!', emoji: '👋', contexts: ['plaza', 'house_edit', 'parkour_play', 'parkour_build', 'adventure'] },
+  { id: 'portal_meet', text: 'Portalda buluşalım!', emoji: '🌀', contexts: ['plaza', 'adventure'] },
+  { id: 'world_fun', text: 'Bu dünya çok eğlenceli!', emoji: '🎢', contexts: ['adventure'] },
   { id: 'rp_baby', text: 'Bebeğim uyudu, sessiz olun! 🤫', emoji: '🍼', contexts: ['plaza', 'house_edit'] },
   { id: 'rp_princess', text: 'Bu sarayın tek prensesi benim!', emoji: '👑', contexts: ['plaza', 'house_edit'] },
   { id: 'rp_thief', text: 'Gizli kamerada birini gördüm!', emoji: '📹', contexts: ['plaza', 'house_edit'] },
@@ -155,10 +157,10 @@ export const SAFE_CHAT_PHRASES: SafePhrase[] = [
   { id: 'come_house', text: 'Altın Villama gelin!', emoji: '🏠', contexts: ['plaza', 'house_edit'] },
   { id: 'play_together', text: 'Limuzine bin, kasabayı gezelim!', emoji: '🚗', contexts: ['plaza', 'parkour_play'] },
   { id: 'nice_house', text: 'Evin harika olmuş!', emoji: '✨', contexts: ['plaza', 'house_edit'] },
-  { id: 'race_parkour', text: 'Parkurda yarışalım!', emoji: '🏃', contexts: ['plaza', 'parkour_play'] },
+  { id: 'race_parkour', text: 'Parkurda yarışalım!', emoji: '🏃', contexts: ['plaza', 'parkour_play', 'adventure'] },
   { id: 'cute_pet', text: 'Evcil hayvanın çok tatlı!', emoji: '🐾', contexts: ['plaza', 'house_edit'] },
-  { id: 'good_job', text: 'Süpersin, harika!', emoji: '🌟', contexts: ['plaza', 'parkour_play', 'parkour_build'] },
-  { id: 'yay_win', text: 'Başardım! Yaşasın!', emoji: '🎉', contexts: ['parkour_play', 'plaza'] }
+  { id: 'good_job', text: 'Süpersin, harika!', emoji: '🌟', contexts: ['plaza', 'parkour_play', 'parkour_build', 'adventure'] },
+  { id: 'yay_win', text: 'Başardım! Yaşasın!', emoji: '🎉', contexts: ['parkour_play', 'plaza', 'adventure'] }
 ];
 
 export const DEFAULT_AVATAR: AvatarConfig = {

@@ -186,6 +186,14 @@ export class PlazaWorld {
     addRoadSegment(-14, 0, 7.6, 88, false);
     addRoadSegment(14, 0, 7.6, 88, false);
 
+    // Road extensions leading to the 8 magical Portal Gates at every road end!
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        addRoadSegment(sx * 52.5, sz * 14, 7, 7.6, true);
+        addRoadSegment(sx * 14, sz * 47.5, 7.6, 7, false);
+      }
+    }
+
     // Crisp White Zebra Crosswalks
     const addCrosswalk = (x: number, z: number, verticalStripes: boolean) => {
       for (let i = -2; i <= 2; i++) {
@@ -592,12 +600,12 @@ export class PlazaWorld {
 
     // Neighbor Estate Driveways along North & South Main Streets
     const nwDrive = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.12, 6.4), tex.sidewalk);
-    nwDrive.position.set(-42.5, 0.05, -20.5);
+    nwDrive.position.set(-42.5, 0.05, -23.0);
     nwDrive.receiveShadow = true;
     g.add(nwDrive);
 
     const swDrive = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.12, 6.4), tex.sidewalk);
-    swDrive.position.set(-48, 0.05, 20.5);
+    swDrive.position.set(-48, 0.05, 23.0);
     swDrive.receiveShadow = true;
     g.add(swDrive);
 
@@ -885,8 +893,8 @@ export class PlazaWorld {
     const treeSpots: [number, number][] = [
       [22.8, -5.6], [36.8, -5.8], [38.5, 6.2], [49.2, -5.5], [49.2, 5.5],
       [47.8, 23.2], [47.5, 34.5], [37.5, 38.5],
-      [-16.5, -36.5], [16.5, -36.5], [40.5, -24.0], [41.0, -33.5], [-40.5, -36.5],
-      [-44.5, -5.2], [-44.5, 5.4], [-42.5, 22.8], [-15.5, 36.5], [15.5, 36.5]
+      [-21.0, -36.5], [21.0, -36.5], [40.5, -24.0], [41.0, -33.5], [-40.5, -36.5],
+      [-44.5, -5.2], [-44.5, 5.4], [-42.5, 22.8], [-21.0, 36.5], [21.0, 36.5]
     ];
     const trunkInst = new THREE.InstancedMesh(
       new THREE.CylinderGeometry(0.22, 0.42, 2.7, 7),

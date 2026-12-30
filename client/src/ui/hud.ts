@@ -41,6 +41,7 @@ import {
 import { CCTV_FEEDS, type GameStateSnapshot, type PikoGame } from '../engine/game';
 import { VILLA_STYLE_CATALOG, type VillaStyleId } from '../engine/houses';
 import { HOUSE_PRESETS } from '../data/presets';
+import { PORTAL_SLOTS } from '../engine/worlds/adventureSystem';
 import { sound } from '../audio/sound';
 
 type ActiveModal = 'none' | 'wardrobe' | 'pet' | 'share' | 'vehicles' | 'map' | 'bag' | 'phone';
@@ -134,6 +135,13 @@ export class HudController {
       this.mapTickCounter = (this.mapTickCounter + 1) % 5;
       if (this.modal === 'map' && this.mapTickCounter === 0) {
         this.patchMapDistances();
+      }
+      if (this.state?.mode === 'adventure' && this.mapTickCounter % 2 === 0) {
+        const hud = this.game.getAdventureHud();
+        const el = document.getElementById('adv-status-val');
+        if (hud && el && el.textContent !== hud.status) el.textContent = hud.status;
+        const hintEl = document.getElementById('adv-hint-val');
+        if (hud && hintEl && hintEl.textContent !== (hud.hint || '')) hintEl.textContent = hud.hint || '';
       }
     }, 100);
   }
@@ -403,7 +411,7 @@ export class HudController {
       }
 
       ${
-        s.mode === 'plaza' && s.vehicle !== 'none'
+        (s.mode === 'plaza' || s.mode === 'adventure') && s.vehicle !== 'none'
           ? `
         <div class="driving-dock">
           <span>${activeVehicleMeta?.icon || '🚗'} ${activeVehicleMeta?.label || 'Araç'}</span>
@@ -411,13 +419,13 @@ export class HudController {
           <button class="btn-toy btn-yellow" style="padding:6px 12px;font-size:13px" id="btn-horn">📯 Korna (H)</button>
           <button class="btn-toy btn-pink" style="padding:6px 12px;font-size:13px" id="btn-exit-car">🚶 İn</button>
         </div>`
-          : s.avatar.umbrellaMode && (s.mode === 'plaza' || s.mode === 'parkour_play')
+          : s.avatar.umbrellaMode && (s.mode === 'plaza' || s.mode === 'parkour_play' || s.mode === 'adventure')
             ? `
         <div class="driving-dock">
           <span>🌂 Şemsiye Şakası Aktif!</span>
           <button class="btn-toy btn-purple" style="padding:6px 12px;font-size:13px" id="btn-exit-umbrella">✨ Normal Ol</button>
         </div>`
-            : activeItemMeta && activeItemMeta.id !== 'none' && (s.mode === 'plaza' || s.mode === 'parkour_play')
+            : activeItemMeta && activeItemMeta.id !== 'none' && (s.mode === 'plaza' || s.mode === 'parkour_play' || s.mode === 'adventure')
               ? `
         <div class="driving-dock item-dock">
           <button class="btn-toy btn-green" style="padding:7px 14px;font-size:14px" id="btn-use-item">
@@ -429,7 +437,7 @@ export class HudController {
       }
 
       ${
-        s.mode === 'plaza' || s.mode === 'parkour_play'
+        s.mode === 'plaza' || s.mode === 'parkour_play' || s.mode === 'adventure'
           ? `
         <div class="mobile-controls">
           <div class="joystick-base" id="joystick-base"><div class="joystick-knob" id="joystick-knob"></div></div>
@@ -503,6 +511,19 @@ export class HudController {
   }
 
   private renderModeBanner(s: GameStateSnapshot): string {
+    if (s.mode === 'adventure' && s.adventure) {
+      const a = s.adventure;
+      return `
+        <div class="mode-chip adv-chip" style="flex-wrap:wrap;justify-content:center;border-color:${a.accent}">
+          <span class="adv-title">${a.icon} ${a.label}</span>
+          <span class="adv-status" id="adv-status-val">${this.escapeHtml(a.hud.status)}</span>
+          ${a.hud.best ? `<span>${this.escapeHtml(a.hud.best)}</span>` : ''}
+          <button class="btn-toy ${a.hud.finished ? 'btn-green' : 'btn-yellow'}" style="padding:5px 11px;font-size:12.5px" id="btn-adv-restart">🔄 Tekrar Oyna</button>
+          <button class="btn-toy btn-pink" style="padding:5px 11px;font-size:12.5px" id="btn-adv-exit">🏙️ Kasabaya Dön</button>
+        </div>
+        <div class="adv-hint" id="adv-hint-val">${this.escapeHtml(a.hud.hint || '')}</div>
+      `;
+    }
     if (s.mode === 'parkour_play') {
       return `
         <div class="mode-chip" style="flex-wrap:wrap;justify-content:center">
@@ -880,6 +901,17 @@ export class HudController {
                     </button>`;
                   })
                   .join('')}
+              </div>
+              <label class="section-label">🌀 Portal Dünyaları (Her yolun sonunda bir kapı!)</label>
+              <div class="option-grid">
+                ${PORTAL_SLOTS.map((ps) => {
+                  const done = s.clearedWorlds.includes(ps.id);
+                  return `<button class="option-card portal-card" data-portal-go="${ps.id}" style="border-top:3px solid ${ps.accent}">
+                    <span class="icon">${ps.icon}</span>${ps.label}
+                    <span class="option-sub">${ps.tagline}</span>
+                    <span class="map-dist-badge">${done ? '✅ Tamamlandı' : `🛣️ ${ps.roadLabel}`}</span>
+                  </button>`;
+                }).join('')}
               </div>
             </div>
           </div>
@@ -1289,6 +1321,16 @@ export class HudController {
         this.game.setVehicle(vId);
       });
     });
+
+    this.root.querySelectorAll('[data-portal-go]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const pid = (el as HTMLElement).dataset.portalGo as (typeof PORTAL_SLOTS)[number]['id'];
+        this.modal = 'none';
+        this.game.teleportToPortal(pid);
+      });
+    });
+    q('btn-adv-restart')?.addEventListener('click', () => this.game.restartAdventure());
+    q('btn-adv-exit')?.addEventListener('click', () => this.game.exitAdventure());
 
     this.root.querySelectorAll('[data-place]').forEach((el) => {
       el.addEventListener('click', () => {

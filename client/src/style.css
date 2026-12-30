@@ -439,6 +439,46 @@ body {
   white-space: nowrap;
 }
 
+.adv-chip {
+  background: linear-gradient(135deg, rgba(49, 46, 129, 0.9), rgba(124, 58, 237, 0.86));
+  border-width: 2px;
+  border-style: solid;
+  padding: 5px 12px;
+  gap: 7px;
+  font-size: 13px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.adv-title {
+  font-weight: 800;
+  font-size: 13.5px;
+}
+
+.adv-status {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.adv-hint {
+  pointer-events: none;
+  background: rgba(255, 255, 255, 0.9);
+  color: #312e81;
+  border-radius: 999px;
+  padding: 3px 12px;
+  font-family: 'Fredoka', sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 5px 12px rgba(39, 48, 77, 0.16);
+}
+
+.adv-hint:empty {
+  display: none;
+}
+
 .toast {
   background: linear-gradient(135deg, #27304d, #3b4a7a);
   color: #fff;

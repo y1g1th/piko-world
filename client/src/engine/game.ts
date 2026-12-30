@@ -53,6 +53,8 @@ import {
 } from '../data/catalog';
 import { HouseSystem } from './houseEditor';
 import { HOUSE_PRESETS } from '../data/presets';
+import { AdventureSystem, ADVENTURE_ORIGIN, PORTAL_SLOTS } from './worlds/adventureSystem';
+import type { AdventureWorldId, WorldContext, WorldHudInfo } from './worlds/types';
 import { PARKOUR_ORIGIN, ParkourSystem } from './parkour';
 import { MultiplayerClient, type RemotePlayerSnapshot } from '../net/multiplayer';
 import { sound } from '../audio/sound';
@@ -164,6 +166,14 @@ export interface GameStateSnapshot {
   unlockedIds: string[];
   claimedAiIndices: number[];
   chatHistory: { sender: string; text: string }[];
+  adventure: {
+    id: AdventureWorldId;
+    label: string;
+    icon: string;
+    accent: string;
+    hud: WorldHudInfo;
+  } | null;
+  clearedWorlds: AdventureWorldId[];
 }
 
 const SAVE_KEY = 'piko_world_profile_v1';
@@ -181,6 +191,10 @@ export class PikoGame {
   public atmosphere: AtmosphereSystem;
   public weather = new WeatherSystem();
   public needs = new NeedsSystem();
+  public adventure = new AdventureSystem();
+  private advPrevWeather: WeatherId = 'sunny';
+  private advCtx: WorldContext;
+  private advTmpLocal = new THREE.Vector3();
 
   public mode: GameMode = 'plaza';
   public stars = 60;
@@ -299,6 +313,36 @@ export class PikoGame {
     this.scene.add(this.world.group);
     this.scene.add(this.house.group);
     this.scene.add(this.parkour.group);
+    this.world.group.add(this.adventure.townGates);
+    this.scene.add(this.adventure.worldRoot);
+
+    // Portal world service context (all positions world-local relative to ADVENTURE_ORIGIN)
+    this.advCtx = {
+      burst: (localPos, color, count = 18, rainbow = false) =>
+        this.spawnBurst(localPos.clone().add(ADVENTURE_ORIGIN), color, count, rainbow),
+      notify: (msg) => this.notify(msg),
+      addStars: (amount) => {
+        this.addStars(amount);
+        if (this.adventure.active) this.adventure.markCleared(this.adventure.active.id);
+      },
+      sfx: (name) => {
+        const map: Record<string, () => void> = {
+          star: () => sound.star(),
+          victory: () => sound.victory(),
+          jump: () => sound.jump(),
+          trampoline: () => sound.trampoline(),
+          checkpoint: () => sound.checkpoint(),
+          click: () => sound.click(),
+          splash: () => sound.waterSplash(),
+          magic: () => sound.magicSparkle(),
+          horn: () => sound.horn(),
+          whoosh: () => sound.slideWhoosh(),
+          fail: () => sound.jailClang()
+        };
+        map[name]?.();
+      },
+      refreshHud: () => this.emitState()
+    };
 
     // Local player, vehicle & pet
     this.playerAvatar = new AvatarMesh(this.avatarConfig, true);
@@ -537,7 +581,7 @@ export class PikoGame {
         }
       }
 
-      if (k === 'Space' && (this.mode === 'plaza' || this.mode === 'parkour_play')) {
+      if (k === 'Space' && (this.mode === 'plaza' || this.mode === 'parkour_play' || this.mode === 'adventure')) {
         this.triggerJump();
       } else if (k === 'KeyH' && this.currentVehicle !== 'none') {
         this.honkHorn();
@@ -545,7 +589,7 @@ export class PikoGame {
         this.triggerTurboBoost();
       } else if (k === 'KeyE' && this.mode === 'plaza') {
         this.interactNearestStation();
-      } else if (k === 'KeyF' && (this.mode === 'plaza' || this.mode === 'parkour_play')) {
+      } else if (k === 'KeyF' && (this.mode === 'plaza' || this.mode === 'parkour_play' || this.mode === 'adventure')) {
         this.useHeldItem();
       } else if (k === 'KeyR' && this.mode === 'house_edit') {
         this.house.rotatePreview();
@@ -651,6 +695,9 @@ export class PikoGame {
 
   public setMode(newMode: GameMode) {
     const prevMode = this.mode;
+    if (prevMode === 'adventure' && newMode !== 'adventure') {
+      this.leaveAdventure(newMode === 'plaza');
+    }
     this.mode = newMode;
     this.house.setEditMode(newMode === 'house_edit');
     this.parkour.setBuildMode(newMode === 'parkour_build');
@@ -668,11 +715,13 @@ export class PikoGame {
       this.playerVelY = 0;
       this.camDist = 12;
       this.camPitch = 0.4;
-      this.notify(
-        prevMode === 'house_edit'
-          ? '✅ Villa düzeni kaydedildi! İçeri girip keşfedebilirsin!'
-          : '🏙️ Brookhaven Kasaba Meydanındasın!'
-      );
+      if (prevMode !== 'adventure') {
+        this.notify(
+          prevMode === 'house_edit'
+            ? '✅ Villa düzeni kaydedildi! İçeri girip keşfedebilirsin!'
+            : '🏙️ Brookhaven Kasaba Meydanındasın!'
+        );
+      }
     } else if (newMode === 'house_edit') {
       this.setVehicle('none', true);
       this.playerPos.set(HOME_CENTER.x + 8.5, 0.22, HOME_CENTER.z);
@@ -701,8 +750,146 @@ export class PikoGame {
     this.emitState();
   }
 
+  // ===================== PORTAL ADVENTURE WORLDS =====================
+
+  private snapCamera() {
+    const focus = this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0));
+    const horiz = Math.cos(this.camPitch) * this.camDist;
+    this.camera.position.set(
+      focus.x + Math.sin(this.camYaw) * horiz,
+      focus.y + Math.sin(this.camPitch) * this.camDist,
+      focus.z + Math.cos(this.camYaw) * horiz
+    );
+    this.camera.lookAt(focus);
+  }
+
+  public enterAdventure(id: AdventureWorldId) {
+    if (this.cctvFeed) this.setCctvFeed(null);
+    if (this.photoMode) this.setPhotoMode(false);
+    if (this.mode !== 'plaza') this.setMode('plaza');
+    this.setVehicle('none', true);
+    if (this.avatarConfig.umbrellaMode) this.toggleUmbrellaTransform();
+
+    const w = this.adventure.activate(id);
+    this.mode = 'adventure';
+    this.house.setEditMode(false);
+    this.parkour.setBuildMode(false);
+    this.world.group.visible = false;
+    this.house.group.visible = false;
+    this.parkour.group.visible = false;
+
+    this.advPrevWeather = this.weather.currentWeather;
+    if (this.weather.currentWeather !== 'sunny') this.weather.setWeather('sunny');
+
+    if (w.autoVehicle) this.setVehicle(w.autoVehicle, true);
+
+    this.playerPos.copy(w.spawnLocal).add(ADVENTURE_ORIGIN);
+    this.playerPos.y += 0.2;
+    this.playerVelY = 0;
+    this.grounded = true;
+    this.playerRotY = Math.PI; // face -Z
+    this.camYaw = 0;
+    this.camPitch = w.autoVehicle ? 0.38 : 0.45;
+    this.camDist = w.autoVehicle ? 10.5 : 11;
+    this.playerAvatar.root.position.copy(this.playerPos);
+    this.playerAvatar.root.rotation.y = this.playerRotY;
+    this.playerVehicle.root.position.copy(this.playerPos);
+    this.playerVehicle.root.rotation.y = this.playerRotY;
+    this.playerPet.root.position.set(this.playerPos.x + 1.4, this.playerPos.y, this.playerPos.z + 1.1);
+    this.snapCamera();
+
+    sound.slideWhoosh();
+    sound.magicSparkle();
+    this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.4, 0)), w.accent, 30, true);
+    this.notify(`${w.icon} ${w.label} dünyasına ışınlandın! ${w.tagline}`);
+    w.start(this.advCtx);
+    this.emitState();
+  }
+
+  public restartAdventure() {
+    const w = this.adventure.active;
+    if (!w || this.mode !== 'adventure') return;
+    this.playerPos.copy(w.spawnLocal).add(ADVENTURE_ORIGIN);
+    this.playerPos.y += 0.2;
+    this.playerVelY = 0;
+    this.playerRotY = Math.PI;
+    this.camYaw = 0;
+    this.playerAvatar.root.position.copy(this.playerPos);
+    this.playerAvatar.root.rotation.y = this.playerRotY;
+    this.playerVehicle.root.position.copy(this.playerPos);
+    this.playerVehicle.root.rotation.y = this.playerRotY;
+    this.snapCamera();
+    sound.click();
+    w.start(this.advCtx);
+    this.emitState();
+  }
+
+  /** Leave the current world and walk back out of its town gate. */
+  public exitAdventure() {
+    if (this.mode !== 'adventure') return;
+    this.setMode('plaza');
+  }
+
+  private leaveAdventure(returnToTown: boolean) {
+    const slot = this.adventure.activeSlot;
+    this.adventure.deactivate();
+    this.world.group.visible = true;
+    this.house.group.visible = true;
+    this.parkour.group.visible = true;
+    if (this.currentVehicle !== 'none') this.setVehicle('none', true);
+    if (this.weather.currentWeather !== this.advPrevWeather) this.weather.setWeather(this.advPrevWeather);
+
+    if (returnToTown && slot) {
+      this.adventure.disarm(slot.id);
+      this.playerPos.copy(slot.returnPos);
+      this.playerRotY = slot.returnRotY;
+      // Angle camera ~40 deg to the side so the glowing portal gate sits heroically beside the player without occluding them
+      this.camYaw = slot.returnRotY + Math.PI + 0.72;
+      this.camPitch = 0.4;
+      this.camDist = 11.5;
+      this.playerVelY = 0;
+      this.grounded = true;
+      this.playerAvatar.root.position.copy(this.playerPos);
+      this.playerAvatar.root.rotation.y = this.playerRotY;
+      this.playerPet.root.position.set(this.playerPos.x + 1.3, this.playerPos.y, this.playerPos.z);
+      this.snapCamera();
+      sound.slideWhoosh();
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.4, 0)), slot.accent, 24, true);
+      this.notify(`🏙️ ${slot.icon} ${slot.label} dünyasından kasabaya döndün!`);
+    } else if (!returnToTown && this.playerPos.z > 1000) {
+      this.playerPos.set(22, 0.16, 0);
+    }
+  }
+
+  /** Teleports in front of a portal gate in town (from the Map). */
+  public teleportToPortal(id: AdventureWorldId) {
+    const slot = PORTAL_SLOTS.find((s) => s.id === id);
+    if (!slot) return;
+    if (this.mode !== 'plaza') this.setMode('plaza');
+    if (this.currentVehicle !== 'none') this.setVehicle('none', true);
+    this.adventure.disarm(id);
+    // Stand ~7m in front of the gate, facing it
+    const dir = new THREE.Vector3(slot.returnPos.x - slot.gatePos.x, 0, slot.returnPos.z - slot.gatePos.z).normalize();
+    this.playerPos.set(slot.gatePos.x + dir.x * 7.5, 0.16, slot.gatePos.z + dir.z * 7.5);
+    this.playerRotY = slot.returnRotY + Math.PI;
+    this.camYaw = slot.returnRotY;
+    this.camPitch = 0.32;
+    this.camDist = 12;
+    this.playerVelY = 0;
+    this.playerAvatar.root.position.copy(this.playerPos);
+    this.playerPet.root.position.set(this.playerPos.x + 1.3, this.playerPos.y, this.playerPos.z);
+    this.snapCamera();
+    this.notify(`🌀 ${slot.icon} ${slot.label} portalının önündesin — kapıdan içeri yürü!`);
+    this.emitState();
+  }
+
+  public getAdventureHud(): WorldHudInfo | null {
+    return this.mode === 'adventure' && this.adventure.active ? this.adventure.active.getHud() : null;
+  }
+
   public setVehicle(v: VehicleId, silent = false) {
-    if (this.mode !== 'plaza' && v !== 'none') {
+    const advVehicleOk = this.mode === 'adventure' && this.adventure.active?.autoVehicle === v;
+    if (this.mode !== 'plaza' && v !== 'none' && !advVehicleOk) {
       this.setMode('plaza');
     }
     this.currentVehicle = v;
@@ -736,7 +923,7 @@ export class PikoGame {
   }
 
   public triggerTurboBoost() {
-    if (this.mode !== 'plaza' || this.currentVehicle === 'none') return;
+    if ((this.mode !== 'plaza' && this.mode !== 'adventure') || this.currentVehicle === 'none') return;
     const now = performance.now();
     if (now < this.turboCooldownUntil) {
       const rem = Math.ceil((this.turboCooldownUntil - now) / 1000);
@@ -1259,9 +1446,11 @@ export class PikoGame {
       parkour: PORTAL_CENTER
     };
 
-    const inParkour = this.mode === 'parkour_play' || this.mode === 'parkour_build';
+    const inParkour = this.mode === 'parkour_play' || this.mode === 'parkour_build' || this.mode === 'adventure';
     let activeKey: TeleportPlaceId | 'parkour' | null = null;
-    if (inParkour) {
+    if (this.mode === 'adventure') {
+      activeKey = null;
+    } else if (inParkour) {
       activeKey = 'parkour';
     } else if (this.mode === 'house_edit' || this.world.houses.isInsideVilla) {
       activeKey = 'house';
@@ -1773,7 +1962,18 @@ export class PikoGame {
       buildY: this.parkour.buildY,
       unlockedIds: Array.from(this.unlockedIds),
       claimedAiIndices: Array.from(this.claimedAiChallenges),
-      chatHistory: this.chatHistory
+      chatHistory: this.chatHistory,
+      adventure:
+        this.mode === 'adventure' && this.adventure.active
+          ? {
+              id: this.adventure.active.id,
+              label: this.adventure.active.label,
+              icon: this.adventure.active.icon,
+              accent: this.adventure.active.accent,
+              hud: this.adventure.active.getHud()
+            }
+          : null,
+      clearedWorlds: this.adventure.clearedIds
     });
   }
 
@@ -1826,9 +2026,13 @@ export class PikoGame {
       const worldZ = -moveX * sin + moveZ * cos;
 
       const vMeta = VEHICLE_CATALOG.find((x) => x.id === this.currentVehicle);
-      let speed = this.mode === 'plaza' && vMeta ? vMeta.speed : 8.6;
-      if (this.currentVehicle === 'none' && this.avatarConfig.heldItem === 'skateboard') {
+      const inAdv = this.mode === 'adventure' && this.adventure.active;
+      let speed = (this.mode === 'plaza' || inAdv) && vMeta ? vMeta.speed : 8.6;
+      if (this.currentVehicle === 'none' && this.avatarConfig.heldItem === 'skateboard' && !inAdv) {
         speed = 13.4;
+      }
+      if (inAdv && this.currentVehicle === 'none') {
+        speed *= this.adventure.active!.speedMul;
       }
       if (this.currentVehicle !== 'none' && performance.now() < this.turboUntil) {
         speed *= 1.55;
@@ -1844,8 +2048,9 @@ export class PikoGame {
       this.playerRotY = Math.atan2(worldX, worldZ);
     }
 
-    // Gravity
-    this.playerVelY -= 24.5 * dt;
+    // Gravity (portal worlds may use low gravity, e.g. the Moon Base!)
+    const gMul = this.mode === 'adventure' && this.adventure.active ? this.adventure.active.gravityMul : 1;
+    this.playerVelY -= 24.5 * gMul * dt;
     this.playerPos.y += this.playerVelY * dt;
 
     if (this.mode === 'plaza') {
@@ -1923,6 +2128,49 @@ export class PikoGame {
       if (this.portalCooldown <= 0 && this.playerPos.distanceTo(PORTAL_CENTER) < 3.0) {
         this.portalCooldown = 3.0;
         this.setMode('parkour_play');
+        return;
+      }
+
+      // Walk into one of the 8 Road-End Portal Gates -> Enter a magical mini-world!
+      const gateHit = this.adventure.checkTownGates(this.playerPos);
+      if (gateHit) {
+        this.enterAdventure(gateHit.id);
+        return;
+      }
+    } else if (this.mode === 'adventure' && this.adventure.active) {
+      const w = this.adventure.active;
+      const local = this.advTmpLocal.copy(this.playerPos).sub(ADVENTURE_ORIGIN);
+      w.resolveCollisions(local, this.currentVehicle === 'none' ? 0.45 : 1.35);
+      const res = w.resolveGround(local, this.playerVelY, this.advCtx);
+
+      if (res.carryX) local.x += res.carryX;
+      if (res.carryZ) local.z += res.carryZ;
+
+      if (res.respawn || local.y < -12) {
+        local.copy(w.getRespawn());
+        local.y += 0.3;
+        this.playerVelY = 0;
+        this.grounded = false;
+        sound.waterSplash();
+      } else if (res.launchVelY && this.playerVelY <= 0.5 && res.groundY !== null && local.y <= res.groundY + 0.25) {
+        this.playerVelY = res.launchVelY;
+        this.grounded = false;
+        sound.trampoline();
+        this.spawnBurst(this.playerPos.clone(), w.accent, 10, true);
+      } else if (res.groundY !== null && this.playerVelY <= 0.5 && local.y <= res.groundY + 0.08 && local.y >= res.groundY - 0.9) {
+        local.y += (res.groundY - local.y) * Math.min(1, dt * 26);
+        if (Math.abs(local.y - res.groundY) < 0.04) local.y = res.groundY;
+        this.playerVelY = 0;
+        this.grounded = true;
+      } else {
+        this.grounded = false;
+      }
+
+      this.playerPos.copy(local).add(ADVENTURE_ORIGIN);
+      w.update(dt, local, this.advCtx);
+
+      if (this.adventure.isAtExit(local)) {
+        this.exitAdventure();
         return;
       }
     } else if (this.mode === 'parkour_play') {
@@ -2118,9 +2366,12 @@ export class PikoGame {
     const dt = Math.min(0.05, this.clock.getDelta());
 
     const tex = getTownTextures();
-    const isIndoors = Boolean(this.world.interiors.activeBuildingId || this.world.houses.isInsideVilla);
+    const inAdventure = this.mode === 'adventure';
+    const isIndoors = inAdventure || Boolean(this.world.interiors.activeBuildingId || this.world.houses.isInsideVilla);
     const cctvOutdoor = this.cctvFeed === 'villa_front' || this.cctvFeed === 'town_square' || this.cctvFeed === 'school';
-    this.weather.update(dt, this.playerPos, !isIndoors || cctvOutdoor, (w) => this.setWeather(w));
+    this.weather.update(dt, this.playerPos, !isIndoors || cctvOutdoor, (w) => {
+      if (this.mode !== 'adventure') this.setWeather(w);
+    });
     this.atmosphere.update(
       dt,
       this.playerPos,
@@ -2131,9 +2382,12 @@ export class PikoGame {
     );
     const nf = this.atmosphere.nightFactor;
 
-    this.world.update(dt, this.playerPos, nf, this.mode === 'house_edit', this.cctvFeed === 'villa_vault');
-    this.house.update(dt);
-    this.parkour.update(dt);
+    if (!inAdventure) {
+      this.world.update(dt, this.playerPos, nf, this.mode === 'house_edit', this.cctvFeed === 'villa_vault');
+      this.house.update(dt);
+      this.parkour.update(dt);
+    }
+    this.adventure.update(dt, nf, this.playerPos, inAdventure);
     this.updatePlayerMovement(dt);
     this.playerVehicle.setNightFactor(nf);
 

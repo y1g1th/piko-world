@@ -16,7 +16,9 @@ const SAFE_PHRASE_MAP: Record<string, string> = {
   good_job: '🌟 Süpersin, harika!',
   wait_me: '🚓 Polis devriyesi başlıyor!',
   building: '🧱 Yeni parkur inşa ediyorum!',
-  yay_win: '🎉 Başardım! Yaşasın!'
+  yay_win: '🎉 Başardım! Yaşasın!',
+  portal_meet: '🌀 Portalda buluşalım!',
+  world_fun: '🎢 Bu dünya çok eğlenceli!'
 };
 
 const ALLOWED_EMOTES = new Set(['none', 'wave', 'dance', 'cheer', 'heart', 'backflip']);

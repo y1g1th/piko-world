@@ -326,9 +326,10 @@ export class BlenderHouseManager {
     );
 
     this.mountPlayerVilla(this.currentPlayerStyle);
-    this.mountNeighbor('craftsman', new THREE.Vector3(-48, 0.02, -28), 0);
-    this.mountNeighbor('mansion', new THREE.Vector3(-48, 0.02, 28), Math.PI);
-    this.mountNeighbor('galakxy', new THREE.Vector3(50, 0.02, -16), -Math.PI / 2);
+    // Neighbor estates (shifted clear of the 8 road-end Portal Gates)
+    this.mountNeighbor('craftsman', new THREE.Vector3(-48, 0.02, -31), 0);
+    this.mountNeighbor('mansion', new THREE.Vector3(-48, 0.02, 31), Math.PI);
+    this.mountNeighbor('galakxy', new THREE.Vector3(54, 0.02, -36), -Math.PI / 2);
   }
 
   private prepareTemplate(root: THREE.Group) {

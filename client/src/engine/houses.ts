@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { buildGoldMansionTemplate } from './goldMansion';
+import { applyVillaUpgrades, updateVillaUpgrades, type VillaUpgradeAnimHandles } from './villaUpgrades';
 
 export type VillaStyleId = 'modern' | 'galakxy' | 'gold' | 'craftsman' | 'mansion';
 
@@ -8,8 +9,8 @@ export const VILLA_STYLE_CATALOG: { id: VillaStyleId; label: string; icon: strin
   { id: 'gold', label: 'Altın Malikâne (2K)', icon: '👑', url: '/models/brookhaven_gold_mansion.glb' },
   { id: 'modern', label: 'Modern Villa (2K)', icon: '🏢', url: '/models/brookhaven_modern_villa.glb' },
   { id: 'galakxy', label: 'Galakxy Kromi (2K)', icon: '💜', url: '/models/brookhaven_galakxy_villa.glb' },
-  { id: 'craftsman', label: 'Banliyö Evi', icon: '🏡', url: '/models/brookhaven_suburban_craftsman.glb' },
-  { id: 'mansion', label: 'Klasik Malikâne', icon: '🏛️', url: '/models/brookhaven_luxury_mansion.glb' }
+  { id: 'craftsman', label: 'Coquette Banliyö', icon: '🏡', url: '/models/brookhaven_suburban_craftsman.glb' },
+  { id: 'mansion', label: 'Kraliyet Malikânesi', icon: '🏛️', url: '/models/brookhaven_luxury_mansion.glb' }
 ];
 
 export interface VillaStation {
@@ -39,6 +40,7 @@ interface LoadedInstance {
   rearWall2FNodes: THREE.Object3D[];
   topRoofNodes: THREE.Object3D[];
   glowMats: THREE.MeshStandardMaterial[];
+  windowGlowMats: THREE.MeshStandardMaterial[];
   frontDoorL: THREE.Object3D | null;
   frontDoorR: THREE.Object3D | null;
   fridgeDoor: THREE.Object3D | null;
@@ -47,6 +49,7 @@ interface LoadedInstance {
   fireFlame: THREE.Object3D | null;
   rgbStripMat: THREE.MeshStandardMaterial | null;
   diamondObj: THREE.Object3D | null;
+  upgradeHandles: VillaUpgradeAnimHandles | null;
 }
 
 const STYLE_STORAGE_KEY = 'piko_world_villa_style_v1';
@@ -81,11 +84,13 @@ export class BlenderHouseManager {
 
   private lockLedMat: THREE.MeshStandardMaterial;
   private doorbellLedMat: THREE.MeshStandardMaterial;
+  private twoStoryDoorHardware = new THREE.Group();
 
   // Live Animated Smart TV CanvasTexture (throttled to ~15 FPS for 60 FPS game loop)
   private tvCanvas: HTMLCanvasElement;
   private tvCtx: CanvasRenderingContext2D;
   private tvTexture: THREE.CanvasTexture;
+  private tvScreenMat: THREE.MeshStandardMaterial;
   private tvLastDraw = 0;
 
   // Flying 3D UFO summoned by 2nd-floor Telescope!
@@ -118,10 +123,10 @@ export class BlenderHouseManager {
     // Left wall (West X=-7.4) & Right wall (East X=+7.4)
     { minX: -7.7, maxX: -7.1, minY: -5.6, maxY: 5.6, floor: 1 },
     { minX: 7.1, maxX: 7.7, minY: -5.6, maxY: 5.6, floor: 1 },
-    // Front wall (-Y=-5.4) split around Double Entry Doorway X:[-1.3, +1.3]
-    { minX: -7.6, maxX: -1.35, minY: -5.7, maxY: -5.1, floor: 1 },
-    { minX: 1.35, maxX: 7.6, minY: -5.7, maxY: -5.1, floor: 1 },
-    { minX: -1.35, maxX: 1.35, minY: -5.65, maxY: -5.15, floor: 1, doorId: 'front' },
+    // Front wall (-Y=-5.4) split around Double Entry Doorway X:[-1.45, +1.45]
+    { minX: -7.6, maxX: -1.45, minY: -5.7, maxY: -5.1, floor: 1 },
+    { minX: 1.45, maxX: 7.6, minY: -5.7, maxY: -5.1, floor: 1 },
+    { minX: -1.45, maxX: 1.45, minY: -5.65, maxY: -5.15, floor: 1, doorId: 'front' },
     // Back wall (+Y=+5.4) split around Backyard Pool Doorway X:[-1.3, +1.3]
     { minX: -7.6, maxX: -1.35, minY: 5.1, maxY: 5.7, floor: 1 },
     { minX: 1.35, maxX: 7.6, minY: 5.1, maxY: 5.7, floor: 1 },
@@ -166,21 +171,30 @@ export class BlenderHouseManager {
     this.tvTexture.colorSpace = THREE.SRGBColorSpace;
     this.tvTexture.generateMipmaps = false;
     this.tvTexture.minFilter = THREE.LinearFilter;
+    this.tvScreenMat = new THREE.MeshStandardMaterial({
+      map: this.tvTexture,
+      emissive: new THREE.Color('#ffffff'),
+      emissiveMap: this.tvTexture,
+      emissiveIntensity: 0.92,
+      roughness: 0.18
+    });
+    this.drawTvFrame(0); // Never blank white from frame 1!
 
     this.group.add(this.villaLight);
 
-    // Front Door Smart Lock LED Bar + Interactive Doorbell Button
+    // Front Door Smart Lock LED Bar + Interactive Doorbell Button (shown cleanly on 2-story villas!)
     this.lockLedMat = new THREE.MeshStandardMaterial({ color: '#22c55e', emissive: '#22c55e', emissiveIntensity: 1.4 });
     const lockBar = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 1.4), this.lockLedMat);
     lockBar.position.copy(this.localToWorld(0, -5.62, 3.05));
-    this.group.add(lockBar);
+    this.twoStoryDoorHardware.add(lockBar);
 
     this.doorbellLedMat = new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#38bdf8', emissiveIntensity: 1.2 });
     const bellPlate = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.36, 0.24), new THREE.MeshStandardMaterial({ color: '#facc15', metalness: 0.7 }));
     bellPlate.position.copy(this.localToWorld(1.72, -5.62, 1.48));
     const bellBtn = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), this.doorbellLedMat);
     bellBtn.position.copy(this.localToWorld(1.72, -5.69, 1.48));
-    this.group.add(bellPlate, bellBtn);
+    this.twoStoryDoorHardware.add(bellPlate, bellBtn);
+    this.group.add(this.twoStoryDoorHardware);
 
     // Build Flying 3D UFO (hidden until Telescope is used!)
     this.ufoGroup = this.buildUfoMesh();
@@ -257,6 +271,7 @@ export class BlenderHouseManager {
 
   public cycleTvChannel(): string {
     this.tvChannel = (this.tvChannel + 1) % 4;
+    this.drawTvFrame(this.animTime);
     const names = ['🐱 Kedi TV', '🛸 Uzaylı Son Dakika!', '👻 Gizemli Gölge', '🪩 Disko Partisi!'];
     return names[this.tvChannel];
   }
@@ -323,7 +338,7 @@ export class BlenderHouseManager {
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         const mat = mesh.material as THREE.MeshStandardMaterial;
-        if (mat && mat.name && (mat.name.includes('Glass') || mat.name.includes('Pool'))) {
+        if (mat && mat.name && !mat.name.includes('WindowGlass') && !mat.name.includes('WinGlass') && (mat.name.includes('Glass') || mat.name.includes('Pool'))) {
           mat.transparent = true;
           if (mat.name.includes('GlassRail') || mat.name.includes('ClearGlass')) mat.opacity = 0.38;
           else if (mat.name.includes('Glass')) mat.opacity = 0.48;
@@ -333,16 +348,59 @@ export class BlenderHouseManager {
     });
   }
 
+  private prepareSingleStoryGlb(clone: THREE.Group) {
+    clone.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    const center = new THREE.Vector3();
+    const size = new THREE.Vector3();
+
+    clone.traverse((obj) => {
+      if (!(obj as THREE.Mesh).isMesh) return;
+      const name = obj.name || '';
+      box.setFromObject(obj);
+      box.getCenter(center);
+      box.getSize(size);
+
+      // Hide static front door slabs so our animated French double doors open cleanly!
+      const isStaticDoorName = /door/i.test(name) && !/frame|trim|arch|header|molding|garage|side|transom/i.test(name);
+      const isInFrontDoorway =
+        Math.abs(center.x) < 1.45 &&
+        center.z > 4.65 &&
+        center.z < 6.15 &&
+        center.y > 0.35 &&
+        center.y < 3.1 &&
+        size.x < 3.4 &&
+        size.z < 0.85;
+      if (isStaticDoorName || isInFrontDoorway) {
+        obj.visible = false;
+        return;
+      }
+
+      // Auto-prefix roof & upper exterior pieces for clean cutaway when walking inside!
+      const isRoofish = /roof|gable|chimney|attic|ceiling|dome|pediment|dormer|upper|floor2|f2_/i.test(name) || box.min.y >= 2.85;
+      if (isRoofish && !name.startsWith('TopRoofCutaway_') && !name.startsWith('RoofCutaway_')) {
+        obj.name = `TopRoofCutaway_${name}`;
+      }
+    });
+  }
+
   private instantiate(style: VillaStyleId, isPlayerVilla: boolean): LoadedInstance | null {
     const tpl = this.templates.get(style);
     if (!tpl) return null;
 
     const clone = tpl.clone(true);
+    if (style === 'craftsman' || style === 'mansion') {
+      this.prepareSingleStoryGlb(clone);
+    }
+    const upgradeHandles = applyVillaUpgrades(style, clone, isPlayerVilla);
+
     const floor2Nodes: THREE.Object3D[] = [];
     const rearWall2FNodes: THREE.Object3D[] = [];
     const topRoofNodes: THREE.Object3D[] = [];
     const glowMats: THREE.MeshStandardMaterial[] = [];
-    const seenMats = new Set<THREE.Material>();
+    const windowGlowMats: THREE.MeshStandardMaterial[] = [];
+    const clonedGlowMap = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+    const clonedWinMap = new Map<THREE.Material, THREE.MeshStandardMaterial>();
 
     let frontDoorL: THREE.Object3D | null = null;
     let frontDoorR: THREE.Object3D | null = null;
@@ -354,7 +412,7 @@ export class BlenderHouseManager {
     let diamondObj: THREE.Object3D | null = null;
 
     clone.traverse((obj) => {
-      if (obj.name.startsWith('Floor2Cutaway_') || obj.name.startsWith('RoofCutaway_')) {
+      if (obj.name.startsWith('Floor2Cutaway_')) {
         floor2Nodes.push(obj);
         if (
           obj.name.includes('WallBL') ||
@@ -365,25 +423,21 @@ export class BlenderHouseManager {
           rearWall2FNodes.push(obj);
         }
       }
-      if (obj.name.startsWith('TopRoofCutaway_')) {
+      if (obj.name.startsWith('TopRoofCutaway_') || obj.name.startsWith('RoofCutaway_')) {
         topRoofNodes.push(obj);
       }
 
+      if (obj.name === 'Interactive_TVScreen' && (obj as THREE.Mesh).isMesh) {
+        tvScreen = obj as THREE.Mesh;
+        tvScreen.material = this.tvScreenMat;
+      }
+
       if (isPlayerVilla) {
-        if (obj.name === 'Interactive_FrontDoorL') frontDoorL = obj;
+        if (obj.name === 'Interactive_FrontDoorL' || obj.name === 'Interactive_FrontDoor') frontDoorL = obj;
         else if (obj.name === 'Interactive_FrontDoorR') frontDoorR = obj;
         else if (obj.name === 'Interactive_FridgeDoor') fridgeDoor = obj;
         else if (obj.name.includes('Interactive_SecretBookshelf') || obj.name.includes('SecretBook_')) {
           secretShelfNodes.push({ obj, baseZ: obj.position.z });
-        } else if (obj.name === 'Interactive_TVScreen' && (obj as THREE.Mesh).isMesh) {
-          tvScreen = obj as THREE.Mesh;
-          tvScreen.material = new THREE.MeshStandardMaterial({
-            map: this.tvTexture,
-            emissive: new THREE.Color('#ffffff'),
-            emissiveMap: this.tvTexture,
-            emissiveIntensity: 1.25,
-            roughness: 0.15
-          });
         } else if (obj.name === 'Interactive_FireFlame') {
           fireFlame = obj;
         } else if (obj.name.includes('Interactive_RGBStrip') && (obj as THREE.Mesh).isMesh) {
@@ -398,12 +452,29 @@ export class BlenderHouseManager {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
         const orig = mesh.material as THREE.MeshStandardMaterial;
-        if (orig && orig.name && (orig.name.includes('Glow') || orig.name.includes('LED') || orig.name.includes('Lantern'))) {
-          if (!seenMats.has(orig)) {
-            const clonedMat = orig.clone();
-            seenMats.add(orig);
-            glowMats.push(clonedMat);
+        if (orig && orig.name) {
+          if (orig.name.includes('Glow') || orig.name.includes('LED') || orig.name.includes('Lantern')) {
+            let clonedMat = clonedGlowMap.get(orig);
+            if (!clonedMat) {
+              clonedMat = orig.clone();
+              clonedGlowMap.set(orig, clonedMat);
+              glowMats.push(clonedMat);
+            }
             mesh.material = clonedMat;
+          } else if (
+            orig.name.includes('Glass') &&
+            !orig.name.includes('GlassRail') &&
+            !orig.name.includes('ClearGlass')
+          ) {
+            let winMat = clonedWinMap.get(orig);
+            if (!winMat) {
+              winMat = orig.clone();
+              winMat.emissive = new THREE.Color(style === 'galakxy' ? '#d896ff' : '#ffcf7a');
+              winMat.emissiveIntensity = orig.name.includes('Sky') ? 0.28 : 0;
+              clonedWinMap.set(orig, winMat);
+              windowGlowMats.push(winMat);
+            }
+            mesh.material = winMat;
           }
         }
       }
@@ -415,6 +486,7 @@ export class BlenderHouseManager {
       rearWall2FNodes,
       topRoofNodes,
       glowMats,
+      windowGlowMats,
       frontDoorL,
       frontDoorR,
       fridgeDoor,
@@ -422,7 +494,8 @@ export class BlenderHouseManager {
       tvScreen,
       fireFlame,
       rgbStripMat,
-      diamondObj
+      diamondObj,
+      upgradeHandles
     };
   }
 
@@ -446,6 +519,11 @@ export class BlenderHouseManager {
     inst.root.rotation.y = Math.PI / 2;
     this.group.add(inst.root);
     this.playerInstance = inst;
+    this.twoStoryDoorHardware.visible = this.isTwoStoryInteractive();
+    if (!this.isTwoStoryInteractive()) {
+      this.viewFloor = 1;
+      this.isOnRearBalcony = false;
+    }
     this.applyCutawayVisibility(false);
   }
 
@@ -462,6 +540,14 @@ export class BlenderHouseManager {
     return this.currentPlayerStyle === 'modern' || this.currentPlayerStyle === 'galakxy' || this.currentPlayerStyle === 'gold';
   }
 
+  private isSingleStoryInteractive(): boolean {
+    return this.currentPlayerStyle === 'craftsman' || this.currentPlayerStyle === 'mansion';
+  }
+
+  private hasWalkInInterior(): boolean {
+    return this.isTwoStoryInteractive() || this.isSingleStoryInteractive();
+  }
+
   public isPlayerInPool(playerPos: THREE.Vector3): boolean {
     if (!this.isTwoStoryInteractive()) return false;
     const loc = this.worldToLocal(playerPos.x, playerPos.y, playerPos.z);
@@ -470,14 +556,19 @@ export class BlenderHouseManager {
 
   // --- MULTI-STORY SURFACE HEIGHT SOLVER (Ground Floor + Walkable Staircase + 2F + Balcony + Pool!) ---
   public getSurfaceHeight(wx: number, wy: number, wz: number): number | null {
-    if (!this.isTwoStoryInteractive()) {
-      const loc = this.worldToLocal(wx, wy, wz);
-      if (Math.abs(loc.bx) <= 7.5 && Math.abs(loc.by) <= 5.6) return 0.42;
+    const { bx, by, bz } = this.worldToLocal(wx, wy, wz);
+    const floor1Y = this.villaOrigin.y + 0.415; // 0.435m (flush with 1F parquet top)
+
+    if (this.isSingleStoryInteractive()) {
+      if (Math.abs(bx) <= 7.55 && Math.abs(by) <= 5.55) return floor1Y;
+      if (Math.abs(bx) <= 2.65 && by >= -7.55 && by <= -5.35) {
+        const t = THREE.MathUtils.smoothstep(by, -7.55, -5.5);
+        return 0.14 + t * (floor1Y - 0.14);
+      }
+      if (Math.abs(bx) <= 7.55 && by > 5.55 && by <= 10.5) return 0.24;
       return null;
     }
 
-    const { bx, by, bz } = this.worldToLocal(wx, wy, wz);
-    const floor1Y = this.villaOrigin.y + 0.415; // 0.435m (flush with 1F parquet top)
     const floor2Y = this.villaOrigin.y + 3.87; // 3.89m (flush above 2F slab 3.88m)
 
     // 1. Walkable Staircase Continuous Ramp: bx 5.85 (bottom) -> bx 0.65 (top), by 3.15..5.30
@@ -508,9 +599,9 @@ export class BlenderHouseManager {
       return floor1Y;
     }
 
-    // 4. Front Entry Steps (-Y = -6.85 .. -5.5)
-    if (Math.abs(bx) <= 2.0 && by >= -6.95 && by <= -5.45) {
-      const t = THREE.MathUtils.clamp((by + 6.95) / 1.45, 0, 1);
+    // 4. Widened Buttery-Smooth Front Entry Ramp (-Y = -7.55 .. -5.35)
+    if (Math.abs(bx) <= 2.65 && by >= -7.55 && by <= -5.35) {
+      const t = THREE.MathUtils.smoothstep(by, -7.55, -5.5);
       return 0.14 + t * (floor1Y - 0.14);
     }
 
@@ -525,22 +616,30 @@ export class BlenderHouseManager {
 
   // --- FLOOR-FILTERED AXIS-SEPARATED AABB WALL & OPENABLE DOOR COLLISION ---
   public resolveCollisions(pos: THREE.Vector3, radius: number) {
-    if (!this.isTwoStoryInteractive()) return;
+    if (!this.hasWalkInInterior()) return;
 
     const loc = this.worldToLocal(pos.x, pos.y, pos.z);
     // Quick bounding cull if player is far from villa
     if (Math.abs(loc.bx) > 9.5 || loc.by < -8.5 || loc.by > 10.5) return;
 
-    const activeFloor: 1 | 2 = loc.bz >= 2.6 ? 2 : 1;
+    const activeFloor: 1 | 2 = this.isTwoStoryInteractive() && loc.bz >= 2.6 ? 2 : 1;
 
-    // Diagonal stair-flight lateral handrail guard (matches 2F railing & back-wall corridor!)
-    if (loc.bz >= 1.15 && loc.bz < 2.65 && loc.bx >= 0.55 && loc.bx <= 5.85 && loc.by >= 3.15 && loc.by <= 5.3) {
+    // Diagonal stair-flight lateral handrail guard (2-story villas only!)
+    if (
+      this.isTwoStoryInteractive() &&
+      loc.bz >= 1.15 &&
+      loc.bz < 2.65 &&
+      loc.bx >= 0.55 &&
+      loc.bx <= 5.85 &&
+      loc.by >= 3.15 &&
+      loc.by <= 5.3
+    ) {
       loc.by = THREE.MathUtils.clamp(loc.by, 3.32 + radius, 5.1 - radius);
     }
 
     for (const w of this.walls) {
       if (w.floor !== 0 && w.floor !== activeFloor) continue;
-      if (w.doorId === 'front' && this.frontDoorOpenT > 0.35) continue;
+      if (w.doorId === 'front' && this.frontDoorOpenT > 0.18) continue;
       if (w.doorId === 'secret' && this.secretOpenT > 0.45) continue;
       // Allow jumping over 2F rear balcony railing/slide gate if high enough
       if (activeFloor === 2 && loc.bz > 4.85 && w.minY > 7.5) continue;
@@ -577,9 +676,9 @@ export class BlenderHouseManager {
   }
 
   public getNearestStation(playerPos: THREE.Vector3): VillaStation | null {
-    if (!this.isTwoStoryInteractive()) return null;
+    if (!this.hasWalkInInterior()) return null;
     const loc = this.worldToLocal(playerPos.x, playerPos.y, playerPos.z);
-    const curFloor: 1 | 2 = loc.bz >= 2.5 ? 2 : 1;
+    const curFloor: 1 | 2 = this.isTwoStoryInteractive() && loc.bz >= 2.5 ? 2 : 1;
 
     let best: VillaStation | null = null;
     let bestD = Infinity;
@@ -609,10 +708,10 @@ export class BlenderHouseManager {
     for (const n of this.playerInstance.topRoofNodes) n.visible = showTopRoof;
 
     // Show interactive beacons only on the currently viewed floor (hidden when outside!)
-    const showModernStations = this.isTwoStoryInteractive() && !forceEditCutaway;
+    const showStations = this.hasWalkInInterior() && !forceEditCutaway;
     for (const st of this.stations) {
       if (!st.ringMesh) continue;
-      if (!showModernStations) {
+      if (!showStations || (this.isSingleStoryInteractive() && st.floor === 2)) {
         st.ringMesh.visible = false;
       } else if (st.id === 'villa_doorbell') {
         st.ringMesh.visible = !this.isInsideVilla;
@@ -698,9 +797,14 @@ export class BlenderHouseManager {
     const onRearBalc = loc.bz >= 2.55 && loc.bx > -5.6 && loc.bx < 4.0 && loc.by > 5.2 && loc.by < 8.55;
     this.isInsideVilla = insideMain || onRearBalc;
 
-    // 2. Floor Hysteresis: 1->2 at bz >= 2.65, 2->1 at bz <= 2.35
-    if (this.viewFloor === 1 && loc.bz >= 2.65) this.viewFloor = 2;
-    else if (this.viewFloor === 2 && loc.bz <= 2.35) this.viewFloor = 1;
+    // 2. Floor Hysteresis: 1->2 at bz >= 2.65, 2->1 at bz <= 2.35 (locked to 1 on single-story villas!)
+    if (!this.isTwoStoryInteractive()) {
+      this.viewFloor = 1;
+    } else if (this.viewFloor === 1 && loc.bz >= 2.65) {
+      this.viewFloor = 2;
+    } else if (this.viewFloor === 2 && loc.bz <= 2.35) {
+      this.viewFloor = 1;
+    }
 
     // 2b. Rear Balcony Cutaway Hysteresis (hides 2F rear wall when stepping onto balcony!)
     const balcEnterY = this.isOnRearBalcony ? 4.45 : 4.85;
@@ -713,17 +817,23 @@ export class BlenderHouseManager {
       loc.by > balcEnterY &&
       loc.by < 8.6;
 
-    if (this.isInsideVilla && this.isTwoStoryInteractive()) {
-      const prefix =
-        this.currentPlayerStyle === 'gold'
-          ? '👑 Altın Malikâne'
-          : this.currentPlayerStyle === 'galakxy'
-            ? '💜 Kromi Evi'
-            : '🏠 Villam';
-      if (this.viewFloor === 2) {
-        this.activeFloorLabel = loc.bx > 2.2 && loc.by < 3.0 ? '🕵️ Gizli Ajan Kasa Odası (2. Kat)' : `${prefix} — 2. Kat & Balkon`;
+    if (this.isInsideVilla && this.hasWalkInInterior()) {
+      if (this.isSingleStoryInteractive()) {
+        this.activeFloorLabel =
+          this.currentPlayerStyle === 'craftsman' ? '🏡 Coquette Banliyö Evi' : '🏛️ Kraliyet Malikânesi';
       } else {
-        this.activeFloorLabel = `${prefix} — 1. Kat`;
+        const prefix =
+          this.currentPlayerStyle === 'gold'
+            ? '👑 Altın Malikâne'
+            : this.currentPlayerStyle === 'galakxy'
+              ? '💜 Galakxy Kromi'
+              : '🏢 Modern Villa';
+        if (this.viewFloor === 2) {
+          this.activeFloorLabel =
+            loc.bx > 2.2 && loc.by < 3.0 ? '🕵️ Gizli Ajan Kasa Odası (2. Kat)' : `${prefix} — 2. Kat & Balkon`;
+        } else {
+          this.activeFloorLabel = `${prefix} — 1. Kat`;
+        }
       }
     } else {
       this.activeFloorLabel = '';
@@ -731,21 +841,34 @@ export class BlenderHouseManager {
 
     this.applyCutawayVisibility(forceEditCutaway);
 
-    // 3. Villa Interior Warm Lighting (moves smoothly between 1F, 2F & CCTV Vault!)
+    // 3. Villa Interior Warm Lighting (per-style cozy color across all 5 villas!)
     if (cctvVaultActive) {
       this.villaLight.position.copy(this.localToWorld(4.2, -0.4, 6.2));
       this.villaLight.intensity = 3.2;
       this.villaLight.color.set('#fff4e0');
     } else if (this.isInsideVilla) {
-      const targetPos = this.localToWorld(-1.5, 0, this.viewFloor === 2 ? 6.4 : 3.1);
+      const targetPos = this.localToWorld(
+        this.isSingleStoryInteractive() ? 0 : -1.5,
+        0,
+        this.viewFloor === 2 ? 6.4 : 3.1
+      );
       this.villaLight.position.lerp(targetPos, Math.min(1, dt * 8));
-      this.villaLight.intensity += (2.8 - this.villaLight.intensity) * Math.min(1, dt * 8);
+      const targetInt = (this.currentPlayerStyle === 'mansion' ? 3.1 : 2.8) + nightFactor * 0.4;
+      this.villaLight.intensity += (targetInt - this.villaLight.intensity) * Math.min(1, dt * 8);
       if (this.tvChannel === 3 && this.viewFloor === 1) {
         this.villaLight.color.setHSL((this.animTime * 0.4) % 1, 0.75, 0.72);
       } else if (now < this.rgbPartyUntil && this.viewFloor === 2) {
         this.villaLight.color.setHSL((this.animTime * 0.35) % 1, 0.85, 0.68);
       } else {
-        this.villaLight.color.set('#fff4e0');
+        const cozyTint =
+          this.currentPlayerStyle === 'galakxy'
+            ? '#fce7ff'
+            : this.currentPlayerStyle === 'craftsman'
+              ? '#fff0e6'
+              : this.currentPlayerStyle === 'mansion'
+                ? '#ffefc2'
+                : '#fff4e0';
+        this.villaLight.color.set(cozyTint);
       }
     } else {
       this.villaLight.intensity += (0 - this.villaLight.intensity) * Math.min(1, dt * 8);
@@ -758,12 +881,12 @@ export class BlenderHouseManager {
     this.doorbellLedMat.color.set(bellRinging && Math.floor(this.animTime * 12) % 2 === 0 ? '#ffd23f' : '#38bdf8');
     this.doorbellLedMat.emissive.set(bellRinging ? '#ffd23f' : '#38bdf8');
 
-    // 4. Auto-Swing Front Double Doors (respects Front Door Lock from outside!)
+    // 4. Faster, Earlier Auto-Swing Front Double Doors (respects Front Door Lock from outside!)
     const frontDoorDist = Math.hypot(loc.bx, loc.by + 5.4);
     const approachingFromOutside = loc.by < -5.3;
     const canAutoOpen = !this.frontDoorLocked || !approachingFromOutside;
-    const wantOpen = frontDoorDist < 4.6 && loc.bz < 2.2 && canAutoOpen ? 1 : 0;
-    this.frontDoorOpenT += (wantOpen - this.frontDoorOpenT) * Math.min(1, dt * 10);
+    const wantOpen = frontDoorDist < 5.6 && loc.bz < 2.2 && canAutoOpen ? 1 : 0;
+    this.frontDoorOpenT += (wantOpen - this.frontDoorOpenT) * Math.min(1, dt * 14);
 
     if (this.playerInstance) {
       const inst = this.playerInstance;
@@ -827,12 +950,29 @@ export class BlenderHouseManager {
       this.ufoGroup.visible = false;
     }
 
-    // 8. Architectural Night Glow Modulation
-    const glowStrength = 0.25 + nightFactor * 2.2;
+    // 8. Sunset & Night Architectural Glow Modulation + Animated Villa Upgrades!
+    const duskFactor = THREE.MathUtils.smoothstep(nightFactor, 0.14, 0.82);
+    const twinkle = Math.sin(this.animTime * 3.4) * 0.11;
     const all = this.playerInstance ? [this.playerInstance, ...this.neighborInstances] : this.neighborInstances;
     for (const inst of all) {
+      updateVillaUpgrades(inst.upgradeHandles, dt, this.animTime, nightFactor);
+
       for (const mat of inst.glowMats) {
-        mat.emissiveIntensity = glowStrength;
+        if (mat.name.includes('Fire') || mat.name.includes('CCTVRed') || mat.name.includes('Diamond')) {
+          mat.emissiveIntensity = 1.45 + duskFactor * 0.55;
+        } else if (mat.name.includes('Fairy')) {
+          mat.emissiveIntensity = 0.25 + duskFactor * 1.55 + duskFactor * twinkle;
+        } else if (mat.name.includes('Neon')) {
+          mat.emissiveIntensity = 0.45 + duskFactor * 1.3;
+        } else {
+          mat.emissiveIntensity = 0.28 + duskFactor * 1.32;
+        }
+      }
+
+      const isPlayerIndoors = inst === this.playerInstance && this.isInsideVilla;
+      for (const wmat of inst.windowGlowMats) {
+        const baseSky = wmat.name.includes('Sky') ? 0.28 : 0;
+        wmat.emissiveIntensity = Math.max(baseSky, isPlayerIndoors ? duskFactor * 0.28 : duskFactor * 0.92);
       }
     }
   }

@@ -463,28 +463,30 @@ body {
   animation: popIn 0.18s ease;
 }
 
-/* Editor Palette Dock */
+/* Editor Palette Dock — Cleared of right .brookhaven-sidebar at all desktop viewports (incl. 978x818) */
 .editor-bar {
   position: fixed;
   bottom: 14px;
-  left: 50%;
+  left: calc(50% - 38px);
   transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 110px);
+  overflow: hidden;
   background: var(--bg-glass);
   backdrop-filter: blur(10px);
   border: 3px solid #fff;
   border-radius: 22px;
-  padding: 8px 12px;
+  padding: 8px 11px;
   box-shadow: 0 12px 30px rgba(39, 48, 77, 0.22);
   pointer-events: auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-width: calc(100vw - 170px);
   z-index: 16;
 }
 
 .editor-mini-hint {
-  font-size: 11.5px;
+  font-size: 11px;
   color: #475569;
   text-align: center;
   font-weight: 700;
@@ -493,26 +495,101 @@ body {
 .editor-row {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   flex-wrap: wrap;
   justify-content: center;
+  min-width: 0;
+}
+
+.editor-catalog-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+}
+
+.editor-scroll-btn {
+  flex-shrink: 0;
+  width: 26px;
+  height: 30px;
+  border-radius: 10px;
+  border: 2px solid #dbe4f5;
+  background: #ffffff;
+  color: #2563eb;
+  font-family: 'Fredoka', sans-serif;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(39, 48, 77, 0.1);
+  transition: transform 0.1s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.editor-scroll-btn:hover {
+  background: #eff6ff;
+  border-color: var(--blue);
+  transform: scale(1.06);
 }
 
 .editor-catalog-row {
+  flex: 1 1 auto;
+  min-width: 0;
   flex-wrap: nowrap;
   overflow-x: auto;
+  overflow-y: hidden;
   justify-content: flex-start;
-  scrollbar-width: none;
-  padding-bottom: 2px;
+  scroll-behavior: smooth;
+  padding: 2px 4px 5px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(77, 150, 255, 0.55) transparent;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 10px, #000 calc(100% - 14px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 10px, #000 calc(100% - 14px), transparent 100%);
 }
 
 .editor-catalog-row::-webkit-scrollbar {
-  display: none;
+  height: 5px;
+}
+
+.editor-catalog-row::-webkit-scrollbar-track {
+  background: rgba(226, 232, 245, 0.55);
+  border-radius: 999px;
+}
+
+.editor-catalog-row::-webkit-scrollbar-thumb {
+  background: linear-gradient(90deg, #60a5fa, #a855f7);
+  border-radius: 999px;
 }
 
 .editor-catalog-row .catalog-chip {
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+.editor-tools-row {
+  gap: 5px;
+}
+
+.editor-tools-row .catalog-chip {
+  padding: 5px 9px;
+  font-size: 12px;
+  border-radius: 12px;
+}
+
+.editor-swatch-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-right: 4px;
+}
+
+.editor-tools-row .swatch {
+  width: 22px;
+  height: 22px;
 }
 
 .catalog-chip {
@@ -539,6 +616,17 @@ body {
   background: #e8f2ff;
   border-color: var(--blue);
   box-shadow: 0 0 0 2px rgba(77, 150, 255, 0.25);
+}
+
+.catalog-chip.preset-chip {
+  border-color: color-mix(in srgb, var(--preset-accent, #9b6bff) 55%, #ffffff);
+  background: color-mix(in srgb, var(--preset-accent, #9b6bff) 12%, #ffffff);
+  font-weight: 700;
+}
+
+.catalog-chip.preset-chip:hover {
+  border-color: var(--preset-accent, #9b6bff);
+  background: color-mix(in srgb, var(--preset-accent, #9b6bff) 22%, #ffffff);
 }
 
 .swatch {

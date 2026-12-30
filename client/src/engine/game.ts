@@ -10,6 +10,7 @@ import {
   type FaceEmotionId,
   type GameMode,
   type HeldItemId,
+  type HousePresetId,
   type PetConfig,
   type PetTrickId,
   type RpRoleId,
@@ -51,6 +52,7 @@ import {
   type StoryTrigger
 } from '../data/catalog';
 import { HouseSystem } from './houseEditor';
+import { HOUSE_PRESETS } from '../data/presets';
 import { PARKOUR_ORIGIN, ParkourSystem } from './parkour';
 import { MultiplayerClient, type RemotePlayerSnapshot } from '../net/multiplayer';
 import { sound } from '../audio/sound';
@@ -182,7 +184,12 @@ export class PikoGame {
 
   public mode: GameMode = 'plaza';
   public stars = 60;
-  public unlockedIds = new Set<string>(['none', 'crown', 'cat_ears', 'cap', 'backpack', 'wings', 'cat', 'dog', 'bunny', 'dragon', 'sofa', 'table', 'bed', 'chair', 'lamp', 'plant', 'rug', 'trampoline', 'star_lamp']);
+  public unlockedIds = new Set<string>([
+    'none', 'crown', 'cat_ears', 'cap', 'backpack', 'wings',
+    'cat', 'dog', 'bunny', 'dragon',
+    'sofa', 'table', 'bed', 'chair', 'lamp', 'plant', 'rug', 'trampoline', 'star_lamp',
+    'vanity', 'aquarium', 'boba_bar', 'plushie_beanbag', 'disco_floor'
+  ]);
 
   public cctvFeed: CctvFeedId | null = null;
   public activeStory: { scenarioId: RpStoryScenario['id']; stepIndex: number; completed: boolean } | null = null;
@@ -762,12 +769,17 @@ export class PikoGame {
     }
   }
 
-  public loadHousePartyPreset() {
-    this.house.loadPartyPreset();
+  public loadHousePreset(presetId: HousePresetId) {
+    this.house.loadPreset(presetId);
+    const meta = HOUSE_PRESETS[presetId];
     sound.victory();
-    this.spawnBurst(HOME_CENTER.clone().add(new THREE.Vector3(0, 2.4, 0)), '#ff5d9e', 28, true);
-    this.notify('🎉 Parti Odası kuruldu! (İstersen ↩️ Geri Al ile geri dönebilirsin)');
+    this.spawnBurst(HOME_CENTER.clone().add(new THREE.Vector3(0, 2.4, 0)), meta.accent, 28, true);
+    this.notify(`${meta.toast} (↩️ Geri Al ile dönebilirsin)`);
     this.emitState();
+  }
+
+  public loadHousePartyPreset() {
+    this.loadHousePreset('party');
   }
 
   public resetHouse() {
@@ -794,6 +806,7 @@ export class PikoGame {
 
   public setVillaStyle(style: VillaStyleId) {
     this.world.houses.mountPlayerVilla(style);
+    this.world.updateVillaSignStyle(style);
     const meta = VILLA_STYLE_CATALOG.find((x) => x.id === style);
     sound.victory();
     this.spawnBurst(HOME_CENTER.clone().add(new THREE.Vector3(0, 3.5, 0)), '#ffd23f', 26, true);
@@ -2119,6 +2132,7 @@ export class PikoGame {
     const nf = this.atmosphere.nightFactor;
 
     this.world.update(dt, this.playerPos, nf, this.mode === 'house_edit', this.cctvFeed === 'villa_vault');
+    this.house.update(dt);
     this.parkour.update(dt);
     this.updatePlayerMovement(dt);
     this.playerVehicle.setNightFactor(nf);

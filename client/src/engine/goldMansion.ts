@@ -34,9 +34,9 @@ export function buildGoldMansionTemplate(): THREE.Group {
     return m;
   };
 
-  const mCream = makeMat('Mat_CreamMarble', '#fbf4e6', 0.34);
-  const mGold = makeMat('Mat_GoldMetal', '#f5c233', 0.22, 0.8);
-  const mGoldLt = makeMat('Mat_GoldSatin', '#fde06a', 0.28, 0.55);
+  const mCream = makeMat('Mat_CreamMarble', '#fff9f0', 0.30);
+  const mGold = makeMat('Mat_GoldMetal', '#ffd24c', 0.24, 0.42, '#f59e0b', 0.22);
+  const mGoldLt = makeMat('Mat_GoldSatin', '#ffe484', 0.28, 0.30, '#fbbf24', 0.16);
   const mCarpet = makeMat('Mat_RoyalRed', '#d61f3a', 0.68);
   const mWood = makeMat('Mat_Parquet', '#d8ae76', 0.48);
   const mMahog = makeMat('Mat_Mahogany', '#63301b', 0.52);
@@ -45,6 +45,7 @@ export function buildGoldMansionTemplate(): THREE.Group {
   const mWhite = makeMat('Mat_WhiteGloss', '#fafcff', 0.28);
   const mDark = makeMat('Mat_DarkSlate', '#222838', 0.42);
   const mGlass = makeMat('Mat_GlassRail_Gold', '#bfeaff', 0.08, 0.1, undefined, 0, 0.38);
+  const mWinGlass = makeMat('Mat_WindowGlass_Sky', '#7dd3fc', 0.06, 0.15, '#bae6fd', 0.32, 0.88);
   const mPool = makeMat('Mat_Pool_Aqua', '#2fd2fa', 0.1, 0.05, '#147294', 0.35, 0.82);
   const mGlow = makeMat('Mat_Glow_Warm', '#ffeaad', 0.25, 0, '#ffd873', 1.2);
   const mFire = makeMat('Mat_Glow_Fire', '#ff7a14', 0.3, 0, '#ff6d0a', 2.0);
@@ -243,9 +244,17 @@ export function buildGoldMansionTemplate(): THREE.Group {
   addBox('F1_WallFR', 4.45, -5.4, 2.13, 6.3, 0.4, 3.46, mCream);
   addBox('F1_DoorHeader', 0, -5.4, 3.46, 2.7, 0.42, 0.8, mGold);
 
+  const addLuxuryWindow = (prefix: string, bx: number, by: number, bz: number, w: number, h: number) => {
+    addBox(`${prefix}Frame`, bx, by, bz, w + 0.32, 0.14, h + 0.32, mGold);
+    addBox(`${prefix}Sash`, bx, by - 0.02, bz, w + 0.14, 0.15, h + 0.14, mWhite);
+    addBox(`${prefix}Glass`, bx, by - 0.05, bz, w, 0.08, h, mWinGlass);
+    addBox(`${prefix}MullV`, bx, by - 0.08, bz, 0.07, 0.1, h, mWhite);
+    addBox(`${prefix}MullH`, bx, by - 0.08, bz, w, 0.1, 0.07, mWhite);
+    addBox(`${prefix}TopGlow`, bx, by - 0.03, bz + h / 2 - 0.1, w - 0.2, 0.06, 0.1, mGlow);
+  };
+
   for (const wx of [-4.4, 4.4]) {
-    addBox(`F1_WinFrame_${wx}`, wx, -5.62, 2.1, 3.1, 0.14, 2.1, mGold);
-    addBox(`F1_WinGlass_${wx}`, wx, -5.66, 2.1, 2.8, 0.08, 1.8, mGlass);
+    addLuxuryWindow(`F1_Win_${wx}_`, wx, -5.62, 2.1, 2.8, 1.8);
   }
 
   addBox('F1_WallBL', -4.45, 5.4, 2.13, 6.3, 0.4, 3.46, mCream);
@@ -478,8 +487,7 @@ export function buildGoldMansionTemplate(): THREE.Group {
   addBox('Floor2Cutaway_WallE', 7.4, 0, 5.6, 0.4, 11.2, 3.48, mCream);
   addBox('Floor2Cutaway_WallF', 0, -5.4, 5.6, 15.1, 0.4, 3.48, mCream);
   for (const wx of [-4.4, 0, 4.4]) {
-    addBox(`Floor2Cutaway_FWin_${wx}`, wx, -5.62, 5.65, 2.9, 0.14, 2.0, mGold);
-    addBox(`Floor2Cutaway_FGlass_${wx}`, wx, -5.66, 5.65, 2.6, 0.08, 1.75, mGlass);
+    addLuxuryWindow(`Floor2Cutaway_FWin_${wx}_`, wx, -5.62, 5.65, 2.6, 1.75);
   }
   addBox('Floor2Cutaway_WallBL', -4.7, 5.4, 5.6, 5.8, 0.4, 3.48, mCream);
   addBox('Floor2Cutaway_WallBR', 4.2, 5.4, 5.6, 6.8, 0.4, 3.48, mCream);
@@ -518,17 +526,28 @@ export function buildGoldMansionTemplate(): THREE.Group {
   addSph('Floor2Cutaway_MobileStar2', -0.08, -4.45, 5.38, 0.08, mHotPink);
   addBox('Floor2Cutaway_NurseryDresser', 0.98, -4.65, 4.38, 0.85, 0.65, 1.02, mPink);
 
-  // 2F RGB Gamer Desk
+  // 2F RGB Gamer Desk + Sculpted 5-Spoke Pink & Cream Cat-Ear Pro Gaming Chair!
   addBox('Floor2Cutaway_GamerDesk', -6.45, 1.6, 4.68, 0.95, 2.25, 0.12, mWhite);
   addBox('Floor2Cutaway_GamerMon1', -6.78, 1.15, 5.18, 0.1, 0.88, 0.52, mDark);
   addBox('Floor2Cutaway_GamerMon2', -6.78, 2.05, 5.18, 0.1, 0.88, 0.52, mDark);
   addBox('Floor2Cutaway_Interactive_RGBStrip', -6.86, 1.6, 4.78, 0.12, 2.28, 0.1, mRgb);
-  addBox('Floor2Cutaway_GamerChair', -5.45, 1.6, 4.48, 0.68, 0.68, 0.95, mHotPink);
+  addCyl('Floor2Cutaway_GChairStem', -5.45, 1.6, 4.08, 0.055, 0.36, mGold, 10);
+  addCyl('Floor2Cutaway_GChairBase', -5.45, 1.6, 3.92, 0.32, 0.07, mGold, 12);
+  addBox('Floor2Cutaway_GChairSeat', -5.45, 1.6, 4.3, 0.62, 0.64, 0.14, mPink);
+  addBox('Floor2Cutaway_GChairBack', -5.18, 1.6, 4.78, 0.16, 0.62, 0.86, mHotPink);
+  addBox('Floor2Cutaway_GChairQuilt', -5.22, 1.6, 4.78, 0.1, 0.38, 0.68, mCream);
+  addBox('Floor2Cutaway_GChairPillow', -5.28, 1.6, 5.06, 0.12, 0.36, 0.18, mWhite);
+  addBox('Floor2Cutaway_GChairArmL', -5.45, 1.26, 4.54, 0.44, 0.09, 0.07, mGold);
+  addBox('Floor2Cutaway_GChairArmR', -5.45, 1.94, 4.54, 0.44, 0.09, 0.07, mGold);
 
-  // 2F Spa Jacuzzi
+  // 2F Spa Jacuzzi with Marble Entry Steps + Glowing Aqua LED Rim + Waterfall Spout!
   addBox('Floor2Cutaway_JacuzziTub', -5.65, 4.15, 4.26, 2.35, 1.8, 0.82, mCream);
   addBox('Floor2Cutaway_JacuzziRim', -5.65, 4.15, 4.68, 2.45, 1.88, 0.08, mGold);
+  addBox('Floor2Cutaway_JacuzziLED', -5.65, 4.15, 4.62, 2.18, 1.62, 0.06, mDiamond);
   addBox('Floor2Cutaway_JacuzziWater', -5.65, 4.15, 4.58, 2.05, 1.5, 0.1, mPool);
+  addBox('Floor2Cutaway_JacStep1', -4.22, 4.15, 3.98, 0.36, 1.15, 0.22, mCream);
+  addBox('Floor2Cutaway_JacStep2', -4.42, 4.15, 4.22, 0.28, 1.15, 0.24, mGoldLt);
+  addBox('Floor2Cutaway_JacSpout', -6.75, 4.15, 4.82, 0.28, 0.36, 0.16, mGold);
   for (const [bxb, byb] of [
     [-6.1, 3.8],
     [-5.2, 4.4],

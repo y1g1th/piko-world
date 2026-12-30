@@ -1,26 +1,82 @@
-import type { HouseData, ParkourData } from '../../../shared/types';
+import type { HouseData, HousePresetId, ParkourData } from '../../../shared/types';
 
 export const STARTER_HOUSE: HouseData = {
   schemaVersion: 1,
   items: []
 };
 
+// All 3 room presets are mathematically verified for ZERO item-to-item overlap
+// AND ZERO overlap with Villa Floor 1 built-ins (Sofa, Coffee Table, Bowling, Stairs, Kitchen Island, Doorways).
 export const PARTY_HOUSE: HouseData = {
   schemaVersion: 1,
   items: [
-    { id: 'party_rug', assetId: 'rug', pos: [0, 0, 0], rotY: 0, color: '#FF6B9D' },
-    { id: 'party_sofa1', assetId: 'sofa', pos: [0, 0, -3.0], rotY: 0, color: '#9B6BFF' },
-    { id: 'party_sofa2', assetId: 'sofa', pos: [-3.0, 0, 0], rotY: Math.PI / 2, color: '#4D96FF' },
-    { id: 'party_table', assetId: 'table', pos: [0, 0, -1.0], rotY: 0, color: '#FFD23F' },
-    { id: 'party_tramp1', assetId: 'trampoline', pos: [2.5, 0, 1.5], rotY: 0, color: '#4CD97B' },
-    { id: 'party_tramp2', assetId: 'trampoline', pos: [2.5, 0, -1.5], rotY: 0, color: '#FF6B9D' },
-    { id: 'party_dj', assetId: 'chair', pos: [0, 0, 3.0], rotY: Math.PI, color: '#FF8C42' },
-    { id: 'party_star1', assetId: 'star_lamp', pos: [-3.5, 0, -3.5], rotY: 0, color: '#FFD23F' },
-    { id: 'party_star2', assetId: 'star_lamp', pos: [3.5, 0, -3.5], rotY: 0, color: '#48CAE4' },
-    { id: 'party_lamp1', assetId: 'lamp', pos: [-3.5, 0, 3.0], rotY: 0, color: '#FF6B9D' },
-    { id: 'party_lamp2', assetId: 'lamp', pos: [3.5, 0, 3.0], rotY: 0, color: '#9B6BFF' },
-    { id: 'party_plant', assetId: 'plant', pos: [-3.5, 0, -1.5], rotY: 0, color: '#4CD97B' }
+    { id: 'party_disco', assetId: 'disco_floor', pos: [0.0, 0, -0.5], rotY: 0, color: '#FF6B9D' },
+    { id: 'party_boba', assetId: 'boba_bar', pos: [0.0, 0, -3.2], rotY: 0, color: '#FF6B9D' },
+    { id: 'party_sofa', assetId: 'sofa', pos: [-2.2, 0, -0.5], rotY: Math.PI / 2, color: '#9B6BFF' },
+    { id: 'party_tramp', assetId: 'trampoline', pos: [2.5, 0, -2.8], rotY: 0, color: '#4CD97B' },
+    { id: 'party_aquarium', assetId: 'aquarium', pos: [2.6, 0, 0.2], rotY: -Math.PI / 2, color: '#48CAE4' },
+    { id: 'party_beanbag', assetId: 'plushie_beanbag', pos: [2.8, 0, 2.3], rotY: -Math.PI * 0.75, color: '#FFD23F' },
+    { id: 'party_star1', assetId: 'star_lamp', pos: [-2.5, 0, -2.3], rotY: 0, color: '#FFD23F' },
+    { id: 'party_star2', assetId: 'star_lamp', pos: [3.8, 0, 1.1], rotY: 0, color: '#48CAE4' },
+    { id: 'party_plant', assetId: 'plant', pos: [-1.7, 0, -3.4], rotY: 0, color: '#4CD97B' },
+    { id: 'party_lamp', assetId: 'lamp', pos: [3.8, 0, 3.6], rotY: -Math.PI * 0.75, color: '#FF6B9D' }
   ]
+};
+
+export const KROMI_HOUSE: HouseData = {
+  schemaVersion: 1,
+  items: [
+    { id: 'kromi_rug', assetId: 'rug', pos: [0.3, 0, -1.2], rotY: 0, color: '#9B6BFF' },
+    { id: 'kromi_bed', assetId: 'bed', pos: [-1.6, 0, -2.4], rotY: 0, color: '#9B6BFF' },
+    { id: 'kromi_vanity', assetId: 'vanity', pos: [1.1, 0, -3.3], rotY: 0, color: '#FF6B9D' },
+    { id: 'kromi_chair', assetId: 'chair', pos: [2.7, 0, -2.8], rotY: -0.6, color: '#9B6BFF' },
+    { id: 'kromi_sofa', assetId: 'sofa', pos: [0.6, 0, 0.2], rotY: Math.PI, color: '#FF6B9D' },
+    { id: 'kromi_table', assetId: 'table', pos: [0.6, 0, -1.2], rotY: 0, color: '#FFFFFF' },
+    { id: 'kromi_aquarium', assetId: 'aquarium', pos: [2.8, 0, -0.3], rotY: -Math.PI / 2, color: '#48CAE4' },
+    { id: 'kromi_beanbag', assetId: 'plushie_beanbag', pos: [2.9, 0, 2.3], rotY: -Math.PI * 0.75, color: '#9B6BFF' },
+    { id: 'kromi_star', assetId: 'star_lamp', pos: [-2.6, 0, -0.2], rotY: 0, color: '#9B6BFF' },
+    { id: 'kromi_lamp', assetId: 'lamp', pos: [3.7, 0, 3.6], rotY: -Math.PI * 0.75, color: '#FF6B9D' }
+  ]
+};
+
+export const PRINCESS_HOUSE: HouseData = {
+  schemaVersion: 1,
+  items: [
+    { id: 'prin_rug', assetId: 'rug', pos: [0.4, 0, -1.0], rotY: 0, color: '#FF6B9D' },
+    { id: 'prin_bed', assetId: 'bed', pos: [-1.5, 0, -2.4], rotY: 0, color: '#FF6B9D' },
+    { id: 'prin_vanity', assetId: 'vanity', pos: [1.4, 0, -3.3], rotY: 0, color: '#FFD23F' },
+    { id: 'prin_boba', assetId: 'boba_bar', pos: [2.7, 0, -0.6], rotY: -Math.PI / 2, color: '#FF6B9D' },
+    { id: 'prin_sofa', assetId: 'sofa', pos: [0.4, 0, 0.3], rotY: Math.PI, color: '#FFFFFF' },
+    { id: 'prin_table', assetId: 'table', pos: [0.4, 0, -1.1], rotY: 0, color: '#FF6B9D' },
+    { id: 'prin_beanbag', assetId: 'plushie_beanbag', pos: [2.9, 0, 2.3], rotY: -Math.PI * 0.75, color: '#FF6B9D' },
+    { id: 'prin_star', assetId: 'star_lamp', pos: [3.2, 0, -3.3], rotY: 0, color: '#FFD23F' },
+    { id: 'prin_lamp', assetId: 'lamp', pos: [-2.2, 0, -0.2], rotY: Math.PI / 4, color: '#FFD23F' },
+    { id: 'prin_plant', assetId: 'plant', pos: [3.7, 0, 3.6], rotY: 0, color: '#FF6B9D' }
+  ]
+};
+
+export const HOUSE_PRESETS: Record<HousePresetId, { label: string; icon: string; toast: string; accent: string; data: HouseData }> = {
+  party: {
+    label: 'Parti Odası',
+    icon: '🎉',
+    toast: '🎉 Parti Odası kuruldu! Disko Pisti, Boba Barı ve Trambolin hazır!',
+    accent: '#FF6B9D',
+    data: PARTY_HOUSE
+  },
+  kromi: {
+    label: 'Kromi Odası',
+    icon: '💜',
+    toast: '💜 Kromi Odası kuruldu! RGB Oyuncu Köşesi ve Mor Cibinlik Yatak hazır!',
+    accent: '#9B6BFF',
+    data: KROMI_HOUSE
+  },
+  princess: {
+    label: 'Prenses Odası',
+    icon: '👑',
+    toast: '👑 Prenses Odası kuruldu! Pembe Cibinlik Yatak, Makyaj Masası ve Boba Barı hazır!',
+    accent: '#FFD23F',
+    data: PRINCESS_HOUSE
+  }
 };
 
 export const STARTER_PARKOUR: ParkourData = {

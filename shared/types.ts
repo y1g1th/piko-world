@@ -94,7 +94,14 @@ export type FurnitureId =
   | 'plant'
   | 'rug'
   | 'trampoline'
-  | 'star_lamp';
+  | 'star_lamp'
+  | 'vanity'
+  | 'aquarium'
+  | 'boba_bar'
+  | 'plushie_beanbag'
+  | 'disco_floor';
+
+export type HousePresetId = 'party' | 'kromi' | 'princess';
 
 export interface HouseItem {
   id: string;

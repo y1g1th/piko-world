@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { AvatarMesh } from './avatar';
 import { InteriorSystem } from './interiors';
-import { BlenderHouseManager } from './houses';
+import { BlenderHouseManager, type VillaStyleId } from './houses';
 import { getTownTextures } from './textures';
 import type { StreetLampRef } from './atmosphere';
 import type { AvatarConfig } from '../../../shared/types';
@@ -65,6 +65,9 @@ export class PlazaWorld {
   private fountainDroplets: THREE.InstancedMesh | null = null;
   private fountainCurves: THREE.QuadraticBezierCurve3[] = [];
   private patioGlowMat: THREE.MeshStandardMaterial | null = null;
+  private villaSignCanvas: HTMLCanvasElement | null = null;
+  private villaSignTexture: THREE.CanvasTexture | null = null;
+  private villaSignFinialMat: THREE.MeshStandardMaterial | null = null;
   private fireSirenBeacon: THREE.Mesh | null = null;
   private fireSirenHalo: THREE.Mesh | null = null;
   private cloudInst: THREE.InstancedMesh | null = null;
@@ -598,10 +601,9 @@ export class PlazaWorld {
     swDrive.receiveShadow = true;
     g.add(swDrive);
 
-    // Crisp Brookhaven Estate Yard Signpost
-    const sign = this.createSignMesh('🏠 BENİM VİLLAM', '#2563eb');
-    sign.position.set(HOME_CENTER.x + 7.2, 2.0, HOME_CENTER.z - 6.6);
-    g.add(sign);
+    // Stylized Gold-Trimmed Pastel Estate Sign (syncs live with all 5 Villa styles!)
+    this.buildVillaEstateSign(g);
+    this.updateVillaSignStyle(this.houses.currentPlayerStyle);
 
     // White Suburban Picket Fence around Villa Yard (InstancedMesh — 3 draw calls!)
     const whiteFenceMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.55 });
@@ -1357,6 +1359,9 @@ export class PlazaWorld {
     if (this.patioGlowMat) {
       this.patioGlowMat.emissiveIntensity = 0.3 + nightFactor * 1.4;
     }
+    if (this.villaSignFinialMat) {
+      this.villaSignFinialMat.emissiveIntensity = 0.25 + nightFactor * 1.45;
+    }
     if (this.fireSirenBeacon && this.fireSirenHalo) {
       const pulse = Math.sin(this.animTime * 6) > 0 ? 1 : 0.25;
       (this.fireSirenBeacon.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.5 + pulse * 1.5;
@@ -1415,5 +1420,131 @@ export class PlazaWorld {
         }
       }
     }
+  }
+
+  private buildVillaEstateSign(parent: THREE.Group) {
+    const sg = new THREE.Group();
+    sg.position.set(-22.0, 0, -6.5);
+    sg.rotation.y = Math.PI / 2 - 0.14;
+
+    const marbleMat = new THREE.MeshStandardMaterial({ color: '#fbf4e6', roughness: 0.38 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: '#f2c94c', metalness: 0.65, roughness: 0.26 });
+    this.villaSignFinialMat = new THREE.MeshStandardMaterial({
+      color: '#fff4d2',
+      emissive: '#ffbe4f',
+      emissiveIntensity: 0.3
+    });
+
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(2.85, 0.32, 0.42), marbleMat);
+    plinth.position.y = 0.16;
+    plinth.castShadow = true;
+    sg.add(plinth);
+
+    for (const sx of [-1.22, 1.22]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 1.88, 10), goldMat);
+      post.position.set(sx, 1.12, 0);
+      post.castShadow = true;
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), this.villaSignFinialMat);
+      orb.position.set(sx, 2.12, 0);
+      sg.add(post, orb);
+    }
+
+    const bezel = new THREE.Mesh(new THREE.BoxGeometry(2.76, 1.02, 0.14), goldMat);
+    bezel.position.set(0, 1.54, 0);
+    bezel.castShadow = true;
+    sg.add(bezel);
+
+    this.villaSignCanvas = document.createElement('canvas');
+    this.villaSignCanvas.width = 512;
+    this.villaSignCanvas.height = 192;
+    this.villaSignTexture = new THREE.CanvasTexture(this.villaSignCanvas);
+    this.villaSignTexture.colorSpace = THREE.SRGBColorSpace;
+    const plaque = new THREE.Mesh(
+      new THREE.BoxGeometry(2.58, 0.86, 0.17),
+      new THREE.MeshStandardMaterial({ map: this.villaSignTexture, roughness: 0.35 })
+    );
+    plaque.position.set(0, 1.54, 0);
+    sg.add(plaque);
+    parent.add(sg);
+  }
+
+  public updateVillaSignStyle(style: VillaStyleId) {
+    if (!this.villaSignCanvas || !this.villaSignTexture) return;
+    const ctx = this.villaSignCanvas.getContext('2d');
+    if (!ctx) return;
+
+    const themes: Record<
+      VillaStyleId,
+      { bg1: string; bg2: string; border: string; title: string; sub: string; fg: string; subFg: string }
+    > = {
+      gold: {
+        bg1: '#fffaf0',
+        bg2: '#fef0c7',
+        border: '#d99b18',
+        title: '👑 ALTIN MALİKÂNE',
+        sub: 'BENİM VİLLAM • #09',
+        fg: '#1e2554',
+        subFg: '#9a6700'
+      },
+      modern: {
+        bg1: '#ffffff',
+        bg2: '#e8f5ff',
+        border: '#e0b84c',
+        title: '🏢 MODERN VİLLA',
+        sub: 'BENİM VİLLAM ✨',
+        fg: '#0f172a',
+        subFg: '#0284c7'
+      },
+      galakxy: {
+        bg1: '#fdf2f8',
+        bg2: '#f3e8ff',
+        border: '#c084fc',
+        title: '💜 GALAKXY KROMİ',
+        sub: 'BENİM VİLLAM ✨',
+        fg: '#581c87',
+        subFg: '#db2777'
+      },
+      craftsman: {
+        bg1: '#fffbeb',
+        bg2: '#ecfdf5',
+        border: '#d97706',
+        title: '🏡 BANLİYÖ EVİ',
+        sub: 'BENİM VİLLAM 🌸',
+        fg: '#451a03',
+        subFg: '#047857'
+      },
+      mansion: {
+        bg1: '#fdfcf8',
+        bg2: '#f5ebd6',
+        border: '#ca8a04',
+        title: '🏛️ KLASİK MALİKÂNE',
+        sub: 'BENİM VİLLAM ✨',
+        fg: '#1e293b',
+        subFg: '#92400e'
+      }
+    };
+    const t = themes[style] || themes.gold;
+    const grad = ctx.createLinearGradient(0, 0, 0, 192);
+    grad.addColorStop(0, t.bg1);
+    grad.addColorStop(1, t.bg2);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 192);
+
+    ctx.strokeStyle = t.border;
+    ctx.lineWidth = 10;
+    ctx.strokeRect(10, 10, 492, 172);
+    ctx.lineWidth = 3;
+    ctx.strokeRect(22, 22, 468, 148);
+
+    ctx.fillStyle = t.fg;
+    ctx.font = '800 40px Fredoka, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(t.title, 256, 98);
+
+    ctx.fillStyle = t.subFg;
+    ctx.font = '700 24px Nunito, sans-serif';
+    ctx.fillText(t.sub, 256, 144);
+
+    this.villaSignTexture.needsUpdate = true;
   }
 }

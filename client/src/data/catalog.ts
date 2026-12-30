@@ -532,15 +532,20 @@ export const PET_HAT_CATALOG: CatalogItem<PetHatId>[] = [
 ];
 
 export const FURNITURE_CATALOG: CatalogItem<FurnitureId>[] = [
-  { id: 'sofa', label: 'Koltuk', icon: '🛋️', cost: 0 },
-  { id: 'table', label: 'Masa', icon: '🪑', cost: 0 },
-  { id: 'bed', label: 'Yatak', icon: '🛏️', cost: 0 },
-  { id: 'chair', label: 'Oyuncu Koltuğu', icon: '🎮', cost: 0 },
-  { id: 'lamp', label: 'Lambader', icon: '💡', cost: 0 },
-  { id: 'plant', label: 'Çiçek', icon: '🪴', cost: 0 },
-  { id: 'rug', label: 'Halı', icon: '🟣', cost: 0 },
+  { id: 'sofa', label: 'Puf Koltuk', icon: '🛋️', cost: 0 },
+  { id: 'table', label: 'Cupcake Masası', icon: '🧁', cost: 0 },
+  { id: 'bed', label: 'Cibinlik Yatak', icon: '🛏️', cost: 0 },
+  { id: 'chair', label: 'RGB Oyuncu', icon: '🎮', cost: 0 },
+  { id: 'lamp', label: 'Yay Lambader', icon: '💡', cost: 0 },
+  { id: 'plant', label: 'Monstera', icon: '🪴', cost: 0 },
+  { id: 'rug', label: 'Desenli Halı', icon: '🌸', cost: 0 },
   { id: 'trampoline', label: 'Ev Trambolini', icon: '🤸', cost: 0 },
-  { id: 'star_lamp', label: 'Yıldız Lamba', icon: '⭐', cost: 0 }
+  { id: 'star_lamp', label: 'Yıldız Lamba', icon: '⭐', cost: 0 },
+  { id: 'vanity', label: 'Makyaj Masası', icon: '🪞', cost: 0 },
+  { id: 'aquarium', label: 'Akvaryum', icon: '🐠', cost: 0 },
+  { id: 'boba_bar', label: 'Boba Barı', icon: '🧋', cost: 0 },
+  { id: 'plushie_beanbag', label: 'Peluş Köşesi', icon: '🧸', cost: 0 },
+  { id: 'disco_floor', label: 'Disko Pisti', icon: '🪩', cost: 0 }
 ];
 
 export const PARKOUR_BLOCK_CATALOG: { id: ParkourBlockType; label: string; icon: string; defaultColor: string }[] = [

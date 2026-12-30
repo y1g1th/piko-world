@@ -29,6 +29,7 @@ import {
   type FaceEmotionId,
   type FurnitureId,
   type HeldItemId,
+  type HousePresetId,
   type ParkourBlockType,
   type PetHatId,
   type PetTrickId,
@@ -39,6 +40,7 @@ import {
 } from '../../../shared/types';
 import { CCTV_FEEDS, type GameStateSnapshot, type PikoGame } from '../engine/game';
 import { VILLA_STYLE_CATALOG, type VillaStyleId } from '../engine/houses';
+import { HOUSE_PRESETS } from '../data/presets';
 import { sound } from '../audio/sound';
 
 type ActiveModal = 'none' | 'wardrobe' | 'pet' | 'share' | 'vehicles' | 'map' | 'bag' | 'phone';
@@ -205,6 +207,7 @@ export class HudController {
     const prevModalScroll = this.root.querySelector('.modal-body, .modal-card')?.scrollTop ?? 0;
     const prevChatScroll = this.root.querySelector('.side-panel-body, .side-panel')?.scrollTop ?? 0;
     const prevSideScroll = this.root.querySelector('.brookhaven-sidebar')?.scrollTop ?? 0;
+    const prevCatalogScroll = this.root.querySelector('.editor-catalog-row')?.scrollLeft ?? 0;
     const animateModal = this.modal !== 'none' && this.modal !== this.lastModal;
     const animateChat = this.chatOpen && !this.lastChatOpen;
     this.lastModal = this.modal;
@@ -443,6 +446,8 @@ export class HudController {
     if (chatEl && !animateChat) chatEl.scrollTop = prevChatScroll;
     const sideEl = this.root.querySelector('.brookhaven-sidebar');
     if (sideEl) sideEl.scrollTop = prevSideScroll;
+    const catEl = this.root.querySelector('.editor-catalog-row');
+    if (catEl) catEl.scrollLeft = prevCatalogScroll;
 
     this.bindEvents();
   }
@@ -549,18 +554,29 @@ export class HudController {
       (c) => `<div class="swatch ${this.houseColor === c ? 'selected' : ''}" style="background:${c}" data-house-color="${c}"></div>`
     ).join('');
 
+    const presetButtons = (['party', 'kromi', 'princess'] as HousePresetId[])
+      .map((pid) => {
+        const p = HOUSE_PRESETS[pid];
+        return `<button class="catalog-chip preset-chip" data-house-preset="${pid}" style="--preset-accent:${p.accent}">${p.icon} ${p.label}</button>`;
+      })
+      .join('');
+
     return `
       <div class="editor-bar">
-        <div class="editor-row editor-catalog-row">${items}</div>
-        <div class="editor-row">
-          ${swatches}
+        <div class="editor-catalog-wrap">
+          <button class="editor-scroll-btn" id="btn-cat-left" title="Sola Kaydır" aria-label="Sola Kaydır">‹</button>
+          <div class="editor-row editor-catalog-row" id="editor-catalog-row">${items}</div>
+          <button class="editor-scroll-btn" id="btn-cat-right" title="Sağa Kaydır" aria-label="Sağa Kaydır">›</button>
+        </div>
+        <div class="editor-row editor-tools-row">
+          <div class="editor-swatch-group">${swatches}</div>
           <button class="catalog-chip" id="btn-house-rotate">🔄 Döndür (R)</button>
           <button class="catalog-chip" id="btn-house-undo" ${s.houseCanUndo ? '' : 'disabled style="opacity:0.45;cursor:not-allowed"'}>↩️ Geri Al</button>
           <button class="catalog-chip ${this.houseDelete ? 'selected' : ''}" id="btn-house-delete">🗑️ Sil</button>
-          <button class="catalog-chip" id="btn-house-party">🎉 Parti Odası</button>
+          ${presetButtons}
           <button class="catalog-chip" id="btn-house-reset">✨ Temizle</button>
         </div>
-        <div class="editor-mini-hint">Sol Tık: Eşya Koy • Shift+Tık: Sil • R: Döndür • Ctrl+Z: Geri Al • Sağ Tık: Kamera</div>
+        <div class="editor-mini-hint">Sol Tık: Koy • Shift+Tık: Sil • R: Döndür • Ctrl+Z: Geri Al • Sağ Tık: Kamera • ‹ › Kaydır</div>
       </div>
     `;
   }
@@ -1393,7 +1409,27 @@ export class HudController {
       this.game.house.setTool(this.houseAsset, this.houseColor, this.houseDelete);
       this.render();
     });
-    q('btn-house-party')?.addEventListener('click', () => this.game.loadHousePartyPreset());
+    this.root.querySelectorAll('[data-house-preset]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const pid = (el as HTMLElement).dataset.housePreset as HousePresetId;
+        this.game.loadHousePreset(pid);
+      });
+    });
+    const catRow = q('editor-catalog-row');
+    if (catRow) {
+      q('btn-cat-left')?.addEventListener('click', () => catRow.scrollBy({ left: -240, behavior: 'smooth' }));
+      q('btn-cat-right')?.addEventListener('click', () => catRow.scrollBy({ left: 240, behavior: 'smooth' }));
+      catRow.addEventListener(
+        'wheel',
+        (e) => {
+          if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+            e.preventDefault();
+            catRow.scrollLeft += e.deltaY;
+          }
+        },
+        { passive: false }
+      );
+    }
     q('btn-house-reset')?.addEventListener('click', () => this.game.resetHouse());
 
     // Parkour Builder Toolbar

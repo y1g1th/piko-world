@@ -103,6 +103,74 @@ class SoundEngine {
     this.playTone(392, 0.22, 'sawtooth', 0.08, undefined, 0.22);
     this.playTone(493.88, 0.22, 'sawtooth', 0.07, undefined, 0.22);
   }
+
+  click() {
+    this.playTone(760, 0.05, 'triangle', 0.11, 520);
+  }
+
+  private chordIdx = 0;
+  guitarChord() {
+    const chords = [
+      [261.63, 329.63, 392.0, 523.25], // C
+      [196.0, 246.94, 293.66, 392.0],  // G
+      [220.0, 261.63, 329.63, 440.0],  // Am
+      [174.61, 220.0, 261.63, 349.23]  // F
+    ];
+    const notes = chords[this.chordIdx++ % chords.length];
+    notes.forEach((freq, i) => {
+      this.playTone(freq, 0.42, 'triangle', 0.11, freq * 0.995, i * 0.045);
+    });
+  }
+
+  whistle() {
+    this.playTone(2300, 0.11, 'sine', 0.1, 2750, 0);
+    this.playTone(2650, 0.12, 'sine', 0.1, 2350, 0.1);
+    this.playTone(2450, 0.18, 'sine', 0.11, 2850, 0.2);
+  }
+
+  siren() {
+    this.playTone(620, 0.35, 'sawtooth', 0.07, 940, 0);
+    this.playTone(940, 0.35, 'sawtooth', 0.07, 620, 0.35);
+    this.playTone(620, 0.35, 'sawtooth', 0.07, 940, 0.7);
+  }
+
+  bellDing() {
+    this.playTone(1318.5, 0.35, 'sine', 0.15);
+    this.playTone(2637.0, 0.22, 'sine', 0.07);
+  }
+
+  ovenSizzle() {
+    this.playTone(420, 0.16, 'triangle', 0.12, 680, 0);
+    this.playTone(680, 0.22, 'sine', 0.14, 960, 0.16);
+  }
+
+  xrayScan() {
+    this.playTone(260, 0.25, 'sine', 0.1, 680, 0);
+    this.playTone(680, 0.25, 'sine', 0.1, 260, 0.26);
+    this.playTone(180, 0.09, 'triangle', 0.14, 140, 0.55);
+    this.playTone(180, 0.09, 'triangle', 0.14, 140, 0.72);
+  }
+
+  cameraShutter() {
+    this.playTone(1200, 0.05, 'square', 0.09, 320, 0);
+    this.playTone(880, 0.08, 'triangle', 0.1, 1320, 0.08);
+  }
+
+  jailClang() {
+    this.playTone(190, 0.22, 'square', 0.09, 120, 0);
+    this.playTone(510, 0.14, 'triangle', 0.08, 320, 0.02);
+  }
+
+  healChime() {
+    this.playTone(523.25, 0.15, 'sine', 0.13, undefined, 0);
+    this.playTone(659.25, 0.15, 'sine', 0.13, undefined, 0.08);
+    this.playTone(1046.5, 0.28, 'sine', 0.14, undefined, 0.16);
+  }
+
+  munch() {
+    this.playTone(280, 0.08, 'triangle', 0.13, 180, 0);
+    this.playTone(340, 0.09, 'triangle', 0.13, 220, 0.11);
+  }
 }
 
 export const sound = new SoundEngine();

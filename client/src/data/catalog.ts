@@ -1,4 +1,4 @@
-import type { BackId, FurnitureId, HatId, ParkourBlockType, PetSpecies, VehicleId } from '../../../shared/types';
+import type { BackId, FurnitureId, HatId, HeldItemId, ParkourBlockType, PetSpecies, VehicleId } from '../../../shared/types';
 
 export interface CatalogItem<T extends string> {
   id: T;
@@ -21,6 +21,17 @@ export const BACK_CATALOG: CatalogItem<BackId>[] = [
   { id: 'backpack', label: 'Okul Çantası', icon: '🎒', cost: 0 },
   { id: 'wings', label: 'Peri Kanadı', icon: '🧚', cost: 0 },
   { id: 'jetpack', label: 'Roket Çanta', icon: '🚀', cost: 45 }
+];
+
+export const RP_ITEM_CATALOG: { id: HeldItemId; label: string; icon: string; actionLabel: string }[] = [
+  { id: 'none', label: 'Boş El', icon: '✋', actionLabel: '' },
+  { id: 'flashlight', label: 'El Feneri', icon: '🔦', actionLabel: 'Işığı Aç/Kapa' },
+  { id: 'pizza', label: 'Pizza Kutusu', icon: '🍕', actionLabel: 'Dilim Ye & Paylaş' },
+  { id: 'skateboard', label: 'Kaykay', icon: '🛹', actionLabel: '360° Ollie!' },
+  { id: 'guitar', label: 'Gitar', icon: '🎸', actionLabel: 'Müzik Çal!' },
+  { id: 'medkit', label: 'İlk Yardım', icon: '🩺', actionLabel: 'İyileştir!' },
+  { id: 'whistle', label: 'Polis Düdüğü', icon: '🚨', actionLabel: 'Düdük Çal!' },
+  { id: 'icecream', label: 'Dondurma', icon: '🍦', actionLabel: 'Yala & Hızlan!' }
 ];
 
 export const VEHICLE_CATALOG: { id: VehicleId; label: string; icon: string; speed: number; cost: number; color: string }[] = [

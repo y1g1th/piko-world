@@ -3,6 +3,7 @@ export type GameMode = 'plaza' | 'house_edit' | 'parkour_play' | 'parkour_build'
 export type HatId = 'none' | 'crown' | 'cat_ears' | 'astro' | 'cap' | 'wizard';
 export type BackId = 'none' | 'wings' | 'jetpack' | 'backpack';
 export type VehicleId = 'none' | 'sport' | 'police' | 'suv' | 'scooter';
+export type HeldItemId = 'none' | 'flashlight' | 'pizza' | 'skateboard' | 'guitar' | 'medkit' | 'whistle' | 'icecream';
 export type PetSpecies = 'cat' | 'dog' | 'dragon' | 'bunny';
 export type EmoteType = 'none' | 'wave' | 'dance' | 'cheer' | 'heart';
 
@@ -15,6 +16,8 @@ export interface AvatarConfig {
   hat: HatId;
   back: BackId;
   vehicle?: VehicleId;
+  heldItem?: HeldItemId;
+  flashlightOn?: boolean;
 }
 
 export interface PetConfig {
@@ -99,7 +102,9 @@ export const DEFAULT_AVATAR: AvatarConfig = {
   hairColor: '#5C3D2E',
   hat: 'cap',
   back: 'backpack',
-  vehicle: 'none'
+  vehicle: 'none',
+  heldItem: 'none',
+  flashlightOn: false
 };
 
 export const DEFAULT_PET: PetConfig = {

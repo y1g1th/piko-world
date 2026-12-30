@@ -6,12 +6,16 @@ import {
   type AvatarConfig,
   type EmoteType,
   type GameMode,
+  type HeldItemId,
   type PetConfig,
   type VehicleId
 } from '../../../shared/types';
 import { AvatarMesh } from './avatar';
 import { PetCompanion } from './pet';
 import { VehicleMesh } from './vehicle';
+import { AtmosphereSystem, type TimePreset } from './atmosphere';
+import { getTownTextures } from './textures';
+import type { InteractableStation } from './interiors';
 import {
   BANK_POS,
   HOME_CENTER,
@@ -56,6 +60,12 @@ export interface GameStateSnapshot {
   avatar: AvatarConfig;
   pet: PetConfig;
   vehicle: VehicleId;
+  heldItem: HeldItemId;
+  flashlightOn: boolean;
+  timePreset: TimePreset;
+  autoCycle: boolean;
+  activeBuildingName: string;
+  nearestStation: { id: string; icon: string; label: string } | null;
   online: boolean;
   playerCount: number;
   parkourTime: number;
@@ -76,6 +86,7 @@ export class PikoGame {
   public house = new HouseSystem();
   public parkour = new ParkourSystem();
   public net = new MultiplayerClient();
+  public atmosphere: AtmosphereSystem;
 
   public mode: GameMode = 'plaza';
   public stars = 60;
@@ -85,8 +96,14 @@ export class PikoGame {
   public petConfig: PetConfig;
   public playerAvatar: AvatarMesh;
   public playerPet: PetCompanion;
-  public playerVehicle = new VehicleMesh();
+  public playerVehicle = new VehicleMesh(true);
   public currentVehicle: VehicleId = 'none';
+  public speedBoostUntil = 0;
+  public jumpBoostUntil = 0;
+  private nearestStation: InteractableStation | null = null;
+  private lastStationId = '';
+  private lastBuildingName = '';
+  private lastPresetSent: TimePreset = 'day';
 
   private remotePlayers = new Map<string, RemoteEntity>();
   private particles: Particle[] = [];
@@ -102,7 +119,7 @@ export class PikoGame {
   // Camera orbit
   private camYaw = 0;
   private camPitch = 0.42;
-  private camDist = 11;
+  private camDist = 12.5;
   private draggingCam = false;
   private lastMouse = { x: 0, y: 0 };
   private portalCooldown = 0;
@@ -145,7 +162,7 @@ export class PikoGame {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.container.appendChild(this.renderer.domElement);
 
-    this.setupLighting();
+    this.atmosphere = new AtmosphereSystem(this.scene);
 
     // Add world systems
     this.scene.add(this.world.group);
@@ -153,7 +170,7 @@ export class PikoGame {
     this.scene.add(this.parkour.group);
 
     // Local player, vehicle & pet
-    this.playerAvatar = new AvatarMesh(this.avatarConfig);
+    this.playerAvatar = new AvatarMesh(this.avatarConfig, true);
     this.playerAvatar.root.position.copy(this.playerPos);
     this.scene.add(this.playerAvatar.root);
 
@@ -168,25 +185,6 @@ export class PikoGame {
     this.connectMultiplayer();
     this.emitState();
     this.animate();
-  }
-
-  private setupLighting() {
-    // Soft pastel hemisphere light (warm sky + mint bounce)
-    const hemi = new THREE.HemisphereLight('#fffdf5', '#8fd9a8', 1.15);
-    this.scene.add(hemi);
-
-    const sun = new THREE.DirectionalLight('#fff5dc', 1.35);
-    sun.position.set(28, 45, 22);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
-    sun.shadow.camera.near = 5;
-    sun.shadow.camera.far = 140;
-    const d = 48;
-    sun.shadow.camera.left = -d;
-    sun.shadow.camera.right = d;
-    sun.shadow.camera.top = d;
-    sun.shadow.camera.bottom = -d;
-    this.scene.add(sun);
   }
 
   private loadProfile() {
@@ -335,6 +333,10 @@ export class PikoGame {
         this.triggerJump();
       } else if (k === 'KeyH' && this.currentVehicle !== 'none') {
         this.honkHorn();
+      } else if (k === 'KeyE' && this.mode === 'plaza') {
+        this.interactNearestStation();
+      } else if (k === 'KeyF' && (this.mode === 'plaza' || this.mode === 'parkour_play')) {
+        this.useHeldItem();
       } else if (k === 'KeyR' && this.mode === 'house_edit') {
         this.house.rotatePreview();
         sound.placeBlock();
@@ -411,10 +413,15 @@ export class PikoGame {
 
   public triggerJump() {
     if (this.grounded) {
-      this.playerVelY = 10.6;
+      const jumpPower = performance.now() < this.jumpBoostUntil ? 13.8 : 10.6;
+      this.playerVelY = jumpPower;
       this.grounded = false;
       sound.jump();
       this.playerPet.celebrateHop();
+      if (this.avatarConfig.heldItem === 'skateboard') {
+        this.playerAvatar.triggerKickflip();
+        this.spawnBurst(this.playerPos.clone(), '#ff5d9e', 10, true);
+      }
     }
   }
 
@@ -483,6 +490,153 @@ export class PikoGame {
     this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.2, 0)), '#ffd23f', 8);
   }
 
+  public setTimePreset(preset: TimePreset) {
+    this.atmosphere.setPreset(preset);
+    const labels: Record<TimePreset, string> = {
+      day: '☀️ Güneşli Sabah!',
+      sunset: '🌅 Altın Gün Batımı! Sokak lambaları yanıyor...',
+      night: '🌙 Yıldızlı Gece! Fenerini (F) ve araç farlarını dene!'
+    };
+    this.notify(labels[preset]);
+    this.emitState();
+  }
+
+  public toggleAutoTime() {
+    this.atmosphere.toggleAutoCycle();
+    this.notify(this.atmosphere.autoCycle ? '⏯️ Otomatik Gece/Gündüz döngüsü açık.' : '⏸️ Zaman sabitlendi.');
+    this.emitState();
+  }
+
+  public equipItem(item: HeldItemId) {
+    const isFlash = item === 'flashlight';
+    this.avatarConfig = {
+      ...this.avatarConfig,
+      heldItem: item,
+      flashlightOn: isFlash ? true : false
+    };
+    if (item === 'skateboard' && this.currentVehicle !== 'none') {
+      this.setVehicle('none', true);
+    }
+    this.playerAvatar.rebuild(this.avatarConfig);
+    this.saveProfile();
+    this.net.sendAvatar(this.avatarConfig);
+    sound.click();
+    if (item !== 'none') {
+      this.notify(`🎒 Eşya alındı! Kullanmak için [F] tuşuna veya aşağıdaki butona bas!`);
+    }
+    this.emitState();
+  }
+
+  public useHeldItem() {
+    const item = this.avatarConfig.heldItem || 'none';
+    if (item === 'none') return;
+
+    if (item === 'flashlight') {
+      const next = !this.avatarConfig.flashlightOn;
+      this.avatarConfig.flashlightOn = next;
+      this.playerAvatar.setFlashlightState(next);
+      this.net.sendAvatar(this.avatarConfig);
+      sound.click();
+      this.notify(next ? '🔦 El Feneri AÇIK!' : '🔦 El Feneri kapalı.');
+      this.emitState();
+    } else if (item === 'pizza') {
+      sound.munch();
+      this.playerAvatar.showChat('🍕 Mmm! Sıcacık nefis pizza!');
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.5, 0)), '#ff8c42', 14);
+    } else if (item === 'skateboard') {
+      this.triggerJump();
+      this.playerAvatar.triggerKickflip();
+      this.playerAvatar.showChat('🛹 360° Kickflip Ollie!');
+    } else if (item === 'guitar') {
+      sound.guitarChord();
+      this.playerAvatar.playEmote('dance', 2.4);
+      this.playerAvatar.showChat('🎸 🎵 Rock & Roll zamanı!');
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.8, 0)), '#9b6bff', 16, true);
+      this.world.reactNpcs(this.playerPos, 'guitar');
+    } else if (item === 'medkit') {
+      sound.healChime();
+      this.jumpBoostUntil = performance.now() + 10000;
+      this.playerAvatar.showChat('🩺 İlk yardım! Süper zıplama enerjisi!');
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.5, 0)), '#4cd97b', 18);
+      this.world.reactNpcs(this.playerPos, 'medkit');
+    } else if (item === 'whistle') {
+      sound.whistle();
+      this.playerAvatar.showChat('🚨 FİİÜÜT! Herkes dursun!');
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.0, 0)), '#3b82f6', 14);
+      this.world.reactNpcs(this.playerPos, 'whistle');
+    } else if (item === 'icecream') {
+      sound.munch();
+      this.speedBoostUntil = performance.now() + 10000;
+      this.playerAvatar.showChat('🍦 Ohh buz gibi! Süper hız!');
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0)), '#ff7aa2', 16, true);
+    }
+  }
+
+  public interactNearestStation() {
+    const st = this.nearestStation;
+    if (!st) return;
+
+    if (st.id === 'hosp_xray') {
+      sound.xrayScan();
+      this.world.interiors.triggerXrayFx();
+      this.playerAvatar.showChat('🦴 Röntgen tamam! %100 süper sağlıklı!');
+      this.spawnBurst(st.pos.clone().add(new THREE.Vector3(0, 1.6, 0)), '#22d3ee', 20);
+      this.notify('🦴 Röntgen taraması yapıldı — kalp atışları mükemmel!');
+    } else if (st.id === 'hosp_bed') {
+      sound.healChime();
+      this.jumpBoostUntil = performance.now() + 12000;
+      this.addStars(5);
+      this.playerAvatar.playEmote('cheer', 2.0);
+      this.playerAvatar.showChat('💚 Harika hissediyorum!');
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0)), '#4cd97b', 22);
+      this.notify('🛏️ Dinlendin ve iyileştin! (+5 ⭐ + Zıplama Enerjisi)');
+    } else if (st.id === 'hosp_bell') {
+      sound.bellDing();
+      this.world.interiors.triggerHospitalAlarm();
+      this.playerAvatar.showChat('🚨 Doktor acil servise bekleniyor!');
+      this.notify('🚨 Acil durum ışığı yandı!');
+    } else if (st.id === 'pol_mugshot') {
+      sound.cameraShutter();
+      const funnyCrimes = [
+        '📸 SUÇ: ÇOK FAZLA PİZZA YEMEK!',
+        '📸 SUÇ: HIZLI KAYKAY SÜRMEK!',
+        '📸 SUÇ: ÇOK TATLI PET SAHİPLENMEK!',
+        '📸 SUÇ: MEYDANDA GECE DANSI!'
+      ];
+      const msg = funnyCrimes[Math.floor(Math.random() * funnyCrimes.length)];
+      this.playerAvatar.showChat(msg);
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.0, 0)), '#ffffff', 22);
+      this.notify(`📸 Flaş patladı! ${msg}`);
+    } else if (st.id === 'pol_jail') {
+      sound.jailClang();
+      const open = this.world.interiors.toggleJailGate();
+      this.notify(open ? '🔓 Hücre kapısı AÇILDI! İçeride gizli kaçış trambolini var!' : '🔒 Hücre kapısı kilitlendi!');
+    } else if (st.id === 'pol_siren') {
+      sound.siren();
+      this.world.interiors.triggerPoliceSiren();
+      this.playerAvatar.showChat('🚓 Kasaba alarmı aktif!');
+      this.notify('🚨 Polis Merkezi çatı sirenleri çalışıyor!');
+    } else if (st.id === 'piz_oven') {
+      sound.ovenSizzle();
+      this.addStars(5);
+      this.equipItem('pizza');
+      this.spawnBurst(st.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), '#ff8c42', 20);
+      this.notify('🍕 Taş fırından sıcacık pizza eline geldi! (+5 ⭐)');
+    } else if (st.id === 'piz_icecream') {
+      sound.star();
+      this.speedBoostUntil = performance.now() + 10000;
+      this.equipItem('icecream');
+      this.spawnBurst(st.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), '#ff7aa2', 20, true);
+      this.notify('🍦 Dondurma & Milkshake alındı! 10 sn hızlandın!');
+    } else if (st.id === 'piz_bell') {
+      sound.bellDing();
+      this.addStars(5);
+      this.spawnBurst(st.pos.clone().add(new THREE.Vector3(0, 1.5, 0)), '#ffd23f', 24, true);
+      this.playerAvatar.showChat('🔔 Ding! Sipariş hazır!');
+      this.notify('🔔 Ding! Müşteri çok memnun! (+5 ⭐)');
+    }
+  }
+
   public teleportToPlace(place: 'square' | 'house' | 'hospital' | 'police' | 'school' | 'pizza' | 'bank' | 'petpark' | 'parkour') {
     if (place === 'parkour') {
       this.setMode('parkour_play');
@@ -493,10 +647,10 @@ export class PikoGame {
     const map: Record<string, { pos: THREE.Vector3; msg: string }> = {
       square: { pos: new THREE.Vector3(TOWN_CENTER.x, 0.16, 11), msg: '⛲ Kasaba Meydanına ışınlandın!' },
       house: { pos: new THREE.Vector3(HOME_CENTER.x + 8, 0.16, HOME_CENTER.z), msg: '🏠 Modern Villanın önündesin!' },
-      hospital: { pos: new THREE.Vector3(HOSPITAL_POS.x, 0.16, HOSPITAL_POS.z + 11), msg: '🏥 Hastane önündesin!' },
-      police: { pos: new THREE.Vector3(POLICE_POS.x, 0.16, POLICE_POS.z + 11), msg: '🚓 Polis Merkezi önündesin!' },
+      hospital: { pos: new THREE.Vector3(HOSPITAL_POS.x, 0.16, HOSPITAL_POS.z + 8.5), msg: '🏥 Hastane kapısındasın — içeri yürü!' },
+      police: { pos: new THREE.Vector3(POLICE_POS.x, 0.16, POLICE_POS.z + 8.5), msg: '🚓 Polis Merkezi kapısındasın — içeri yürü!' },
       school: { pos: new THREE.Vector3(SCHOOL_POS.x, 0.16, SCHOOL_POS.z + 13), msg: '🏫 Piko Okulu önündesin!' },
-      pizza: { pos: new THREE.Vector3(PIZZA_POS.x, 0.16, PIZZA_POS.z - 10), msg: '🍕 Pizza & Dondurma Kafesindesin!' },
+      pizza: { pos: new THREE.Vector3(PIZZA_POS.x, 0.16, PIZZA_POS.z - 8.5), msg: '🍕 Pizza & Kafe kapısındasın — içeri yürü!' },
       bank: { pos: new THREE.Vector3(BANK_POS.x, 0.16, BANK_POS.z - 10), msg: '🏦 Şehir Bankası önündesin!' },
       petpark: { pos: new THREE.Vector3(PET_PARK_CENTER.x, 0.16, PET_PARK_CENTER.z - 5), msg: '🐾 Pati Parkındasın!' }
     };
@@ -621,6 +775,14 @@ export class PikoGame {
       avatar: { ...this.avatarConfig },
       pet: { ...this.petConfig },
       vehicle: this.currentVehicle,
+      heldItem: this.avatarConfig.heldItem || 'none',
+      flashlightOn: Boolean(this.avatarConfig.flashlightOn),
+      timePreset: this.atmosphere.getCurrentPreset(),
+      autoCycle: this.atmosphere.autoCycle,
+      activeBuildingName: this.world.interiors.activeBuildingName,
+      nearestStation: this.nearestStation
+        ? { id: this.nearestStation.id, icon: this.nearestStation.icon, label: this.nearestStation.label }
+        : null,
       online: this.net.connected,
       playerCount: this.net.playerCount,
       parkourTime: this.parkour.elapsedSec,
@@ -655,7 +817,13 @@ export class PikoGame {
       const worldZ = -moveX * sin + moveZ * cos;
 
       const vMeta = VEHICLE_CATALOG.find((x) => x.id === this.currentVehicle);
-      const speed = this.mode === 'plaza' && vMeta ? vMeta.speed : 8.6;
+      let speed = this.mode === 'plaza' && vMeta ? vMeta.speed : 8.6;
+      if (this.currentVehicle === 'none' && this.avatarConfig.heldItem === 'skateboard') {
+        speed = 13.4;
+      }
+      if (performance.now() < this.speedBoostUntil) {
+        speed *= 1.25;
+      }
       this.playerPos.x += worldX * speed * dt;
       this.playerPos.z += worldZ * speed * dt;
       this.playerRotY = Math.atan2(worldX, worldZ);
@@ -670,10 +838,23 @@ export class PikoGame {
       this.playerPos.x = Math.max(-68, Math.min(68, this.playerPos.x));
       this.playerPos.z = Math.max(-62, Math.min(62, this.playerPos.z));
 
+      // Resolve Walk-In Building Wall Collisions smoothly!
+      this.world.interiors.resolveWallCollisions(this.playerPos, this.currentVehicle === 'none' ? 0.55 : 1.35);
+
       if (this.playerPos.y <= 0.14) {
         this.playerPos.y = 0.14;
         this.playerVelY = 0;
         this.grounded = true;
+      }
+
+      // Check Police Jail Secret Escape Trampoline!
+      const jt = this.world.interiors.jailTrampolinePos;
+      if (jt && Math.hypot(this.playerPos.x - jt.x, this.playerPos.z - jt.z) < 1.1 && this.playerPos.y < 0.9 && this.playerVelY <= 0) {
+        this.playerVelY = 16.5;
+        this.grounded = false;
+        sound.trampoline();
+        this.spawnBurst(jt, '#4cd97b', 16);
+        this.notify('🤸 Gizli kaçış tramboliniyle fırladın!');
       }
 
       // Check Musical Fountain Pads
@@ -778,18 +959,25 @@ export class PikoGame {
 
   private updateCamera() {
     let focus = this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0));
+    let targetDist = this.camDist;
+    let targetPitch = this.camPitch;
+
     if (this.mode === 'house_edit') {
       focus = HOME_CENTER.clone().add(new THREE.Vector3(0, 0.8, 0));
     } else if (this.mode === 'parkour_build') {
       focus = new THREE.Vector3(PARKOUR_ORIGIN.x, PARKOUR_ORIGIN.y + this.parkour.buildY, PARKOUR_ORIGIN.z - 16);
+    } else if (this.mode === 'plaza' && this.world.interiors.activeBuildingId) {
+      // Smooth cozy interior camera framing!
+      targetDist = Math.min(this.camDist, 8.2);
+      targetPitch = Math.max(this.camPitch, 0.62);
     }
 
-    const horiz = Math.cos(this.camPitch) * this.camDist;
+    const horiz = Math.cos(targetPitch) * targetDist;
     const camX = focus.x + Math.sin(this.camYaw) * horiz;
-    const camY = focus.y + Math.sin(this.camPitch) * this.camDist;
+    const camY = focus.y + Math.sin(targetPitch) * targetDist;
     const camZ = focus.z + Math.cos(this.camYaw) * horiz;
 
-    this.camera.position.lerp(new THREE.Vector3(camX, camY, camZ), 0.14);
+    this.camera.position.lerp(new THREE.Vector3(camX, camY, camZ), 0.12);
     this.camera.lookAt(focus);
   }
 
@@ -813,9 +1001,33 @@ export class PikoGame {
     requestAnimationFrame(this.animate);
     const dt = Math.min(0.05, this.clock.getDelta());
 
-    this.world.update(dt);
+    const tex = getTownTextures();
+    this.atmosphere.update(
+      dt,
+      this.playerPos,
+      this.world.streetLamps,
+      tex.windowMat,
+      Boolean(this.world.interiors.activeBuildingId)
+    );
+    const nf = this.atmosphere.nightFactor;
+
+    this.world.update(dt, this.playerPos, nf);
     this.parkour.update(dt);
     this.updatePlayerMovement(dt);
+    this.playerVehicle.setNightFactor(nf);
+
+    // Track nearest interior interactable & building transitions for reactive HUD prompts
+    const st = this.mode === 'plaza' ? this.world.interiors.getNearestInteractable(this.playerPos) : null;
+    this.nearestStation = st;
+    const stId = st ? st.id : '';
+    const bName = this.world.interiors.activeBuildingName;
+    const curPreset = this.atmosphere.getCurrentPreset();
+    if (stId !== this.lastStationId || bName !== this.lastBuildingName || curPreset !== this.lastPresetSent) {
+      this.lastStationId = stId;
+      this.lastBuildingName = bName;
+      this.lastPresetSent = curPreset;
+      this.emitState();
+    }
 
     // Update remote multiplayer players smoothly
     for (const ent of this.remotePlayers.values()) {
@@ -825,6 +1037,7 @@ export class PikoGame {
       ent.avatar.update(dt, ent.isMoving, ent.isJumping, rInCar);
       ent.vehicle.root.position.copy(ent.avatar.root.position);
       ent.vehicle.root.rotation.y = ent.targetRotY;
+      ent.vehicle.setNightFactor(nf);
       ent.vehicle.update(dt, ent.isMoving);
       ent.pet.update(dt, ent.avatar.root.position);
     }

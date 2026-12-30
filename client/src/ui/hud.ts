@@ -5,14 +5,22 @@ import {
   HAT_CATALOG,
   PARKOUR_BLOCK_CATALOG,
   PET_CATALOG,
+  RP_ITEM_CATALOG,
   SKIN_SWATCHES,
   VEHICLE_CATALOG
 } from '../data/catalog';
-import { SAFE_CHAT_PHRASES, type EmoteType, type FurnitureId, type ParkourBlockType, type VehicleId } from '../../../shared/types';
+import {
+  SAFE_CHAT_PHRASES,
+  type EmoteType,
+  type FurnitureId,
+  type HeldItemId,
+  type ParkourBlockType,
+  type VehicleId
+} from '../../../shared/types';
 import type { GameStateSnapshot, PikoGame } from '../engine/game';
 import { sound } from '../audio/sound';
 
-type ActiveModal = 'none' | 'wardrobe' | 'pet' | 'share' | 'vehicles' | 'map';
+type ActiveModal = 'none' | 'wardrobe' | 'pet' | 'share' | 'vehicles' | 'map' | 'bag';
 
 export class HudController {
   private root: HTMLElement;
@@ -70,6 +78,8 @@ export class HudController {
     if (!this.state) return;
     const s = this.state;
 
+    const activeItemMeta = RP_ITEM_CATALOG.find((x) => x.id === s.heldItem);
+
     this.root.innerHTML = `
       <div class="top-bar">
         <div class="top-left">
@@ -78,8 +88,15 @@ export class HudController {
             <span class="status-dot ${s.online ? '' : 'offline'}"></span>
             <span>${s.online ? `Canlı Kasaba (${s.playerCount})` : 'Keşif Modu'}</span>
           </div>
+          ${s.activeBuildingName ? `<div class="pill-card interior-pill">${s.activeBuildingName}</div>` : ''}
         </div>
         <div class="top-right">
+          <div class="pill-card time-pill">
+            <button class="time-btn ${s.timePreset === 'day' ? 'active' : ''}" id="btn-time-day" title="Gündüz">☀️</button>
+            <button class="time-btn ${s.timePreset === 'sunset' ? 'active' : ''}" id="btn-time-sunset" title="Gün Batımı">🌅</button>
+            <button class="time-btn ${s.timePreset === 'night' ? 'active' : ''}" id="btn-time-night" title="Yıldızlı Gece">🌙</button>
+            <button class="time-btn ${s.autoCycle ? 'active' : ''}" id="btn-time-auto" title="Otomatik Döngü">⏯️</button>
+          </div>
           <div class="pill-card star-pill">⭐ <span id="star-count">${s.stars}</span></div>
           <button class="btn-toy btn-white" id="btn-mute" style="padding:7px 12px;font-size:14px">${sound.muted ? '🔇' : '🔊'}</button>
         </div>
@@ -92,6 +109,9 @@ export class HudController {
 
       <!-- Brookhaven Minimalist Right-Side Icon Sidebar -->
       <div class="brookhaven-sidebar">
+        <button class="bh-icon-btn ${this.modal === 'bag' || s.heldItem !== 'none' ? 'active' : ''}" id="nav-bag" title="RP Eşya Çantası">
+          <span class="bh-ic">🎒</span><span class="bh-lbl">Çanta</span>
+        </button>
         <button class="bh-icon-btn ${this.modal === 'vehicles' || s.vehicle !== 'none' ? 'active' : ''}" id="nav-vehicles" title="Araçlar">
           <span class="bh-ic">🚗</span><span class="bh-lbl">Araçlar</span>
         </button>
@@ -127,10 +147,19 @@ export class HudController {
             : s.mode === 'parkour_build'
               ? '<b>Sol Tık:</b> Blok Koy • <b>Shift+Tık:</b> Sil • <b>Q/E:</b> Yükseklik • <b>Sağ Tık:</b> Kamera'
               : s.vehicle !== 'none'
-                ? '<b>WASD / Oklar:</b> Sür • <b>H:</b> Korna • <b>Boşluk:</b> Zıpla • <b>Sürükle:</b> Kamera'
-                : '<b>WASD / Oklar:</b> Yürü • <b>Boşluk:</b> Zıpla • <b>Sürükle:</b> Kamera'
+                ? '<b>WASD:</b> Sür • <b>H:</b> Korna'
+                : '<b>WASD:</b> Yürü • <b>Boşluk:</b> Zıpla • <b>E:</b> Etkileşim • <b>F:</b> Eşya'
         }
       </div>
+
+      ${
+        s.nearestStation && s.mode === 'plaza'
+          ? `<button class="interact-prompt" id="btn-interact-station">
+              <span class="key-badge">E</span>
+              <span>${s.nearestStation.icon} ${s.nearestStation.label}</span>
+            </button>`
+          : ''
+      }
 
       ${
         s.mode === 'plaza' && s.vehicle !== 'none'
@@ -140,7 +169,15 @@ export class HudController {
           <button class="btn-toy btn-yellow" style="padding:6px 12px;font-size:13px" id="btn-horn">📯 Korna (H)</button>
           <button class="btn-toy btn-pink" style="padding:6px 12px;font-size:13px" id="btn-exit-car">🚶 İn</button>
         </div>`
-          : ''
+          : activeItemMeta && activeItemMeta.id !== 'none' && (s.mode === 'plaza' || s.mode === 'parkour_play')
+            ? `
+        <div class="driving-dock item-dock">
+          <button class="btn-toy btn-green" style="padding:7px 14px;font-size:14px" id="btn-use-item">
+            ${activeItemMeta.icon} ${activeItemMeta.actionLabel} (F)
+          </button>
+          <button class="btn-toy btn-white" style="padding:6px 11px;font-size:13px" id="btn-drop-item">✋ Bırak</button>
+        </div>`
+            : ''
       }
 
       ${
@@ -276,6 +313,27 @@ export class HudController {
   }
 
   private renderModal(s: GameStateSnapshot): string {
+    if (this.modal === 'bag') {
+      return `
+        <div class="modal-backdrop" id="modal-backdrop">
+          <div class="modal-card">
+            <div class="panel-header">
+              <h3 class="panel-title">🎒 Brookhaven RP Eşya Çantası</h3>
+              <button class="close-btn" id="btn-close-modal">✕</button>
+            </div>
+            <label class="section-label">Eline almak istediğin eşyayı seç — [F] tuşuyla kullan! (Hepsi Ücretsiz!)</label>
+            <div class="option-grid">
+              ${RP_ITEM_CATALOG.map(
+                (it) => `<button class="option-card ${s.heldItem === it.id ? 'selected' : ''}" data-rp-item="${it.id}">
+                  <span class="icon">${it.icon}</span>${it.label}
+                </button>`
+              ).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
     if (this.modal === 'vehicles') {
       return `
         <div class="modal-backdrop" id="modal-backdrop">
@@ -446,6 +504,28 @@ export class HudController {
     q('btn-mute')?.addEventListener('click', () => {
       sound.muted = !sound.muted;
       this.render();
+    });
+
+    q('btn-time-day')?.addEventListener('click', () => this.game.setTimePreset('day'));
+    q('btn-time-sunset')?.addEventListener('click', () => this.game.setTimePreset('sunset'));
+    q('btn-time-night')?.addEventListener('click', () => this.game.setTimePreset('night'));
+    q('btn-time-auto')?.addEventListener('click', () => this.game.toggleAutoTime());
+
+    q('nav-bag')?.addEventListener('click', () => {
+      this.modal = this.modal === 'bag' ? 'none' : 'bag';
+      this.chatOpen = false;
+      this.render();
+    });
+    q('btn-interact-station')?.addEventListener('click', () => this.game.interactNearestStation());
+    q('btn-use-item')?.addEventListener('click', () => this.game.useHeldItem());
+    q('btn-drop-item')?.addEventListener('click', () => this.game.equipItem('none'));
+
+    this.root.querySelectorAll('[data-rp-item]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const itemId = (el as HTMLElement).dataset.rpItem as HeldItemId;
+        this.modal = 'none';
+        this.game.equipItem(itemId);
+      });
     });
 
     q('nav-vehicles')?.addEventListener('click', () => {

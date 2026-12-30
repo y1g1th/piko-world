@@ -6,8 +6,15 @@ export class VehicleMesh {
   private wheels: THREE.Mesh[] = [];
   private redLight: THREE.Mesh | null = null;
   private blueLight: THREE.Mesh | null = null;
+  private headCones: THREE.Mesh[] = [];
+  private headPointLight: THREE.PointLight | null = null;
+  private isLocal: boolean;
   private animTime = 0;
   public currentId: VehicleId = 'none';
+
+  constructor(isLocal = false) {
+    this.isLocal = isLocal;
+  }
 
   public setVehicle(id: VehicleId) {
     this.currentId = id;
@@ -15,6 +22,8 @@ export class VehicleMesh {
     this.wheels = [];
     this.redLight = null;
     this.blueLight = null;
+    this.headCones = [];
+    this.headPointLight = null;
 
     if (id === 'none') return;
 
@@ -143,15 +152,39 @@ export class VehicleMesh {
       this.root.add(this.blueLight);
     }
 
-    // Headlights & Taillights
+    // Headlights, Taillights & Volumetric Night Headlight Cones!
     for (const x of [-0.72, 0.72]) {
       const hl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.2, 0.08), headLightMat);
       hl.position.set(x, 0.66, 2.06);
       this.root.add(hl);
 
+      const beam = new THREE.Mesh(
+        new THREE.ConeGeometry(1.35, 6.2, 14, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: '#fff4cc',
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide
+        })
+      );
+      beam.rotation.x = -Math.PI / 2;
+      beam.position.set(x, 0.62, 5.15);
+      beam.visible = false;
+      this.headCones.push(beam);
+      this.root.add(beam);
+
       const tl = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.2, 0.08), tailLightMat);
       tl.position.set(x, 0.66, -2.06);
       this.root.add(tl);
+    }
+
+    if (this.isLocal) {
+      const pl = new THREE.PointLight('#fff4d6', 0, 18, 1.5);
+      pl.position.set(0, 1.2, 4.8);
+      this.headPointLight = pl;
+      this.root.add(pl);
     }
 
     // 4 Wheels
@@ -159,6 +192,17 @@ export class VehicleMesh {
     addWheel(1.08, 0.36, 1.25);
     addWheel(-1.08, 0.36, -1.25);
     addWheel(1.08, 0.36, -1.25);
+  }
+
+  public setNightFactor(nightFactor: number) {
+    const strength = Math.max(0, Math.min(1, (nightFactor - 0.2) * 1.4));
+    for (const c of this.headCones) {
+      c.visible = strength > 0.04;
+      (c.material as THREE.MeshBasicMaterial).opacity = strength * 0.24;
+    }
+    if (this.headPointLight) {
+      this.headPointLight.intensity = strength * 3.0;
+    }
   }
 
   public update(dt: number, isMoving: boolean) {

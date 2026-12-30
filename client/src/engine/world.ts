@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { AvatarMesh } from './avatar';
+import { InteriorSystem } from './interiors';
+import { getTownTextures } from './textures';
+import type { StreetLampRef } from './atmosphere';
 import type { AvatarConfig } from '../../../shared/types';
 
 export interface FountainPad {
@@ -25,109 +28,132 @@ export interface NpcNeighbor {
   chatTimer: number;
 }
 
-// Brookhaven-style clean town landmarks
+interface TrafficLightRef {
+  red: THREE.MeshBasicMaterial;
+  yellow: THREE.MeshBasicMaterial;
+  green: THREE.MeshBasicMaterial;
+  phaseOffset: number;
+}
+
+// Brookhaven-style realistic town landmarks
 export const TOWN_CENTER = new THREE.Vector3(0, 0, 0);
 export const HOME_CENTER = new THREE.Vector3(-32, 0, 0);
 export const PORTAL_CENTER = new THREE.Vector3(31, 0, 0);
-export const PET_PARK_CENTER = new THREE.Vector3(31, 0, 22);
-export const HOSPITAL_POS = new THREE.Vector3(-22, 0, -28);
-export const POLICE_POS = new THREE.Vector3(22, 0, -28);
-export const SCHOOL_POS = new THREE.Vector3(0, 0, -34);
-export const PIZZA_POS = new THREE.Vector3(22, 0, 26);
-export const BANK_POS = new THREE.Vector3(-22, 0, 26);
+export const PET_PARK_CENTER = new THREE.Vector3(31, 0, 18);
+export const HOSPITAL_POS = new THREE.Vector3(-28, 0, -28);
+export const POLICE_POS = new THREE.Vector3(28, 0, -28);
+export const SCHOOL_POS = new THREE.Vector3(0, 0, -32);
+export const PIZZA_POS = new THREE.Vector3(28, 0, 28);
+export const BANK_POS = new THREE.Vector3(-28, 0, 28);
 
 export class PlazaWorld {
   public readonly group = new THREE.Group();
+  public readonly interiors = new InteriorSystem();
   public readonly fountainPads: FountainPad[] = [];
   public readonly stars: CollectibleStar[] = [];
   public readonly npcs: NpcNeighbor[] = [];
   public readonly clouds: THREE.Group[] = [];
+  public readonly streetLamps: StreetLampRef[] = [];
+  private readonly trafficLights: TrafficLightRef[] = [];
+
   public portalRing: THREE.Mesh | null = null;
   public fountainWater: THREE.Mesh | null = null;
 
   private animTime = 0;
 
   constructor() {
+    this.group.add(this.interiors.group);
     this.buildBrookhavenTerrainAndRoads();
     this.buildTownSquareFountain();
-    this.buildDowntownBuildings();
+    this.buildOuterTownBuildings();
     this.buildSuburbanVillaZone();
     this.buildParkAndUgcPortal();
-    this.buildStreetFurnitureAndTrees();
+    this.buildRealisticStreetDetails();
     this.buildClouds();
     this.buildPlazaStars();
     this.buildFriendlyNpcs();
   }
 
   private buildBrookhavenTerrainAndRoads() {
-    // Crisp bright Brookhaven suburban green lawn (clean flat town base)
-    const ground = new THREE.Mesh(
-      new THREE.BoxGeometry(170, 4, 170),
-      new THREE.MeshStandardMaterial({ color: '#6fd168', roughness: 0.9 })
-    );
+    const tex = getTownTextures();
+
+    // Lush Multi-Tone Textured Suburban Grass Terrain
+    const ground = new THREE.Mesh(new THREE.BoxGeometry(180, 4, 180), tex.grass);
     ground.position.y = -2;
     ground.receiveShadow = true;
     this.group.add(ground);
 
-    // Distant scenic green valley hills around Brookhaven town perimeter
-    const hillMat = new THREE.MeshStandardMaterial({ color: '#58b957', roughness: 0.95 });
-    for (let i = 0; i < 16; i++) {
-      const ang = (i / 16) * Math.PI * 2;
-      const dist = 84 + (i % 3) * 8;
-      const hill = new THREE.Mesh(new THREE.ConeGeometry(22 + (i % 3) * 6, 18 + (i % 4) * 5, 6), hillMat);
+    // Scenic Valley Mountains encircling the Brookhaven valley
+    const hillMat = new THREE.MeshStandardMaterial({ color: '#4d9c4b', roughness: 0.95 });
+    for (let i = 0; i < 18; i++) {
+      const ang = (i / 18) * Math.PI * 2;
+      const dist = 88 + (i % 3) * 9;
+      const hill = new THREE.Mesh(new THREE.ConeGeometry(24 + (i % 3) * 6, 20 + (i % 4) * 5, 7), hillMat);
       hill.position.set(Math.cos(ang) * dist, 7, Math.sin(ang) * dist);
       this.group.add(hill);
     }
 
-    // Concrete Sidewalks (Kaldırımlar) under streets
-    const sidewalkMat = new THREE.MeshStandardMaterial({ color: '#d7dde6', roughness: 0.8 });
-    const asphaltMat = new THREE.MeshStandardMaterial({ color: '#3b414c', roughness: 0.85 });
-    const yellowLineMat = new THREE.MeshBasicMaterial({ color: '#ffd23f' });
+    const curbMat = new THREE.MeshStandardMaterial({ color: '#9ca3af', roughness: 0.85 });
+    const yellowLineMat = new THREE.MeshBasicMaterial({ color: '#facc15' });
     const whiteLineMat = new THREE.MeshBasicMaterial({ color: '#f8fafc' });
 
-    // Main East-West Avenue (z = 14 and z = -14 loop around Town Square)
     const addRoadSegment = (x: number, z: number, w: number, l: number, horizontal: boolean) => {
-      const sw = new THREE.Mesh(new THREE.BoxGeometry(w + (horizontal ? 0 : 4.2), 0.14, l + (horizontal ? 4.2 : 0)), sidewalkMat);
+      // Textured Concrete Sidewalks with subtle curb edges
+      const sw = new THREE.Mesh(
+        new THREE.BoxGeometry(w + (horizontal ? 0 : 4.4), 0.14, l + (horizontal ? 4.4 : 0)),
+        tex.sidewalk
+      );
       sw.position.set(x, 0.05, z);
       sw.receiveShadow = true;
       this.group.add(sw);
 
-      const road = new THREE.Mesh(new THREE.BoxGeometry(w, 0.16, l), asphaltMat);
+      // Textured Weathered Asphalt Road
+      const road = new THREE.Mesh(new THREE.BoxGeometry(w, 0.16, l), tex.asphalt);
       road.position.set(x, 0.07, z);
       road.receiveShadow = true;
       this.group.add(road);
 
-      // Dashed yellow center lines
+      // Curb strips along edges
+      for (const side of [-1, 1]) {
+        const curb = new THREE.Mesh(
+          new THREE.BoxGeometry(horizontal ? w : 0.2, 0.19, horizontal ? 0.2 : l),
+          curbMat
+        );
+        curb.position.set(horizontal ? x : x + side * (w / 2 + 0.08), 0.08, horizontal ? z + side * (l / 2 + 0.08) : z);
+        this.group.add(curb);
+      }
+
+      // Dashed Yellow Center Stripes
       const span = horizontal ? w : l;
       const count = Math.floor(span / 4.2);
       for (let i = 0; i < count; i++) {
         const offset = -span / 2 + 2.1 + i * 4.2;
         const dash = new THREE.Mesh(
-          new THREE.BoxGeometry(horizontal ? 2.0 : 0.22, 0.02, horizontal ? 0.22 : 2.0),
+          new THREE.BoxGeometry(horizontal ? 2.1 : 0.22, 0.02, horizontal ? 0.22 : 2.1),
           yellowLineMat
         );
-        dash.position.set(horizontal ? x + offset : x, 0.165, horizontal ? z : z + offset);
+        dash.position.set(horizontal ? x + offset : x, 0.166, horizontal ? z : z + offset);
         this.group.add(dash);
       }
     };
 
-    // Brookhaven Downtown Loop around Central Town Square
-    addRoadSegment(0, 14, 96, 7.6, true);   // South Main Street
-    addRoadSegment(0, -14, 96, 7.6, true);  // North Main Street
-    addRoadSegment(-14, 0, 7.6, 86, false); // West Avenue (leads to Houses & Hospital/Bank)
-    addRoadSegment(14, 0, 7.6, 86, false);  // East Avenue (leads to Police/Pizza & Park)
+    // Downtown Brookhaven Grid Loop
+    addRoadSegment(0, 14, 98, 7.6, true);
+    addRoadSegment(0, -14, 98, 7.6, true);
+    addRoadSegment(-14, 0, 7.6, 88, false);
+    addRoadSegment(14, 0, 7.6, 88, false);
 
-    // Crisp White Crosswalks (Yaya Geçitleri) at all 4 Town Square entrances
+    // Crisp White Zebra Crosswalks
     const addCrosswalk = (x: number, z: number, verticalStripes: boolean) => {
       for (let i = -2; i <= 2; i++) {
         const stripe = new THREE.Mesh(
-          new THREE.BoxGeometry(verticalStripes ? 0.65 : 2.6, 0.025, verticalStripes ? 2.6 : 0.65),
+          new THREE.BoxGeometry(verticalStripes ? 0.65 : 2.7, 0.025, verticalStripes ? 2.7 : 0.65),
           whiteLineMat
         );
         stripe.position.set(
-          verticalStripes ? x + i * 1.15 : x,
-          0.17,
-          verticalStripes ? z : z + i * 1.15
+          verticalStripes ? x + i * 1.18 : x,
+          0.172,
+          verticalStripes ? z : z + i * 1.18
         );
         this.group.add(stripe);
       }
@@ -137,33 +163,48 @@ export class PlazaWorld {
     addCrosswalk(-14, 0, false);
     addCrosswalk(14, 0, false);
 
-    // Central Brookhaven Town Square Concrete Plaza Slab (between roads)
-    const townPlaza = new THREE.Mesh(
-      new THREE.BoxGeometry(20.4, 0.16, 20.4),
-      new THREE.MeshStandardMaterial({ color: '#e6ebf2', roughness: 0.72 })
-    );
+    // Central Brookhaven Town Square Concrete Paving Plaza
+    const townPlaza = new THREE.Mesh(new THREE.BoxGeometry(20.2, 0.16, 20.2), tex.sidewalk);
     townPlaza.position.set(0, 0.07, 0);
     townPlaza.receiveShadow = true;
     this.group.add(townPlaza);
 
-    // Inner stone tile circle around fountain
     const innerTile = new THREE.Mesh(
-      new THREE.CylinderGeometry(8.2, 8.4, 0.18, 32),
-      new THREE.MeshStandardMaterial({ color: '#f4f7fb', roughness: 0.65 })
+      new THREE.CylinderGeometry(8.3, 8.5, 0.18, 32),
+      new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.62 })
     );
     innerTile.position.set(0, 0.09, 0);
     innerTile.receiveShadow = true;
     this.group.add(innerTile);
+
+    // 4 Manicured Square Flower Beds at Town Square corners
+    const hedgeMat = new THREE.MeshStandardMaterial({ color: '#3b8c47', roughness: 0.85 });
+    const flowerColors = ['#ff5d9e', '#ffd23f', '#a855f7', '#fb7185'];
+    for (const [fx, fz] of [[-7.2, -7.2], [7.2, -7.2], [-7.2, 7.2], [7.2, 7.2]]) {
+      const box = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.45, 3.2), curbMat);
+      box.position.set(fx, 0.3, fz);
+      this.group.add(box);
+      const bush = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.55, 2.7), hedgeMat);
+      bush.position.set(fx, 0.6, fz);
+      this.group.add(bush);
+      for (let k = 0; k < 5; k++) {
+        const fl = new THREE.Mesh(
+          new THREE.SphereGeometry(0.18, 8, 8),
+          new THREE.MeshStandardMaterial({ color: flowerColors[(k + Math.abs(fx)) % flowerColors.length] })
+        );
+        fl.position.set(fx + (Math.random() - 0.5) * 2.0, 0.96, fz + (Math.random() - 0.5) * 2.0);
+        this.group.add(fl);
+      }
+    }
   }
 
   private buildTownSquareFountain() {
-    // Classic Brookhaven Multi-Tier White Stone Fountain
-    const stoneMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.45 });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.42 });
     const waterMat = new THREE.MeshStandardMaterial({
       color: '#38bdf8',
       emissive: '#0284c7',
-      emissiveIntensity: 0.18,
-      roughness: 0.15
+      emissiveIntensity: 0.22,
+      roughness: 0.14
     });
 
     const outerRim = new THREE.Mesh(new THREE.CylinderGeometry(3.7, 4.0, 0.75, 24), stoneMat);
@@ -193,7 +234,7 @@ export class PlazaWorld {
     this.fountainWater = spout;
     this.group.add(spout);
 
-    // 6 Interactive Musical Stepping Stones around the Brookhaven Fountain
+    // 6 Musical Stepping Pads around Fountain
     const colors = ['#ff5d9e', '#ff8c42', '#ffd23f', '#4cd97b', '#3b82f6', '#9b6bff'];
     for (let i = 0; i < 6; i++) {
       const angle = (i / 6) * Math.PI * 2;
@@ -215,9 +256,9 @@ export class PlazaWorld {
       });
     }
 
-    // 4 Brookhaven Town Square Park Benches
-    const woodMat = new THREE.MeshStandardMaterial({ color: '#a16207', roughness: 0.75 });
-    const metalMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.4 });
+    // Wooden & Iron Park Benches
+    const woodMat = new THREE.MeshStandardMaterial({ color: '#9a5b25', roughness: 0.75 });
+    const metalMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.4 });
     const benchCoords: [number, number, number][] = [
       [0, 8.2, Math.PI],
       [0, -8.2, 0],
@@ -243,69 +284,23 @@ export class PlazaWorld {
     }
   }
 
-  private buildDowntownBuildings() {
-    // 1. HASTANE (Hospital — crisp white + red cross + emergency canopy)
-    this.buildTownBuilding({
-      x: -28,
-      z: -28,
-      w: 16,
-      h: 9.5,
-      d: 12,
-      wallColor: '#f8fafc',
-      trimColor: '#ef4444',
-      label: '🏥 HASTANE',
-      labelBg: '#ef4444',
-      facingZ: 1,
-      extra: (g) => {
-        // Red Cross Emblem
-        const redMat = new THREE.MeshStandardMaterial({ color: '#ef4444', emissive: '#dc2626', emissiveIntensity: 0.2 });
-        const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.8, 0.2), redMat);
-        vBar.position.set(0, 7.2, 6.12);
-        const hBar = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.9, 0.2), redMat);
-        hBar.position.set(0, 7.2, 6.12);
-        g.add(vBar, hBar);
-        // Emergency Canopy
-        const canopy = new THREE.Mesh(new THREE.BoxGeometry(6, 0.35, 3.2), new THREE.MeshStandardMaterial({ color: '#e2e8f0' }));
-        canopy.position.set(0, 3.3, 7.5);
-        g.add(canopy);
-      }
-    });
+  private buildOuterTownBuildings() {
+    const tex = getTownTextures();
 
-    // 2. POLİS MERKEZİ (Police Station — slate blue + light bar)
-    this.buildTownBuilding({
-      x: 28,
-      z: -28,
-      w: 16,
-      h: 8.5,
-      d: 12,
-      wallColor: '#e2e8f0',
-      trimColor: '#1d4ed8',
-      label: '🚓 POLİS MERKEZİ',
-      labelBg: '#1d4ed8',
-      facingZ: 1,
-      extra: (g) => {
-        const redL = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.5, 0.6), new THREE.MeshBasicMaterial({ color: '#ff2a4b' }));
-        redL.position.set(-1.1, 9.0, 5.4);
-        const blueL = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.5, 0.6), new THREE.MeshBasicMaterial({ color: '#2563eb' }));
-        blueL.position.set(1.1, 9.0, 5.4);
-        g.add(redL, blueL);
-      }
-    });
-
-    // 3. PİKO OKULU (School — classic warm Brookhaven school with clock tower)
-    this.buildTownBuilding({
+    // 1. PİKO OKULU (School with Clock Tower & Stucco/Brick trim)
+    this.buildFacadeBuilding({
       x: 0,
       z: -31,
       w: 18,
       h: 8.2,
       d: 11,
-      wallColor: '#fef3c7',
+      wallMat: tex.stuccoCream,
       trimColor: '#d97706',
       label: '🏫 PİKO OKULU',
       labelBg: '#d97706',
       facingZ: 1,
       extra: (g) => {
-        const tower = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.5, 4.2), new THREE.MeshStandardMaterial({ color: '#fde68a' }));
+        const tower = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.6, 4.2), tex.brickRed);
         tower.position.set(0, 9.9, 1.8);
         const clock = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.16, 20), new THREE.MeshStandardMaterial({ color: '#ffffff' }));
         clock.rotation.x = Math.PI / 2;
@@ -314,39 +309,14 @@ export class PlazaWorld {
       }
     });
 
-    // 4. PİZZA & DONDURMA KAFESİ (Pizza & Ice Cream Shop — striped awning + patio!)
-    this.buildTownBuilding({
-      x: 28,
-      z: 28,
-      w: 14,
-      h: 6.8,
-      d: 11,
-      wallColor: '#fff7ed',
-      trimColor: '#ea580c',
-      label: '🍕 PİZZA & KAFE',
-      labelBg: '#ea580c',
-      facingZ: -1,
-      extra: (g) => {
-        for (let i = -3; i <= 3; i++) {
-          const stripe = new THREE.Mesh(
-            new THREE.BoxGeometry(1.5, 0.25, 2.4),
-            new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? '#ef4444' : '#ffffff' })
-          );
-          stripe.position.set(i * 1.5, 3.4, -6.5);
-          stripe.rotation.x = 0.22;
-          g.add(stripe);
-        }
-      }
-    });
-
-    // 5. ŞEHİR BANKASI (Bank — modern marble columns + gold accent)
-    this.buildTownBuilding({
+    // 2. ŞEHİR BANKASI (Bank with Marble Columns)
+    this.buildFacadeBuilding({
       x: -28,
       z: 28,
       w: 15,
       h: 8.0,
       d: 11,
-      wallColor: '#e5e7eb',
+      wallMat: tex.stuccoSlate,
       trimColor: '#0f766e',
       label: '🏦 ŞEHİR BANKASI',
       labelBg: '#0f766e',
@@ -361,14 +331,14 @@ export class PlazaWorld {
       }
     });
 
-    // 6. İTFAİYE (Fire Station — bright red modern bay)
-    this.buildTownBuilding({
+    // 3. İTFAİYE (Red Brick Fire Station)
+    this.buildFacadeBuilding({
       x: 0,
       z: 31,
       w: 16,
       h: 7.4,
       d: 11,
-      wallColor: '#dc2626',
+      wallMat: tex.brickRed,
       trimColor: '#fbbf24',
       label: '🚒 İTFAİYE',
       labelBg: '#b91c1c',
@@ -384,65 +354,55 @@ export class PlazaWorld {
     });
   }
 
-  private buildTownBuilding(opts: {
+  private buildFacadeBuilding(opts: {
     x: number;
     z: number;
     w: number;
     h: number;
     d: number;
-    wallColor: string;
+    wallMat: THREE.Material;
     trimColor: string;
     label: string;
     labelBg: string;
     facingZ: 1 | -1;
     extra?: (g: THREE.Group) => void;
   }) {
+    const tex = getTownTextures();
     const g = new THREE.Group();
-    const wallMat = new THREE.MeshStandardMaterial({ color: opts.wallColor, roughness: 0.55 });
     const trimMat = new THREE.MeshStandardMaterial({ color: opts.trimColor, roughness: 0.45 });
-    const glassMat = new THREE.MeshStandardMaterial({ color: '#7dd3fc', roughness: 0.15, metalness: 0.25 });
 
-    // Concrete lot pad
-    const pad = new THREE.Mesh(
-      new THREE.BoxGeometry(opts.w + 3.2, 0.16, opts.d + 3.2),
-      new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.8 })
-    );
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(opts.w + 3.2, 0.16, opts.d + 3.2), tex.sidewalk);
     pad.position.y = 0.08;
     pad.receiveShadow = true;
     g.add(pad);
 
-    // Main blocky-modern building volume
-    const body = new THREE.Mesh(new THREE.BoxGeometry(opts.w, opts.h, opts.d), wallMat);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(opts.w, opts.h, opts.d), opts.wallMat);
     body.position.y = opts.h / 2 + 0.15;
     body.castShadow = true;
     body.receiveShadow = true;
     g.add(body);
 
-    // Clean roof overhang trim
-    const roofTrim = new THREE.Mesh(new THREE.BoxGeometry(opts.w + 0.7, 0.65, opts.d + 0.7), trimMat);
+    const roofTrim = new THREE.Mesh(new THREE.BoxGeometry(opts.w + 0.9, 0.65, opts.d + 0.9), trimMat);
     roofTrim.position.y = opts.h + 0.35;
     roofTrim.castShadow = true;
     g.add(roofTrim);
 
-    // Large Brookhaven Glass Windows + Entrance Door
-    const faceZ = opts.facingZ * (opts.d / 2 + 0.06);
-    const door = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.0, 0.15), glassMat);
+    const faceZ = opts.facingZ * (opts.d / 2 + 0.08);
+    const door = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.0, 0.15), tex.windowMat);
     door.position.set(0, 1.65, faceZ);
     g.add(door);
 
     for (const wx of [-opts.w * 0.32, opts.w * 0.32]) {
-      const win1 = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.2, 0.14), glassMat);
+      const win1 = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.2, 0.14), tex.windowMat);
       win1.position.set(wx, 2.4, faceZ);
       g.add(win1);
-
       if (opts.h > 7) {
-        const win2 = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.0, 0.14), glassMat);
+        const win2 = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.0, 0.14), tex.windowMat);
         win2.position.set(wx, 5.6, faceZ);
         g.add(win2);
       }
     }
 
-    // Crisp Building Signboard
     const sign = this.createFlatBanner(opts.label, opts.labelBg);
     sign.position.set(0, opts.h - 0.6, opts.facingZ * (opts.d / 2 + 0.25));
     if (opts.facingZ === -1) sign.rotation.y = Math.PI;
@@ -455,92 +415,74 @@ export class PlazaWorld {
   }
 
   private buildSuburbanVillaZone() {
-    // Player's Brookhaven Modern Suburban Villa Plot at HOME_CENTER (-32, 0, 0)
+    const tex = getTownTextures();
     const g = new THREE.Group();
 
-    // Concrete Driveway connecting cleanly up to West Avenue sidewalk (no z-fighting)
-    const driveway = new THREE.Mesh(
-      new THREE.BoxGeometry(8.6, 0.12, 4.6),
-      new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.78 })
-    );
+    const driveway = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.12, 4.6), tex.sidewalk);
     driveway.position.set(HOME_CENTER.x + 9.6, 0.05, HOME_CENTER.z);
     driveway.receiveShadow = true;
     g.add(driveway);
 
-    // Modern Hardwood Living Room Floor (10.5m x 10.5m — House Editor Area)
-    const floor = new THREE.Mesh(
-      new THREE.BoxGeometry(10.5, 0.22, 10.5),
-      new THREE.MeshStandardMaterial({ color: '#f3e5d0', roughness: 0.6 })
-    );
+    // Textured Hardwood Modern Living Room Floor
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.22, 10.5), tex.woodFloor);
     floor.position.set(HOME_CENTER.x, 0.12, HOME_CENTER.z);
     floor.receiveShadow = true;
     g.add(floor);
 
-    // Sleek Brookhaven Modern Villa Walls (White Stucco + Dark Gray Trim + Panoramic Glass!)
-    const whiteWall = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5 });
     const darkTrim = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.45 });
-    const woodSlat = new THREE.MeshStandardMaterial({ color: '#c08457', roughness: 0.65 });
-    const glassMat = new THREE.MeshStandardMaterial({ color: '#7dd3fc', transparent: true, opacity: 0.62, roughness: 0.1 });
+    const woodSlat = new THREE.MeshStandardMaterial({ color: '#b47849', roughness: 0.65 });
 
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(10.6, 4.6, 0.42), whiteWall);
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(10.6, 4.6, 0.42), tex.stuccoWhite);
     backWall.position.set(HOME_CENTER.x, 2.4, HOME_CENTER.z - 5.15);
     backWall.castShadow = true;
     backWall.receiveShadow = true;
     g.add(backWall);
 
-    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.42, 4.6, 10.6), whiteWall);
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.42, 4.6, 10.6), tex.stuccoWhite);
     leftWall.position.set(HOME_CENTER.x - 5.15, 2.4, HOME_CENTER.z);
     leftWall.castShadow = true;
     leftWall.receiveShadow = true;
     g.add(leftWall);
 
-    // Modern wood accent panel & wide glass window on back wall
     const accent = new THREE.Mesh(new THREE.BoxGeometry(3.2, 4.4, 0.48), woodSlat);
     accent.position.set(HOME_CENTER.x - 3.3, 2.4, HOME_CENTER.z - 5.15);
     g.add(accent);
 
-    const windowGlass = new THREE.Mesh(new THREE.BoxGeometry(4.8, 2.6, 0.48), glassMat);
+    const windowGlass = new THREE.Mesh(new THREE.BoxGeometry(4.8, 2.6, 0.48), tex.windowMat);
     windowGlass.position.set(HOME_CENTER.x + 1.8, 2.5, HOME_CENTER.z - 5.15);
     g.add(windowGlass);
 
-    // Modern Flat Cantilever Roof Overhang
     const roof = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.55, 2.8), darkTrim);
     roof.position.set(HOME_CENTER.x, 4.85, HOME_CENTER.z - 4.1);
     roof.castShadow = true;
     g.add(roof);
 
-    // Backyard Turquoise Swimming Pool right next to the villa!
-    const poolDeck = new THREE.Mesh(
-      new THREE.BoxGeometry(6.8, 0.18, 4.6),
-      new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.7 })
-    );
+    // Backyard Turquoise Pool
+    const poolDeck = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.18, 4.6), tex.sidewalk);
     poolDeck.position.set(HOME_CENTER.x, 0.09, HOME_CENTER.z + 8.4);
     g.add(poolDeck);
 
     const poolWater = new THREE.Mesh(
       new THREE.BoxGeometry(5.6, 0.2, 3.4),
-      new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#0ea5e9', emissiveIntensity: 0.22, roughness: 0.15 })
+      new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#0ea5e9', emissiveIntensity: 0.28, roughness: 0.12 })
     );
     poolWater.position.set(HOME_CENTER.x, 0.11, HOME_CENTER.z + 8.4);
     g.add(poolWater);
 
-    // Brookhaven House Mailbox & Sign
     const sign = this.createSignMesh('🏠 BENİM VİLLAM', '#3b82f6');
     sign.position.set(HOME_CENTER.x + 6.2, 2.0, HOME_CENTER.z + 4.4);
     g.add(sign);
 
-    // Neighbor Modern Brookhaven Suburban Villas across the west block
-    this.addModernNeighborVilla(-50, -16, '#f8fafc', '#475569');
-    this.addModernNeighborVilla(-50, 16, '#fef9c3', '#334155');
+    this.addModernNeighborVilla(-50, -16, tex.stuccoWhite, '#334155');
+    this.addModernNeighborVilla(-50, 16, tex.stuccoCream, '#475569');
 
     this.group.add(g);
   }
 
-  private addModernNeighborVilla(x: number, z: number, wallColor: string, accentColor: string) {
+  private addModernNeighborVilla(x: number, z: number, wallMat: THREE.Material, accentColor: string) {
+    const tex = getTownTextures();
     const g = new THREE.Group();
-    const wallMat = new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.55 });
     const accMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.45 });
-    const glassMat = new THREE.MeshStandardMaterial({ color: '#7dd3fc', roughness: 0.15 });
 
     const floor1 = new THREE.Mesh(new THREE.BoxGeometry(9, 4.2, 8), wallMat);
     floor1.position.y = 2.1;
@@ -560,7 +502,7 @@ export class PlazaWorld {
     garage.position.set(4.55, 1.3, 1.8);
     g.add(garage);
 
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.2, 3.6), glassMat);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.2, 3.6), tex.windowMat);
     glass.position.set(2.65, 6.0, 0);
     g.add(glass);
 
@@ -569,18 +511,15 @@ export class PlazaWorld {
   }
 
   private buildParkAndUgcPortal() {
-    // Brookhaven East Park + Rainbow Sky Parkour Portal
-    const plaza = new THREE.Mesh(
-      new THREE.CylinderGeometry(5.2, 5.6, 0.24, 28),
-      new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.55 })
-    );
+    const tex = getTownTextures();
+    const plaza = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 5.6, 0.24, 28), tex.sidewalk);
     plaza.position.set(PORTAL_CENTER.x, 0.12, PORTAL_CENTER.z);
     plaza.receiveShadow = true;
     this.group.add(plaza);
 
     const arch = new THREE.Mesh(
       new THREE.TorusGeometry(3.1, 0.42, 16, 32, Math.PI),
-      new THREE.MeshStandardMaterial({ color: '#8b5cf6', emissive: '#6d28d9', emissiveIntensity: 0.25, roughness: 0.3 })
+      new THREE.MeshStandardMaterial({ color: '#8b5cf6', emissive: '#6d28d9', emissiveIntensity: 0.3, roughness: 0.3 })
     );
     arch.position.set(PORTAL_CENTER.x, 0.35, PORTAL_CENTER.z);
     arch.rotation.y = Math.PI / 2;
@@ -600,16 +539,16 @@ export class PlazaWorld {
     sign.position.set(PORTAL_CENTER.x - 3.6, 2.2, PORTAL_CENTER.z + 4.4);
     this.group.add(sign);
 
-    // Pet Park Corner nearby
+    // Pet Park Pad nearby
     const petPad = new THREE.Mesh(
-      new THREE.CylinderGeometry(4.6, 4.8, 0.18, 24),
+      new THREE.CylinderGeometry(4.4, 4.6, 0.18, 24),
       new THREE.MeshStandardMaterial({ color: '#bbf7d0', roughness: 0.75 })
     );
     petPad.position.set(PET_PARK_CENTER.x, 0.09, PET_PARK_CENTER.z);
     this.group.add(petPad);
 
     const egg = new THREE.Mesh(
-      new THREE.SphereGeometry(0.85, 16, 16),
+      new THREE.SphereGeometry(0.82, 16, 16),
       new THREE.MeshStandardMaterial({ color: '#fbcfe8', roughness: 0.35 })
     );
     egg.scale.set(0.85, 1.2, 0.85);
@@ -617,36 +556,150 @@ export class PlazaWorld {
     this.group.add(egg);
   }
 
-  private buildStreetFurnitureAndTrees() {
-    // Classic Brookhaven Street Lamps along the main sidewalks
+  private buildRealisticStreetDetails() {
+    // 1. 12 Street Lamps wired into Night Cycle (with glowing bulb + volumetric cone + warm ground halo!)
     const poleMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.4 });
-    const bulbMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
     const lampSpots: [number, number][] = [
       [-9.5, 9.5], [9.5, 9.5], [-9.5, -9.5], [9.5, -9.5],
-      [-20, 9.5], [20, 9.5], [-20, -9.5], [20, -9.5]
+      [-20, 9.5], [20, 9.5], [-20, -9.5], [20, -9.5],
+      [-20, 18.8], [20, 18.8], [-20, -18.8], [20, -18.8]
     ];
+
     for (const [lx, lz] of lampSpots) {
       const lamp = new THREE.Group();
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 4.6, 8), poleMat);
-      pole.position.y = 2.3;
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 4.8, 8), poleMat);
+      pole.position.y = 2.4;
       pole.castShadow = true;
       lamp.add(pole);
-      const top = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 10), bulbMat);
-      top.position.y = 4.75;
-      lamp.add(top);
+
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.1, 0.1), poleMat);
+      arm.position.set(0.35, 4.75, 0);
+      lamp.add(arm);
+
+      const bulbMat = new THREE.MeshStandardMaterial({
+        color: '#fff7d6',
+        emissive: '#ffbe6b',
+        emissiveIntensity: 0
+      });
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 10), bulbMat);
+      bulb.position.set(0.68, 4.6, 0);
+      lamp.add(bulb);
+
+      // Additive Volumetric Light Cone (Zero GPU light cost!)
+      const cone = new THREE.Mesh(
+        new THREE.ConeGeometry(2.5, 4.5, 16, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: '#ffbe6b',
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide
+        })
+      );
+      cone.position.set(0.68, 2.35, 0);
+      cone.visible = false;
+      lamp.add(cone);
+
+      // Warm Soft Ground Glow Pool
+      const groundGlow = new THREE.Mesh(
+        new THREE.CircleGeometry(2.9, 20),
+        new THREE.MeshBasicMaterial({
+          color: '#ffbe6b',
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        })
+      );
+      groundGlow.rotation.x = -Math.PI / 2;
+      groundGlow.position.set(0.68, 0.19, 0);
+      groundGlow.visible = false;
+      lamp.add(groundGlow);
+
       lamp.position.set(lx, 0, lz);
       this.group.add(lamp);
+
+      this.streetLamps.push({
+        pos: new THREE.Vector3(lx + 0.68, 0, lz),
+        bulbMat,
+        cone,
+        groundGlow
+      });
     }
 
-    // Crisp Rounded Brookhaven Park Trees
+    // 2. 4 Working Synchronized Traffic Lights at Downtown Intersections!
+    const trafficCoords: [number, number, number][] = [
+      [-9.8, -18.5, 0],
+      [9.8, -18.5, 1],
+      [-9.8, 18.5, 1],
+      [9.8, 18.5, 0]
+    ];
+    for (const [tx, tz, phaseOffset] of trafficCoords) {
+      const g = new THREE.Group();
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 4.8, 8), poleMat);
+      post.position.y = 2.4;
+      g.add(post);
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.45, 0.45), poleMat);
+      box.position.set(0, 4.4, 0);
+      g.add(box);
+
+      const red = new THREE.MeshBasicMaterial({ color: '#331111' });
+      const yellow = new THREE.MeshBasicMaterial({ color: '#332b11' });
+      const green = new THREE.MeshBasicMaterial({ color: '#11331a' });
+
+      const rMesh = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 8), red);
+      rMesh.position.set(0, 4.82, 0.22);
+      const yMesh = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 8), yellow);
+      yMesh.position.set(0, 4.4, 0.22);
+      const gMesh = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 8), green);
+      gMesh.position.set(0, 3.98, 0.22);
+      g.add(rMesh, yMesh, gMesh);
+
+      g.position.set(tx, 0, tz);
+      this.group.add(g);
+      this.trafficLights.push({ red, yellow, green, phaseOffset });
+    }
+
+    // 3. Fire Hydrants & Park Trash Bins (Urban Realism!)
+    const hydrantMat = new THREE.MeshStandardMaterial({ color: '#ef4444', roughness: 0.4 });
+    for (const [hx, hz] of [[-18.8, -10.2], [18.8, 10.2], [-18.8, 10.2]]) {
+      const hyd = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.78, 10), hydrantMat);
+      hyd.position.set(hx, 0.5, hz);
+      hyd.castShadow = true;
+      this.group.add(hyd);
+    }
+
+    const binMat = new THREE.MeshStandardMaterial({ color: '#2563eb', roughness: 0.5 });
+    for (const [bx, bz] of [[-6.5, 9.6], [6.5, -9.6]]) {
+      const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.24, 0.85, 10), binMat);
+      bin.position.set(bx, 0.52, bz);
+      this.group.add(bin);
+    }
+
+    // 4. Bus Stop Shelter on South Main Street
+    const busStop = new THREE.Group();
+    const glassMat = new THREE.MeshStandardMaterial({ color: '#bae6fd', transparent: true, opacity: 0.55 });
+    const shelterRoof = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.18, 2.0), poleMat);
+    shelterRoof.position.y = 2.65;
+    busStop.add(shelterRoof);
+    const shelterBack = new THREE.Mesh(new THREE.BoxGeometry(4.1, 2.4, 0.12), glassMat);
+    shelterBack.position.set(0, 1.35, -0.85);
+    busStop.add(shelterBack);
+    const busBench = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.14, 0.55), new THREE.MeshStandardMaterial({ color: '#f59e0b' }));
+    busBench.position.set(0, 0.55, -0.35);
+    busStop.add(busBench);
+    busStop.position.set(-7.5, 0.1, 19.2);
+    this.group.add(busStop);
+
+    // 5. Lush Rounded Town Trees
     const treeSpots: [number, number][] = [
-      [-8, 8], [8, 8], [-8, -8], [8, -8],
       [24, -7], [38, -9], [38, 10], [-38, -10],
-      [-38, 11], [-18, -36], [18, -36], [38, 28], [-38, 28]
+      [-38, 11], [-16, -36], [16, -36], [42, 26], [-42, 26]
     ];
     const trunkMat = new THREE.MeshStandardMaterial({ color: '#7c4a2d', roughness: 0.85 });
-    const leafMat1 = new THREE.MeshStandardMaterial({ color: '#3eb85f', roughness: 0.7 });
-    const leafMat2 = new THREE.MeshStandardMaterial({ color: '#52cc72', roughness: 0.7 });
+    const leafMat1 = new THREE.MeshStandardMaterial({ color: '#3eb85f', roughness: 0.72 });
+    const leafMat2 = new THREE.MeshStandardMaterial({ color: '#52cc72', roughness: 0.72 });
 
     treeSpots.forEach(([x, z], idx) => {
       const tree = new THREE.Group();
@@ -655,8 +708,8 @@ export class PlazaWorld {
       trunk.castShadow = true;
       tree.add(trunk);
 
-      const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(1.55, 1), idx % 2 === 0 ? leafMat1 : leafMat2);
-      crown.position.y = 3.4;
+      const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(1.65, 1), idx % 2 === 0 ? leafMat1 : leafMat2);
+      crown.position.y = 3.5;
       crown.castShadow = true;
       tree.add(crown);
 
@@ -674,7 +727,7 @@ export class PlazaWorld {
         puff.position.set((j - 1) * 3.2, j === 1 ? 0.5 : 0, 0);
         cloud.add(puff);
       }
-      cloud.position.set((Math.random() - 0.5) * 120, 26 + Math.random() * 10, (Math.random() - 0.5) * 120);
+      cloud.position.set((Math.random() - 0.5) * 120, 28 + Math.random() * 10, (Math.random() - 0.5) * 120);
       this.clouds.push(cloud);
       this.group.add(cloud);
     }
@@ -688,7 +741,7 @@ export class PlazaWorld {
     const starMat = new THREE.MeshStandardMaterial({
       color: '#ffd23f',
       emissive: '#f59e0b',
-      emissiveIntensity: 0.35,
+      emissiveIntensity: 0.4,
       roughness: 0.25,
       metalness: 0.25
     });
@@ -705,16 +758,43 @@ export class PlazaWorld {
   private buildFriendlyNpcs() {
     const presets: { cfg: AvatarConfig; home: [number, number] }[] = [
       {
-        cfg: { name: 'Memur Kaan 🚓', skinColor: '#F1B88E', shirtColor: '#1d4ed8', pantsColor: '#1e293b', hairColor: '#1E1E24', hat: 'cap', back: 'none' },
-        home: [18, -18]
+        cfg: {
+          name: 'Memur Kaan 🚓',
+          skinColor: '#F1B88E',
+          shirtColor: '#1d4ed8',
+          pantsColor: '#1e293b',
+          hairColor: '#1E1E24',
+          hat: 'cap',
+          back: 'none',
+          heldItem: 'whistle'
+        },
+        home: [22, -19]
       },
       {
-        cfg: { name: 'Doktor Mina 🏥', skinColor: '#FFE0C8', shirtColor: '#ffffff', pantsColor: '#38bdf8', hairColor: '#3B2820', hat: 'none', back: 'backpack' },
-        home: [-18, -18]
+        cfg: {
+          name: 'Doktor Mina 🏥',
+          skinColor: '#FFE0C8',
+          shirtColor: '#ffffff',
+          pantsColor: '#38bdf8',
+          hairColor: '#3B2820',
+          hat: 'none',
+          back: 'backpack',
+          heldItem: 'medkit'
+        },
+        home: [-22, -19]
       },
       {
-        cfg: { name: 'Şef Lina 🍕', skinColor: '#FFD5B4', shirtColor: '#ef4444', pantsColor: '#27304d', hairColor: '#8D5524', hat: 'cat_ears', back: 'none' },
-        home: [18, 18]
+        cfg: {
+          name: 'Şef Lina 🍕',
+          skinColor: '#FFD5B4',
+          shirtColor: '#ef4444',
+          pantsColor: '#27304d',
+          hairColor: '#8D5524',
+          hat: 'cat_ears',
+          back: 'none',
+          heldItem: 'pizza'
+        },
+        home: [22, 19]
       }
     ];
 
@@ -729,6 +809,23 @@ export class PlazaWorld {
         waitTimer: 1 + Math.random() * 3,
         chatTimer: 4 + Math.random() * 8
       });
+    }
+  }
+
+  public reactNpcs(origin: THREE.Vector3, kind: 'guitar' | 'whistle' | 'medkit') {
+    for (const npc of this.npcs) {
+      if (npc.avatar.root.position.distanceTo(origin) < 12) {
+        if (kind === 'guitar') {
+          npc.avatar.playEmote('dance', 3.2);
+          npc.avatar.showChat('🎵 Harika müzik! Dans edelim!');
+        } else if (kind === 'whistle') {
+          npc.avatar.playEmote('cheer', 2.0);
+          npc.avatar.showChat('✋ Tamam memur bey, durdum!');
+        } else if (kind === 'medkit') {
+          npc.avatar.playEmote('heart', 2.4);
+          npc.avatar.showChat('💚 Teşekkürler doktor!');
+        }
+      }
     }
   }
 
@@ -752,6 +849,7 @@ export class PlazaWorld {
     ctx.fillText(label, 256, 58);
 
     const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
     return new THREE.Mesh(
       new THREE.BoxGeometry(5.6, 1.25, 0.18),
       new THREE.MeshStandardMaterial({ map: tex })
@@ -773,12 +871,24 @@ export class PlazaWorld {
     return g;
   }
 
-  public update(dt: number) {
+  public update(dt: number, playerPos: THREE.Vector3, nightFactor: number) {
     this.animTime += dt;
 
+    // Update Enterable Buildings (doors, roof cutaway, interior lights, beacons)
+    this.interiors.update(dt, playerPos, nightFactor);
+
+    // Deterministic Synchronized Traffic Lights (8s cycle)
+    const phase = Math.floor(this.animTime / 5) % 3;
+    for (const tl of this.trafficLights) {
+      const p = (phase + tl.phaseOffset) % 3;
+      tl.green.color.set(p === 0 ? '#22c55e' : '#0f2918');
+      tl.yellow.color.set(p === 1 ? '#facc15' : '#2e260c');
+      tl.red.color.set(p === 2 ? '#ef4444' : '#301010');
+    }
+
     for (const c of this.clouds) {
-      c.position.x += dt * 0.6;
-      if (c.position.x > 70) c.position.x = -70;
+      c.position.x += dt * 0.55;
+      if (c.position.x > 75) c.position.x = -75;
     }
 
     if (this.portalRing) {
@@ -806,11 +916,11 @@ export class PlazaWorld {
     }
 
     const npcLines = [
-      '🚓 Kasaba güvende, iyi eğlenceler!',
-      '🚗 Sağ menüden arabanı çağır!',
-      '🏠 Villanı süslemeyi unutma!',
-      '🍕 Pizza Kafeye bekleriz!',
-      '🌈 Parkur portalı doğu parkında!'
+      '🏥 Hastane kapısı açık, içeri gir!',
+      '🚓 Polis Merkezinde sabıka fotoğrafı çek!',
+      '🍕 Fırında sıcacık pizza pişirebilirsin!',
+      '🌙 Gece modunda fenerini ve farları dene!',
+      '🎸 Çantandan gitar çıkarıp çal!'
     ];
     for (const npc of this.npcs) {
       npc.waitTimer -= dt;
@@ -824,7 +934,7 @@ export class PlazaWorld {
       const diff = npc.targetPos.clone().sub(npc.avatar.root.position);
       const dist = Math.hypot(diff.x, diff.z);
       if (dist > 0.3) {
-        const move = Math.min(dist, dt * 2.6);
+        const move = Math.min(dist, dt * 2.4);
         npc.avatar.root.position.x += (diff.x / dist) * move;
         npc.avatar.root.position.z += (diff.z / dist) * move;
         npc.avatar.root.rotation.y = Math.atan2(diff.x, diff.z);
@@ -834,9 +944,9 @@ export class PlazaWorld {
         if (npc.waitTimer <= 0) {
           npc.waitTimer = 2.5 + Math.random() * 4;
           npc.targetPos.set(
-            npc.homePos.x + (Math.random() - 0.5) * 8,
+            npc.homePos.x + (Math.random() - 0.5) * 6,
             0.14,
-            npc.homePos.z + (Math.random() - 0.5) * 8
+            npc.homePos.z + (Math.random() - 0.5) * 6
           );
         }
       }

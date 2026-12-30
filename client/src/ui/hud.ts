@@ -370,10 +370,12 @@ export class HudController {
     });
     q('nav-house')?.addEventListener('click', () => {
       this.modal = 'none';
+      this.chatOpen = false;
       this.game.setMode('house_edit');
     });
     q('nav-parkour')?.addEventListener('click', () => {
       this.modal = 'none';
+      this.chatOpen = false;
       this.game.setMode('parkour_play');
     });
     q('nav-wardrobe')?.addEventListener('click', () => {
@@ -406,7 +408,10 @@ export class HudController {
     });
 
     // Mode Banner buttons
-    q('btn-toggle-build')?.addEventListener('click', () => this.game.setMode('parkour_build'));
+    q('btn-toggle-build')?.addEventListener('click', () => {
+      this.chatOpen = false;
+      this.game.setMode('parkour_build');
+    });
     q('btn-toggle-play')?.addEventListener('click', () => this.game.setMode('parkour_play'));
     q('btn-restart-run')?.addEventListener('click', () => this.game.setMode('parkour_play'));
     q('btn-done-house')?.addEventListener('click', () => this.game.setMode('plaza'));

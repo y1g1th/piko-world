@@ -17,7 +17,7 @@
 ```bash
 npm --prefix client run dev
 ```
-Tarayıcıda `http://localhost:5173` adresini aç.
+Tarayıcıda `http://127.0.0.1:5290` adresini aç.
 
 ### 2. (Opsiyonel) Gerçek Zamanlı Multiplayer Sunucusunu Başlat
 ```bash

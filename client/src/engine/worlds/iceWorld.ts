@@ -12,7 +12,7 @@ const RINK_MIN_X = -11;
 const RINK_MAX_X = 11;
 const RINK_MIN_Z = -16;
 const RINK_MAX_Z = 10;
-const GOAL_HALF = 3.4;
+const GOAL_HALF = 4.0;
 const BALL_SPAWN_X = 0;
 const BALL_SPAWN_Z = -3;
 const SNOW_COUNT = 700;
@@ -52,7 +52,7 @@ export class IceWorld implements AdventureWorld {
   readonly accent = '#5ab0e0';
   readonly group = new THREE.Group();
   readonly spawnLocal = new THREE.Vector3(0, 0, 24);
-  readonly exitLocal = new THREE.Vector3(0, 0, 30);
+  readonly exitLocal = new THREE.Vector3(-8.5, 0, 28);
   readonly gravityMul = 1;
   readonly speedMul = 1;
 
@@ -94,6 +94,7 @@ export class IceWorld implements AdventureWorld {
   private lightOn = mat('#FF8FAB', { emissive: '#FF8FAB', ei: 1.3, rough: 0.3 });
   private netMat!: THREE.MeshBasicMaterial;
   private rinkMarkMat!: THREE.MeshStandardMaterial;
+  private iceChevrons: THREE.MeshStandardMaterial[] = [];
 
   // easter egg snowman
   private bigSnowman!: THREE.Group;
@@ -154,6 +155,19 @@ export class IceWorld implements AdventureWorld {
     line.castShadow = false;
     const crease = mesh(g, new THREE.TorusGeometry(GOAL_HALF + 0.4, 0.09, 6, 30, Math.PI), mat('#5AB0E0', { emissive: '#5AB0E0', ei: 0.6 }), 0, 0.07, RINK_MIN_Z, false);
     crease.rotation.x = -Math.PI / 2;
+
+    // 3 glowing animated cyan chevron arrows on the ice leading toward the penguin goal (-Z)
+    const chevGeo = new THREE.BoxGeometry(1.5, 0.02, 0.28);
+    const chevZs = [-6.2, -9.6, -13.0];
+    for (let i = 0; i < chevZs.length; i++) {
+      const cm = mat('#00E5FF', { emissive: '#00E5FF', ei: 1.0, opacity: 0.88, rough: 0.2 });
+      this.iceChevrons.push(cm);
+      const czArrow = chevZs[i];
+      const leftBar = mesh(g, chevGeo, cm, -0.54, 0.072, czArrow, false);
+      leftBar.rotation.y = 0.55;
+      const rightBar = mesh(g, chevGeo, cm, 0.54, 0.072, czArrow, false);
+      rightBar.rotation.y = -0.55;
+    }
 
     // low chunky snow walls around the rink (gap at the goal)
     const wallMat = mat('#FFFFFF', { rough: 0.8 });
@@ -259,7 +273,8 @@ export class IceWorld implements AdventureWorld {
       const rad = 25 + r() * 12;
       const x = Math.cos(a) * rad;
       const z = Math.sin(a) * rad;
-      if (Math.abs(x) < 8 && z > 14) continue; // keep spawn / exit clear
+      if (Math.abs(x) < 8 && z > 14) continue; // keep spawn clear
+      if (Math.hypot(x - this.exitLocal.x, z - this.exitLocal.z) < 6.5) continue; // keep exit clear
       if (Math.hypot(x - 19, z + 12) < 7) continue; // igloo
       if (Math.hypot(x - 17, z - 12) < 6) continue; // cocoa stand
       if (Math.hypot(x - this.bigSnowmanPos.x, z - this.bigSnowmanPos.z) < 5) continue;
@@ -559,6 +574,7 @@ export class IceWorld implements AdventureWorld {
       if (Math.hypot(x, z) > 36) continue;
       if (x > RINK_MIN_X - 2 && x < RINK_MAX_X + 2 && z > RINK_MIN_Z - 5 && z < RINK_MAX_Z + 2) continue;
       if (Math.abs(x) < 7 && z > 16) continue;
+      if (Math.hypot(x - this.exitLocal.x, z - this.exitLocal.z) < 6.5) continue;
       const s = 0.5 + r() * 0.8;
       dummy.position.set(x, 0, z);
       dummy.scale.set(s * 1.4, s * 0.5, s);
@@ -781,6 +797,15 @@ export class IceWorld implements AdventureWorld {
       }
     }
 
+    // Gentle corner-unstick nudge so the snowball never gets trapped in rink corners
+    const nearLeftRight = ball.position.x < minX + 1.35 || ball.position.x > maxX - 1.35;
+    const nearTopBot = ball.position.z > maxZ - 1.35 || (ball.position.z < minZ + 1.35 && !inMouth);
+    if (nearLeftRight && nearTopBot) {
+      const nudge = 4.5 * dt;
+      this.ballVel.x += (ball.position.x < 0 ? 1 : -1) * nudge;
+      this.ballVel.y += (ball.position.z < BALL_SPAWN_Z ? 1 : -1) * nudge;
+    }
+
     this.ballShadowRing.position.x = ball.position.x;
     this.ballShadowRing.position.z = ball.position.z;
     this.ballShadowRing.scale.setScalar(1 + Math.sin(this.t * 5) * 0.08);
@@ -820,8 +845,12 @@ export class IceWorld implements AdventureWorld {
     ctx.burst(this.tmpPos, '#5AB0E0', 40, true);
     ctx.addStars(20);
     const isRecord = this.best.submit(this.elapsed);
-    ctx.notify(`🏆 Kazandın! ${fmtSec(this.elapsed)} • +20 ⭐`);
-    if (isRecord) ctx.notify(`🎉 YENİ REKOR! ${fmtSec(this.elapsed)}`);
+    ctx.markCleared();
+    ctx.notify(
+      isRecord
+        ? `🎉 YENİ REKOR! ${fmtSec(this.elapsed)} • +20 ⭐`
+        : `🏆 Kazandın! ${fmtSec(this.elapsed)} • +20 ⭐`
+    );
     ctx.refreshHud();
   }
 
@@ -930,9 +959,12 @@ export class IceWorld implements AdventureWorld {
       this.smallSnowmen[i].rotation.z = Math.sin(t * 1.5 + i * 2) * 0.04;
     }
 
-    // rink markings pulse, net sway
+    // rink markings pulse, net sway, cyan goal chevrons wave
     this.rinkMarkMat.emissiveIntensity = 0.4 + Math.sin(t * 3) * 0.25;
     this.netMat.opacity = this.penguinJump > 0 ? 0.6 + Math.sin(t * 25) * 0.3 : 0.75;
+    for (let i = 0; i < this.iceChevrons.length; i++) {
+      this.iceChevrons[i].emissiveIntensity = 0.45 + (Math.sin(t * 5.5 - i * 1.3) * 0.5 + 0.5) * 1.35;
+    }
   }
 
   // ---------------------------------------------------------------- physics
@@ -951,7 +983,7 @@ export class IceWorld implements AdventureWorld {
 
   getHud(): WorldHudInfo {
     const b = this.best.get();
-    const best = b !== null ? `🏆 En İyi: ${fmtSec(b)}` : '🏆 En İyi: —';
+    const best = b !== null ? `🏆 En İyi: ${fmtSec(b)}` : undefined;
     const left = Math.max(0, TIME_LIMIT - this.elapsed);
     switch (this.phase) {
       case 'countdown':

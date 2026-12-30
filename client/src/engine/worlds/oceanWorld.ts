@@ -93,9 +93,9 @@ export class OceanWorld implements AdventureWorld {
   readonly accent = '#00b4d8';
   readonly group = new THREE.Group();
   readonly spawnLocal = new THREE.Vector3(0, 0, 13);
-  readonly exitLocal = new THREE.Vector3(0, 0, 19);
+  readonly exitLocal = new THREE.Vector3(-7.5, 0, 17.5);
   readonly gravityMul = 0.7;
-  readonly speedMul = 0.95;
+  readonly speedMul = 1.05;
 
   private readonly colliders = new CircleColliders();
   private readonly best = new BestRecord('ocean', false);
@@ -964,6 +964,7 @@ export class OceanWorld implements AdventureWorld {
         ctx.burst(this.tmpPos, '#ffd166', 40, true);
         ctx.addStars(totalStars);
         const isRecord = this.best.submit(this.hearts);
+        ctx.markCleared();
         const bonusText = bonus > 0 ? ' (+5 kusursuz bonus!)' : '';
         ctx.notify(
           isRecord
@@ -1093,7 +1094,7 @@ export class OceanWorld implements AdventureWorld {
         const dx = playerLocal.x - b.x;
         const dz = playerLocal.z - b.z;
         const dy = playerLocal.y + 0.9 - by;
-        if (dx * dx + dz * dz < 1.45 * 1.45 && Math.abs(dy) < 1.9) {
+        if (dx * dx + dz * dz < 1.85 * 1.85 && Math.abs(dy) < 1.9) {
           b.active = false;
           b.root.visible = false;
           b.respawnTimer = 8.5;
@@ -1320,17 +1321,14 @@ export class OceanWorld implements AdventureWorld {
 
   getHud(): WorldHudInfo {
     const bestVal = this.best.get();
-    const bestStr =
-      bestVal !== null
-        ? `🏆 En İyi: ${'❤️'.repeat(Math.max(1, Math.round(bestVal)))} (${Math.round(bestVal)}/${MAX_HEARTS} kalp)`
-        : undefined;
+    const bestStr = bestVal !== null ? `🏆 ${Math.round(bestVal)}/3 ❤️` : undefined;
 
     if (this.phase === 'countdown') {
       const step = this.countdownTimer > 1.66 ? 3 : this.countdownTimer > 0.83 ? 2 : 1;
       return {
         status: `🚦 Hazır Ol: ${step}.. (${'❤️'.repeat(MAX_HEARTS)})`,
         best: bestStr,
-        hint: 'Denizanalarından ve köpekbalıklarından kaç! 🫧 Baloncuklar kalkan verir.'
+        hint: 'Denizanalarından kaç, 🫧 kalkan kap!'
       };
     }
 

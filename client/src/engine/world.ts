@@ -214,6 +214,16 @@ export class PlazaWorld {
     addCrosswalk(-14, 0, false);
     addCrosswalk(14, 0, false);
 
+    // 4 Main Intersection Crosswalks cleanly framing (±14, ±14)
+    addCrosswalk(-14, -8.6, true);
+    addCrosswalk(14, -8.6, true);
+    addCrosswalk(-14, 8.6, true);
+    addCrosswalk(14, 8.6, true);
+    addCrosswalk(-8.6, -14, false);
+    addCrosswalk(8.6, -14, false);
+    addCrosswalk(-8.6, 14, false);
+    addCrosswalk(8.6, 14, false);
+
     // Central Brookhaven Town Square Concrete Paving Plaza
     const townPlaza = new THREE.Mesh(new THREE.BoxGeometry(20.2, 0.16, 20.2), tex.sidewalk);
     townPlaza.position.set(0, 0.07, 0);
@@ -409,6 +419,134 @@ export class PlazaWorld {
       bench.rotation.y = rot;
       this.group.add(bench);
     }
+
+    // Solid circular exterior collider for the Central Town Fountain
+    this.interiors.addExteriorCircle({ x: 0, z: 0, radius: 4.5 });
+
+    // Kid-Friendly Colorful Directional Wayfinding Signpost Totems at Town Square plaza corners
+    this.buildTownWayfindingSignposts();
+  }
+
+  private createArrowSignBoard(
+    label: string,
+    bg: string,
+    dx: number,
+    dz: number
+  ): THREE.Group {
+    const g = new THREE.Group();
+    const makeFaceTex = (arrowLeft: boolean) => {
+      const c = document.createElement('canvas');
+      c.width = 440;
+      c.height = 96;
+      const ctx = c.getContext('2d')!;
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.roundRect(4, 4, 432, 88, 16);
+      ctx.fill();
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 34px Fredoka, Nunito, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(arrowLeft ? `◀ ${label}` : `${label} ▶`, 220, 50);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    };
+
+    const woodEdge = new THREE.MeshStandardMaterial({ color: bg, roughness: 0.55 });
+    const frontMat = new THREE.MeshStandardMaterial({ map: makeFaceTex(false), roughness: 0.42 });
+    const backMat = new THREE.MeshStandardMaterial({ map: makeFaceTex(true), roughness: 0.42 });
+
+    // Plank extending toward local +X with front (+Z) & back (-Z) readable faces
+    const plank = new THREE.Mesh(
+      new THREE.BoxGeometry(1.75, 0.38, 0.09),
+      [woodEdge, woodEdge, woodEdge, woodEdge, frontMat, backMat]
+    );
+    plank.position.x = 0.72;
+    plank.castShadow = true;
+    g.add(plank);
+
+    // Pointed triangular arrowhead tip at +X end
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.34, 3), woodEdge);
+    tip.rotation.z = -Math.PI / 2;
+    tip.scale.set(1, 1, 0.35);
+    tip.position.x = 1.75;
+    tip.castShadow = true;
+    g.add(tip);
+
+    // Orient local +X cleanly toward (dx, dz)
+    g.rotation.y = Math.atan2(-dz, dx);
+    return g;
+  }
+
+  private buildTownWayfindingSignposts() {
+    const postWood = new THREE.MeshStandardMaterial({ color: '#8b5a2b', roughness: 0.78 });
+    const baseStone = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.65 });
+    const starGold = new THREE.MeshStandardMaterial({
+      color: '#ffd23f',
+      emissive: '#f59e0b',
+      emissiveIntensity: 0.35,
+      roughness: 0.3,
+      metalness: 0.35
+    });
+
+    const totems: {
+      x: number;
+      z: number;
+      boards: { label: string; bg: string; targetX: number; targetZ: number; y: number }[];
+    }[] = [
+      {
+        x: -8.8,
+        z: -8.8,
+        boards: [
+          { label: '👑 Villalar', bg: '#f59e0b', targetX: HOME_CENTER.x, targetZ: HOME_CENTER.z, y: 3.42 },
+          { label: '🏥 Hastane', bg: '#ef4444', targetX: HOSPITAL_POS.x, targetZ: HOSPITAL_POS.z, y: 2.98 },
+          { label: '🏫 Okul', bg: '#eab308', targetX: SCHOOL_POS.x, targetZ: SCHOOL_POS.z, y: 2.54 },
+          { label: '🚓 Polis', bg: '#2563eb', targetX: POLICE_POS.x, targetZ: POLICE_POS.z, y: 2.10 }
+        ]
+      },
+      {
+        x: 8.8,
+        z: 8.8,
+        boards: [
+          { label: '🍕 Pizza', bg: '#ea580c', targetX: PIZZA_POS.x, targetZ: PIZZA_POS.z, y: 3.42 },
+          { label: '🐾 Pati Parkı', bg: '#10b981', targetX: PET_PARK_CENTER.x, targetZ: PET_PARK_CENTER.z, y: 2.98 },
+          { label: '🌀 8 Portal Dünyası', bg: '#8b5cf6', targetX: 52, targetZ: 14, y: 2.54 },
+          { label: '👑 Villalar', bg: '#f59e0b', targetX: HOME_CENTER.x, targetZ: HOME_CENTER.z, y: 2.10 }
+        ]
+      }
+    ];
+
+    for (const t of totems) {
+      const totem = new THREE.Group();
+      totem.position.set(t.x, 0.14, t.z);
+
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.36, 10), baseStone);
+      plinth.position.y = 0.18;
+      totem.add(plinth);
+
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 3.85, 10), postWood);
+      post.position.y = 1.95;
+      post.castShadow = true;
+      totem.add(post);
+
+      const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), starGold);
+      cap.position.y = 4.02;
+      totem.add(cap);
+
+      for (const b of t.boards) {
+        const board = this.createArrowSignBoard(b.label, b.bg, b.targetX - t.x, b.targetZ - t.z);
+        board.position.y = b.y;
+        totem.add(board);
+      }
+
+      this.group.add(totem);
+    }
   }
 
   private buildOuterTownBuildings() {
@@ -526,6 +664,9 @@ export class PlazaWorld {
     g.add(this.fireSirenBeacon, this.fireSirenHalo);
 
     this.group.add(g);
+
+    // Solid exterior AABB collider for the Fire Station (x ∈ [-8, 8], z ∈ [25.5, 36.5])
+    this.interiors.addExteriorWall({ minX: -8, maxX: 8, minZ: 25.5, maxZ: 36.5 });
   }
 
   private buildFacadeBuilding(opts: {
@@ -592,15 +733,15 @@ export class PlazaWorld {
     const tex = getTownTextures();
     const g = new THREE.Group();
 
-    // Paved Concrete Driveway connecting Player's Blender Luxury Villa cleanly to West Avenue!
+    // Paved Concrete Driveway connecting Player's Blender Luxury Villa cleanly to West Avenue (aligned at z = 0.0)!
     const driveway = new THREE.Mesh(new THREE.BoxGeometry(10.0, 0.12, 6.2), tex.sidewalk);
-    driveway.position.set(HOME_CENTER.x + 10.2, 0.05, HOME_CENTER.z + 2.8);
+    driveway.position.set(HOME_CENTER.x + 10.2, 0.05, HOME_CENTER.z);
     driveway.receiveShadow = true;
     g.add(driveway);
 
     // Neighbor Estate Driveways along North & South Main Streets
-    const nwDrive = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.12, 6.4), tex.sidewalk);
-    nwDrive.position.set(-42.5, 0.05, -23.0);
+    const nwDrive = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.12, 7.6), tex.sidewalk);
+    nwDrive.position.set(-42.5, 0.05, -23.6);
     nwDrive.receiveShadow = true;
     g.add(nwDrive);
 
@@ -617,12 +758,12 @@ export class PlazaWorld {
     const whiteFenceMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.55 });
     const picketCoords: [number, number, number][] = [];
     const postCoords: [number, number][] = [];
-    // Front-North (x=-20.6, z -7.8..-0.8)
-    for (let z = -7.8; z <= -0.8; z += 0.36) picketCoords.push([-20.6, z, Math.PI / 2]);
-    // Front-South (x=-20.6, z 6.2..7.8)
-    for (let z = 6.2; z <= 7.8; z += 0.36) picketCoords.push([-20.6, z, Math.PI / 2]);
-    // North & South runs (z=±7.8, x -41.6..-20.6)
-    for (let x = -41.6; x <= -20.6; x += 0.38) {
+    // Front-North (x=-20.6, z -7.8..-3.4) — symmetric opening z ∈ [-3.4, +3.4]
+    for (let z = -7.8; z <= -3.4 + 0.01; z += 0.36) picketCoords.push([-20.6, z, Math.PI / 2]);
+    // Front-South (x=-20.6, z 3.4..7.8)
+    for (let z = 3.4; z <= 7.8 + 0.01; z += 0.36) picketCoords.push([-20.6, z, Math.PI / 2]);
+    // North & South runs extended west to x = -48.5 to neatly frame the backyard pool lot!
+    for (let x = -48.5; x <= -20.6 + 0.01; x += 0.38) {
       picketCoords.push([x, -7.8, 0]);
       picketCoords.push([x, 7.8, 0]);
     }
@@ -636,10 +777,10 @@ export class PlazaWorld {
     });
     g.add(picketInst);
 
-    for (let x = -41.6; x <= -20.6; x += 4.2) {
+    for (let x = -48.5; x <= -20.6 + 0.01; x += 4.65) {
       postCoords.push([x, -7.8], [x, 7.8]);
     }
-    postCoords.push([-20.6, -4.3], [-20.6, -0.8], [-20.6, 6.2]);
+    postCoords.push([-20.6, -5.6], [-20.6, -3.4], [-20.6, 3.4], [-20.6, 5.6]);
     const postInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.18, 1.12, 0.18), whiteFenceMat, postCoords.length);
     postCoords.forEach(([px, pz], i) => {
       this.tmpDummy.position.set(px, 0.56, pz);
@@ -652,18 +793,20 @@ export class PlazaWorld {
 
     // Horizontal rails
     for (const ry of [0.34, 0.76]) {
-      const rN = new THREE.Mesh(new THREE.BoxGeometry(21.0, 0.07, 0.06), whiteFenceMat);
-      rN.position.set(-31.1, ry, -7.8);
-      const rS = new THREE.Mesh(new THREE.BoxGeometry(21.0, 0.07, 0.06), whiteFenceMat);
-      rS.position.set(-31.1, ry, 7.8);
-      const rFN = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 7.0), whiteFenceMat);
-      rFN.position.set(-20.6, ry, -4.3);
-      g.add(rN, rS, rFN);
+      const rN = new THREE.Mesh(new THREE.BoxGeometry(27.9, 0.07, 0.06), whiteFenceMat);
+      rN.position.set(-34.55, ry, -7.8);
+      const rS = new THREE.Mesh(new THREE.BoxGeometry(27.9, 0.07, 0.06), whiteFenceMat);
+      rS.position.set(-34.55, ry, 7.8);
+      const rFN = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 4.4), whiteFenceMat);
+      rFN.position.set(-20.6, ry, -5.6);
+      const rFS = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 4.4), whiteFenceMat);
+      rFS.position.set(-20.6, ry, 5.6);
+      g.add(rN, rS, rFN, rFS);
     }
 
-    // Classic Suburban Mailbox beside Villa Driveway (-20.6, 0, -0.95)
+    // Classic Suburban Mailbox neatly beside Villa Driveway (-20.6, 0, -3.7)
     const mb = new THREE.Group();
-    mb.position.set(-20.6, 0, -0.95);
+    mb.position.set(-20.6, 0, -3.7);
     const mbPost = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.15, 0.12), whiteFenceMat);
     mbPost.position.y = 0.58;
     const navyMat = new THREE.MeshStandardMaterial({ color: '#1e3a8a', metalness: 0.45, roughness: 0.35 });
@@ -741,15 +884,25 @@ export class PlazaWorld {
   }
 
   private buildRealisticStreetDetails() {
-    // 1. 12 Street Lamps wired into Night Cycle (with glowing bulb + volumetric cone + warm ground halo!)
+    // 1. 20 Street Lamps (12 downtown + 8 outer portal avenues) oriented so every arm overhangs its nearest asphalt lane!
     const poleMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.4 });
-    const lampSpots: [number, number][] = [
-      [-9.5, 9.5], [9.5, 9.5], [-9.5, -9.5], [9.5, -9.5],
-      [-20, 9.5], [20, 9.5], [-20, -9.5], [20, -9.5],
-      [-20, 18.8], [20, 18.8], [-20, -18.8], [20, -18.8]
+    // [x, z, rotY] where local arm +X rotates to (cos(rotY), -sin(rotY))
+    const lampSpots: [number, number, number][] = [
+      // 4 Inner Town Square corner lamps overhanging West/East avenues (x = ±14)
+      [-9.5, 9.5, Math.PI], [9.5, 9.5, 0], [-9.5, -9.5, Math.PI], [9.5, -9.5, 0],
+      // 8 Downtown Main Street lamps overhanging South/North main avenues (z = ±14)
+      [-20, 9.5, -Math.PI / 2], [20, 9.5, -Math.PI / 2],
+      [-20, -9.5, Math.PI / 2], [20, -9.5, Math.PI / 2],
+      [-20, 18.8, Math.PI / 2], [20, 18.8, Math.PI / 2],
+      [-20, -18.8, -Math.PI / 2], [20, -18.8, -Math.PI / 2],
+      // 8 Outer Portal Avenue lamps welcoming players toward all 8 road-end portals at night
+      [-36, -18.5, -Math.PI / 2], [-36, 18.5, Math.PI / 2],
+      [36, -18.5, -Math.PI / 2], [36, 18.5, Math.PI / 2],
+      [-18.5, -36, 0], [18.5, -36, Math.PI],
+      [-18.5, 36, 0], [18.5, 36, Math.PI]
     ];
 
-    for (const [lx, lz] of lampSpots) {
+    for (const [lx, lz, rotY] of lampSpots) {
       const lamp = new THREE.Group();
       const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.25, 0.85, 8), poleMat);
       ped.position.y = 0.42;
@@ -815,23 +968,25 @@ export class PlazaWorld {
       lamp.add(groundGlow);
 
       lamp.position.set(lx, 0, lz);
+      lamp.rotation.y = rotY;
       this.group.add(lamp);
 
       this.streetLamps.push({
-        pos: new THREE.Vector3(lx + 0.68, 0, lz),
+        pos: new THREE.Vector3(lx + Math.cos(rotY) * 0.68, 0, lz - Math.sin(rotY) * 0.68),
         bulbMat,
         cone,
         groundGlow
       });
     }
 
-    // 2. 4 Working Synchronized Traffic Lights at Downtown Intersections!
+    // 2. 4 Working Synchronized Traffic Lights at Downtown Intersections (front +Z & rear -Z bulbs!)
     const trafficCoords: [number, number, number][] = [
       [-9.8, -18.5, 0],
       [9.8, -18.5, 1],
       [-9.8, 18.5, 1],
       [9.8, 18.5, 0]
     ];
+    const trafficBulbGeo = new THREE.SphereGeometry(0.15, 8, 8);
     for (const [tx, tz, phaseOffset] of trafficCoords) {
       const g = new THREE.Group();
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 4.8, 8), poleMat);
@@ -845,13 +1000,15 @@ export class PlazaWorld {
       const yellow = new THREE.MeshBasicMaterial({ color: '#332b11' });
       const green = new THREE.MeshBasicMaterial({ color: '#11331a' });
 
-      const rMesh = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 8), red);
-      rMesh.position.set(0, 4.82, 0.22);
-      const yMesh = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 8), yellow);
-      yMesh.position.set(0, 4.4, 0.22);
-      const gMesh = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 8), green);
-      gMesh.position.set(0, 3.98, 0.22);
-      g.add(rMesh, yMesh, gMesh);
+      for (const sideZ of [0.22, -0.22]) {
+        const rMesh = new THREE.Mesh(trafficBulbGeo, red);
+        rMesh.position.set(0, 4.82, sideZ);
+        const yMesh = new THREE.Mesh(trafficBulbGeo, yellow);
+        yMesh.position.set(0, 4.4, sideZ);
+        const gMesh = new THREE.Mesh(trafficBulbGeo, green);
+        gMesh.position.set(0, 3.98, sideZ);
+        g.add(rMesh, yMesh, gMesh);
+      }
 
       g.position.set(tx, 0, tz);
       this.group.add(g);
@@ -874,7 +1031,7 @@ export class PlazaWorld {
       this.group.add(bin);
     }
 
-    // 4. Bus Stop Shelter on South Main Street
+    // 4. Bus Stop Shelter on South Main Street (rotated to face the z = 14 road!)
     const busStop = new THREE.Group();
     const glassMat = new THREE.MeshStandardMaterial({ color: '#bae6fd', transparent: true, opacity: 0.55 });
     const shelterRoof = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.18, 2.0), poleMat);
@@ -887,14 +1044,16 @@ export class PlazaWorld {
     busBench.position.set(0, 0.55, -0.35);
     busStop.add(busBench);
     busStop.position.set(-7.5, 0.1, 19.2);
+    busStop.rotation.y = Math.PI;
     this.group.add(busStop);
 
     // 5. 18 Multi-Cluster Stylized Sunlit Trees + Blossoms (InstancedMesh — 4 Draw Calls Total!)
+    // Relocated clear of villa pool decks, fountains, garages & building walls!
     const treeSpots: [number, number][] = [
       [22.8, -5.6], [36.8, -5.8], [38.5, 6.2], [49.2, -5.5], [49.2, 5.5],
       [47.8, 23.2], [47.5, 34.5], [37.5, 38.5],
-      [-21.0, -36.5], [21.0, -36.5], [40.5, -24.0], [41.0, -33.5], [-40.5, -36.5],
-      [-44.5, -5.2], [-44.5, 5.4], [-42.5, 22.8], [-21.0, 36.5], [21.0, 36.5]
+      [-21.5, -40.5], [21.5, -40.5], [40.5, -24.0], [41.0, -33.5], [-39.5, -41.5],
+      [-51.5, -6.5], [-51.5, 6.5], [-39.5, 38.5], [-21.5, 40.5], [21.5, 40.5]
     ];
     const trunkInst = new THREE.InstancedMesh(
       new THREE.CylinderGeometry(0.22, 0.42, 2.7, 7),
@@ -1298,6 +1457,10 @@ export class PlazaWorld {
     board.scale.set(0.66, 0.68, 1);
     g.add(board);
     return g;
+  }
+
+  public resolveCollisions(pos: THREE.Vector3, radius = 0.52) {
+    this.interiors.resolveExteriorCollisions(pos, radius);
   }
 
   public update(dt: number, playerPos: THREE.Vector3, nightFactor: number, houseEditMode = false, cctvVaultActive = false) {

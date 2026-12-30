@@ -11,9 +11,9 @@ const FLOOR_CZ = -4;
 const FLOOR_MIN_X = FLOOR_CX - (GRID * TILE) / 2; // -7.2
 const FLOOR_MIN_Z = FLOOR_CZ - (GRID * TILE) / 2; // -11.2
 const ROUNDS = 3;
-const STEPS_PER_ROUND = 12;
+const STEPS_PER_ROUND = 8;
 const MAX_MISSES = 3;
-const ROUND_WINDOWS = [2.6, 2.05, 1.6];
+const ROUND_WINDOWS = [2.9, 2.35, 1.85];
 const WIN_REWARD = 30;
 const PRANK_REWARD = 3;
 const MAX_PRANKS = 2;
@@ -29,8 +29,8 @@ export class KromiNightWorld implements AdventureWorld {
   readonly tagline = 'Neon karolarda dans et, Kuromi şakasına yakalanma!';
   readonly accent = '#ff4fd8';
   readonly group = new THREE.Group();
-  readonly spawnLocal = new THREE.Vector3(0, 0, 24);
-  readonly exitLocal = new THREE.Vector3(0, 0, 30);
+  readonly spawnLocal = new THREE.Vector3(0, 0, 10.5);
+  readonly exitLocal = new THREE.Vector3(-10.5, 0, 14.5);
   readonly gravityMul = 1;
   readonly speedMul = 1.1;
 
@@ -44,6 +44,8 @@ export class KromiNightWorld implements AdventureWorld {
   private tileMissFlash = new Float32Array(GRID * GRID); // >0 miss flash (red)
   private candidates = new Int32Array(GRID * GRID);
   private marker!: THREE.Group;
+  private timerRing!: THREE.Mesh;
+  private timerRingMat!: THREE.MeshStandardMaterial;
 
   // colors (preallocated)
   private cPurple = new THREE.Color('#9D4EDD');
@@ -91,6 +93,7 @@ export class KromiNightWorld implements AdventureWorld {
   private remaining = 0;
   private gapTimer = 0;
   private pranks = 0;
+  private streak = 0;
   private rewarded = false;
   private lastCountShown = -1;
   private newRecord = false;
@@ -172,10 +175,10 @@ export class KromiNightWorld implements AdventureWorld {
     // glowing path from spawn to floor
     const dotGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.06, 16);
     const dotMat = mat('#00F0FF', { emissive: '#00F0FF', ei: 1.2 });
-    const dots = new THREE.InstancedMesh(dotGeo, dotMat, 16);
-    for (let i = 0; i < 8; i++) {
+    const dots = new THREE.InstancedMesh(dotGeo, dotMat, 10);
+    for (let i = 0; i < 5; i++) {
       for (let s = 0; s < 2; s++) {
-        this.dummy.position.set(s === 0 ? -1.6 : 1.6, 0.03, 6 + i * 2.2);
+        this.dummy.position.set(s === 0 ? -1.6 : 1.6, 0.03, 4.2 + i * 1.5);
         this.dummy.rotation.set(0, 0, 0);
         this.dummy.scale.setScalar(1);
         this.dummy.updateMatrix();
@@ -216,6 +219,12 @@ export class KromiNightWorld implements AdventureWorld {
     mesh(this.marker, new THREE.SphereGeometry(0.32, 16, 12), mat('#ffffff', { emissive: '#ffffff', ei: 0.4 }), 0, 0.65, 0, false);
     this.marker.visible = false;
     g.add(this.marker);
+
+    // shrinking glowing neon floor timer ring on the active target tile
+    this.timerRingMat = mat('#00F0FF', { emissive: '#00F0FF', ei: 1.8, opacity: 0.92, rough: 0.15 });
+    this.timerRing = mesh(g, new THREE.TorusGeometry(1.04, 0.085, 8, 32), this.timerRingMat, 0, 0.15, 0, false);
+    this.timerRing.rotation.x = Math.PI / 2;
+    this.timerRing.visible = false;
   }
 
   private tileX(c: number) {
@@ -523,12 +532,14 @@ export class KromiNightWorld implements AdventureWorld {
     this.remaining = 0;
     this.gapTimer = 0;
     this.pranks = 0;
+    this.streak = 0;
     this.rewarded = false;
     this.newRecord = false;
     this.lastCountShown = -1;
     this.tileFlash.fill(0);
     this.tileMissFlash.fill(0);
     this.marker.visible = false;
+    this.timerRing.visible = false;
     ctx.refreshHud();
   }
 
@@ -548,20 +559,26 @@ export class KromiNightWorld implements AdventureWorld {
     for (let i = 0; i < GRID * GRID; i++) {
       if (i === from || i === this.target) continue;
       const d = Math.max(Math.abs((i % GRID) - rc), Math.abs(((i / GRID) | 0) - rr));
-      if (d >= 1 && d <= 3) this.candidates[n++] = i;
+      if (d >= 1 && d <= 2) this.candidates[n++] = i;
     }
     this.target = n > 0 ? this.candidates[(Math.random() * n) | 0] : (ref + 7) % (GRID * GRID);
-    this.window = Math.max(0.9, ROUND_WINDOWS[this.round] - this.step * 0.03);
+    this.window = Math.max(1.2, ROUND_WINDOWS[this.round] - this.step * 0.03);
     this.remaining = this.window;
     this.targetIsPrank = this.step > 1 && this.pranks < MAX_PRANKS && Math.random() < 0.09;
     this.phase = 'play';
+    const tx = this.tileX(this.target % GRID);
+    const tz = this.tileZ((this.target / GRID) | 0);
     this.marker.visible = true;
-    this.marker.position.set(this.tileX(this.target % GRID), 2.2, this.tileZ((this.target / GRID) | 0));
+    this.marker.position.set(tx, 2.2, tz);
+    this.timerRing.visible = true;
+    this.timerRing.position.set(tx, 0.15, tz);
+    this.timerRing.scale.set(1.05, 1.05, 1);
   }
 
   private advance(ctx: WorldContext) {
     this.target = -1;
     this.marker.visible = false;
+    this.timerRing.visible = false;
     this.step++;
     if (this.step >= STEPS_PER_ROUND) {
       this.step = 0;
@@ -582,6 +599,7 @@ export class KromiNightWorld implements AdventureWorld {
   private win(ctx: WorldContext) {
     this.phase = 'won';
     this.marker.visible = false;
+    this.timerRing.visible = false;
     if (this.rewarded) return;
     this.rewarded = true;
     ctx.sfx('victory');
@@ -589,14 +607,19 @@ export class KromiNightWorld implements AdventureWorld {
     ctx.burst(this.tmpPos, '#FF4FD8', 40, true);
     ctx.addStars(WIN_REWARD);
     this.newRecord = this.best.submit(this.score);
-    ctx.notify(`🎉 Harika dans! +${WIN_REWARD} ⭐`);
-    if (this.newRecord) ctx.notify(`🏆 YENİ REKOR! ${this.score} puan`);
+    ctx.markCleared();
+    ctx.notify(
+      this.newRecord
+        ? `🏆 YENİ REKOR! ${this.score} puan • +${WIN_REWARD} ⭐`
+        : `🎉 Harika dans! ${this.score} puan • +${WIN_REWARD} ⭐`
+    );
     ctx.refreshHud();
   }
 
   private fail(ctx: WorldContext) {
     this.phase = 'failed';
     this.marker.visible = false;
+    this.timerRing.visible = false;
     this.target = -1;
     ctx.notify('Az kaldı! Tekrar Oyna butonuna bas 💪');
     ctx.refreshHud();
@@ -637,6 +660,8 @@ export class KromiNightWorld implements AdventureWorld {
           this.tileFlash[idx] = 0.45;
           const pts = 10 + Math.round((Math.max(0, this.remaining) / this.window) * 10);
           this.score += pts;
+          this.streak++;
+          const isStreakBurst = this.streak % 5 === 0;
           ctx.sfx('click');
           this.tmpPos.set(this.tileX(idx % GRID), 0.6, this.tileZ((idx / GRID) | 0));
           if (this.targetIsPrank) {
@@ -644,8 +669,12 @@ export class KromiNightWorld implements AdventureWorld {
             this.score += 25;
             ctx.addStars(PRANK_REWARD);
             ctx.sfx('star');
-            ctx.notify('Şaka yaptım! 😈 – Kuromi (+3 ⭐)');
-            ctx.burst(this.tmpPos, '#FFC83D', 24, false);
+            ctx.notify(isStreakBurst ? `🌈 ${this.streak}x Kombo + Şaka! 😈 (+3 ⭐)` : 'Şaka yaptım! 😈 – Kuromi (+3 ⭐)');
+            ctx.burst(this.tmpPos, '#FFC83D', isStreakBurst ? 28 : 24, isStreakBurst);
+          } else if (isStreakBurst) {
+            ctx.sfx('magic');
+            ctx.notify(`🌈 ${this.streak}x Süper Kombo! 🔥`);
+            ctx.burst(this.tmpPos, '#FF4FD8', 26, true);
           } else {
             ctx.burst(this.tmpPos, '#FF4FD8', 12, false);
           }
@@ -654,6 +683,7 @@ export class KromiNightWorld implements AdventureWorld {
         } else if (this.remaining <= 0) {
           this.tileMissFlash[this.target] = 0.6;
           this.misses++;
+          this.streak = 0;
           ctx.sfx('fail');
           if (this.misses >= MAX_MISSES) {
             this.fail(ctx);
@@ -710,6 +740,15 @@ export class KromiNightWorld implements AdventureWorld {
     if (this.marker.visible) {
       this.marker.position.y = 2.2 + Math.sin(t * 6) * 0.3;
       this.marker.rotation.y += dt * 3;
+    }
+    if (this.timerRing.visible && this.phase === 'play' && this.target >= 0) {
+      const frac = Math.max(0, Math.min(1, this.remaining / this.window));
+      const rs = 0.22 + 0.85 * frac;
+      this.timerRing.scale.set(rs, rs, 1);
+      const baseCol = this.targetIsPrank ? this.cGold : this.cCyan;
+      this.timerRingMat.color.copy(this.cRed).lerp(baseCol, frac);
+      this.timerRingMat.emissive.copy(this.timerRingMat.color);
+      this.timerRingMat.emissiveIntensity = 1.4 + (1 - frac) * 1.2 + Math.sin(t * 16) * 0.2;
     }
 
     // ---- props
@@ -789,10 +828,11 @@ export class KromiNightWorld implements AdventureWorld {
 
   getHud(): WorldHudInfo {
     const bestV = this.best.get();
-    const best = bestV !== null ? `🏆 En İyi: ${bestV} puan` : '🏆 En İyi: henüz yok';
+    const best = bestV !== null ? `🏆 ${bestV}` : undefined;
     let hearts = '';
     for (let i = 0; i < MAX_MISSES; i++) hearts += i < MAX_MISSES - this.misses ? '💖' : '🖤';
-    const stepNo = Math.min(this.round * STEPS_PER_ROUND + this.step + 1, ROUNDS * STEPS_PER_ROUND);
+    const total = ROUNDS * STEPS_PER_ROUND;
+    const stepNo = Math.min(this.round * STEPS_PER_ROUND + this.step + 1, total);
     switch (this.phase) {
       case 'idle':
         return { status: '🖤 Dans pistine hoş geldin!', best, hint: 'Başlamak için Tekrar Oyna 🎵' };
@@ -801,18 +841,16 @@ export class KromiNightWorld implements AdventureWorld {
         return { status: `🚦 ${n}...`, best, hint: 'Dans pistine geç! Pembe karoya basmaya hazır ol 💃' };
       }
       case 'play':
-      case 'gap': {
-        const timeLeft = this.phase === 'play' ? ` • ⌛ ${Math.max(0, this.remaining).toFixed(1)}` : '';
+      case 'gap':
         return {
-          status: `🎵 Tur ${Math.min(this.round + 1, ROUNDS)}/${ROUNDS} • Adım ${stepNo}/${ROUNDS * STEPS_PER_ROUND} • ⭐ ${this.score} • ${hearts} • ⏱️ ${fmtSec(this.elapsed)}${timeLeft}`,
+          status: `🎵 ${stepNo}/${total} • ⭐ ${this.score} • ${hearts}`,
           best,
-          hint: this.targetIsPrank && this.phase === 'play' ? '✨ Altın karo! Kuromi bir şaka hazırlıyor 😈' : 'Parlayan pembe karoya bas, sönmeden! 💗'
+          hint: this.targetIsPrank && this.phase === 'play' ? '✨ Altın karo! Kuromi bir şaka hazırlıyor 😈' : 'Parlayan pembe karoya bas, halka küçülmeden! 💗'
         };
-      }
       case 'won':
         return {
           status: `🎉 Kazandın! ⭐ ${this.score} puan • ⏱️ ${fmtSec(this.elapsed)}`,
-          best: this.newRecord ? `🏆 YENİ REKOR! ${this.score} puan` : best,
+          best: this.newRecord ? `🏆 YENİ: ${this.score}` : best,
           hint: `+${WIN_REWARD} yıldız kazandın! Tekrar dans etmek ister misin? 🖤`,
           finished: true
         };

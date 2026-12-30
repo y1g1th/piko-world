@@ -65,6 +65,7 @@ export class KartWorld implements AdventureWorld {
   private trophyStar!: THREE.Mesh;
   private pizzaSliceGroup!: THREE.Group;
   private pizzaGlowMat!: THREE.MeshStandardMaterial;
+  private gateBeacon!: THREE.Group;
   private readonly pizzaPos = new THREE.Vector3(34.1, 0, -2);
 
   // Reusable scratch objects (zero per-frame allocations)
@@ -82,6 +83,7 @@ export class KartWorld implements AdventureWorld {
   private rewarded = false;
   private pizzaFound = false;
   private boostCooldown = 0;
+  private touchMode = false;
 
   constructor() {
     this.rings = new RingRace(this.group, '#3A86FF', '#FFD60A');
@@ -111,6 +113,7 @@ export class KartWorld implements AdventureWorld {
     this.buildTrackProps(curve);
     this.buildBoostPads(curve);
     this.buildCheckpointGates(curve);
+    this.buildGateBeacon();
     this.buildOuterDecor();
     this.setArchLights('red');
   }
@@ -734,6 +737,18 @@ export class KartWorld implements AdventureWorld {
     this.rings.reset();
   }
 
+  private buildGateBeacon(): void {
+    this.gateBeacon = new THREE.Group();
+    const arrowMat = mat('#FFD60A', { emissive: '#FFAA00', ei: 1.5, rough: 0.2 });
+    const cone = mesh(this.gateBeacon, new THREE.ConeGeometry(1.05, 1.85, 12), arrowMat, 0, 0, 0, false);
+    cone.rotation.x = Math.PI;
+    const stem = mesh(this.gateBeacon, new THREE.CylinderGeometry(0.32, 0.32, 1.0, 10), arrowMat, 0, 1.35, 0, false);
+    stem.castShadow = false;
+    const halo = mesh(this.gateBeacon, new THREE.TorusGeometry(1.18, 0.12, 8, 22), arrowMat, 0, 0.9, 0, false);
+    halo.rotation.x = Math.PI / 2;
+    this.group.add(this.gateBeacon);
+  }
+
   private buildOuterDecor(): void {
     // Waving racing flags around the infield and track perimeter
     const flagSpecs: { x: number; z: number; color: string; rotY: number }[] = [
@@ -841,6 +856,7 @@ export class KartWorld implements AdventureWorld {
   }
 
   start(ctx: WorldContext): void {
+    this.touchMode = Boolean(ctx.isTouch);
     this.phase = 'countdown';
     this.countdown = COUNTDOWN_DURATION;
     this.lastCountdownDigit = 3;
@@ -888,11 +904,26 @@ export class KartWorld implements AdventureWorld {
         const dz = playerLocal.z - pad.pos.z;
         if (dx * dx + dz * dz < 2.8 * 2.8) {
           this.boostCooldown = 2.2;
+          ctx.triggerTurbo?.();
           ctx.burst(pad.pos, '#FFD60A', 22, false);
           ctx.sfx('whoosh');
-          ctx.notify('Turbo için T tuşu! 🔥');
+          ctx.notify('🚀 TURBO HIZ! 🔥');
         }
       }
+    }
+
+    // Animate bouncing golden arrow beacon above active yellow checkpoint gate
+    const activeGate = this.rings.rings[this.rings.next];
+    if (activeGate && this.phase !== 'finished') {
+      this.gateBeacon.visible = true;
+      this.gateBeacon.position.set(
+        activeGate.pos.x,
+        activeGate.pos.y + 5.1 + Math.sin(this.time * 6.2) * 0.55,
+        activeGate.pos.z
+      );
+      this.gateBeacon.rotation.y = this.time * 2.6;
+    } else {
+      this.gateBeacon.visible = false;
     }
 
     // 2. Hidden Pizza Sign Gate easter egg behind grandstand
@@ -931,7 +962,7 @@ export class KartWorld implements AdventureWorld {
 
     if (this.phase === 'racing') {
       this.elapsed += dt;
-      if (this.rings.update(this.time, playerLocal, 4.6)) {
+      if (this.rings.update(this.time, playerLocal, 5.8)) {
         const passedRing = this.rings.rings[this.rings.next - 1];
         if (passedRing) {
           this.respawnPos.set(passedRing.pos.x, 0, passedRing.pos.z);
@@ -954,6 +985,7 @@ export class KartWorld implements AdventureWorld {
               ctx.burst(playerLocal, '#FFD60A', 40, true);
               ctx.addStars(reward);
               const isNewBest = this.best.submit(this.elapsed);
+              ctx.markCleared();
               if (isNewBest) {
                 ctx.notify(`🏆 YENİ REKOR! ${fmtSec(this.elapsed)} (+${reward} ⭐)`);
               } else {
@@ -989,13 +1021,14 @@ export class KartWorld implements AdventureWorld {
   getHud(): WorldHudInfo {
     const bestVal = this.best.get();
     const best = bestVal !== null ? `🏆 En İyi: ${fmtSec(bestVal)}` : undefined;
+    const turboHint = this.touchMode ? '🚀 TURBO bas & sarı okları yakala!' : 'Turbo için T tuşu! 🔥';
 
     if (this.phase === 'countdown') {
       const digit = Math.max(1, Math.ceil((this.countdown / COUNTDOWN_DURATION) * 3));
       return {
         status: `🚦 ${digit}.. Hazırlan! • 🏁 Tur 1/${TOTAL_LAPS}`,
         best,
-        hint: 'Kemerini tak! Sarı kapılardan geç, Turbo için T tuşu!'
+        hint: turboHint
       };
     }
 
@@ -1011,10 +1044,11 @@ export class KartWorld implements AdventureWorld {
       };
     }
 
+    const gateNo = this.rings.next;
     return {
-      status: `🏁 Tur ${this.lap}/${TOTAL_LAPS} • 🎯 ${this.rings.next}/${GATE_COUNT} • ⏱️ ${fmtSec(this.elapsed)}`,
+      status: `🏁 ${this.lap}/${TOTAL_LAPS} • 🎯 ${gateNo}/${GATE_COUNT} • ⏱️ ${this.elapsed.toFixed(1)}s`,
       best,
-      hint: this.lap === 1 ? 'Parlayan sarı kapıdan geç! Turbo için T tuşu 🔥' : 'Son tur! 50 sn altı 35 ⭐ kazandırır!'
+      hint: this.lap === 1 ? turboHint : 'Son tur! 50 sn altı 35 ⭐ kazandırır!'
     };
   }
 }

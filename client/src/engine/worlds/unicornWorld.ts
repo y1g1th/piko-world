@@ -22,6 +22,8 @@ interface CrystalSlot {
   auraMesh: THREE.Mesh;
   auraMat: THREE.MeshStandardMaterial;
   starRing: THREE.Mesh;
+  beamMesh: THREE.Mesh;
+  beamMat: THREE.MeshBasicMaterial;
   x: number;
   baseY: number;
   z: number;
@@ -75,7 +77,7 @@ const ISLAND_RADIUS = 35;
 const PLAY_CLAMP_RADIUS = 33.2;
 const TIME_LIMIT = 90;
 const COUNTDOWN_DURATION = 2.5;
-const CRYSTAL_PICK_RADIUS = 1.5;
+const CRYSTAL_PICK_RADIUS = 2.0;
 const CRYSTAL_PROXIMITY_RADIUS = 6.0;
 const THRONE_X = 16;
 const THRONE_Z = -5;
@@ -966,6 +968,8 @@ export class UnicornWorld implements AdventureWorld {
     auraGeo.scale(0.95, 1.45, 0.95);
     const starRingGeo = createStarGeo(0.24, 0.11, 0.06);
     const goldStarMat = mat('#FFD700', { rough: 0.2, metal: 0.82, emissive: '#FFD700', ei: 0.6 });
+    const beamGeo = new THREE.CylinderGeometry(0.16, 0.44, 1.0, 10, 1, true);
+    beamGeo.translate(0, 0.5, 0);
 
     for (let i = 0; i < CRYSTAL_SPECS.length; i++) {
       const spec = CRYSTAL_SPECS[i];
@@ -992,6 +996,19 @@ export class UnicornWorld implements AdventureWorld {
 
       const starRing = mesh(cg, starRingGeo, goldStarMat, 0, 0.85, 0, false);
 
+      const beamMat = new THREE.MeshBasicMaterial({
+        color: spec.color,
+        transparent: true,
+        opacity: 0.16,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide
+      });
+      const beamMesh = new THREE.Mesh(beamGeo, beamMat);
+      beamMesh.position.set(spec.x, 0.35, spec.z);
+      beamMesh.scale.set(0.85, 7.5, 0.85);
+      this.group.add(beamMesh);
+
       this.crystals.push({
         index: i,
         obj: cg,
@@ -999,6 +1016,8 @@ export class UnicornWorld implements AdventureWorld {
         auraMesh,
         auraMat,
         starRing,
+        beamMesh,
+        beamMat,
         x: spec.x,
         baseY,
         z: spec.z,
@@ -1108,6 +1127,9 @@ export class UnicornWorld implements AdventureWorld {
       c.coreMat.emissiveIntensity = 0.85;
       c.auraMat.opacity = 0.26;
       c.auraMesh.scale.setScalar(1);
+      c.beamMesh.visible = true;
+      c.beamMesh.scale.set(0.85, 7.5, 0.85);
+      c.beamMat.opacity = 0.16;
     }
 
     // Reset all 8 rainbow arch segments
@@ -1252,6 +1274,7 @@ export class UnicornWorld implements AdventureWorld {
         const c = this.crystals[i];
         c.obj.rotation.y += safeDt * 1.8;
         c.obj.position.y = c.baseY + Math.sin(t * 2.8 + c.phase) * 0.2;
+        c.beamMat.opacity = 0.14 + Math.sin(t * 3.2 + c.phase) * 0.04;
       }
 
       this.countdown -= safeDt;
@@ -1277,6 +1300,8 @@ export class UnicornWorld implements AdventureWorld {
 
     let minDist = 999;
     let pickedAny = false;
+    const remainingBefore = this.crystals.length - this.foundCount;
+    const boostBeams = remainingBefore > 0 && remainingBefore <= 3;
 
     for (let i = 0; i < this.crystals.length; i++) {
       const c = this.crystals[i];
@@ -1287,6 +1312,13 @@ export class UnicornWorld implements AdventureWorld {
       const distSq = dx * dx + dz * dz;
       const dist = Math.sqrt(distSq);
       if (dist < minDist) minDist = dist;
+
+      // Magical vertical pastel fairy-light beams (brighter & taller when <= 3 remain!)
+      const beamH = boostBeams ? 16.0 : 7.5;
+      const beamW = (boostBeams ? 1.25 : 0.85) + Math.sin(t * 4.0 + c.phase) * 0.12;
+      c.beamMesh.scale.set(beamW, beamH, beamW);
+      c.beamMat.opacity = (boostBeams ? 0.34 : 0.16) + Math.sin(t * 4.6 + c.phase) * (boostBeams ? 0.11 : 0.05);
+      c.beamMesh.rotation.y += safeDt * 1.2;
 
       // Within 6m: pulse brighter, bigger, and faster shimmer!
       const isNear = dist < CRYSTAL_PROXIMITY_RADIUS;
@@ -1310,11 +1342,12 @@ export class UnicornWorld implements AdventureWorld {
         c.starRing.rotation.y -= safeDt * 1.5;
       }
 
-      // Collect check (pickRadius = 1.5)
+      // Collect check (pickRadius = 2.0)
       const dy = playerLocal.y + 0.9 - c.baseY;
       if (distSq < CRYSTAL_PICK_RADIUS * CRYSTAL_PICK_RADIUS && Math.abs(dy) < 1.9) {
         c.taken = true;
         c.obj.visible = false;
+        c.beamMesh.visible = false;
         this.foundCount++;
         pickedAny = true;
 
@@ -1336,11 +1369,13 @@ export class UnicornWorld implements AdventureWorld {
         this.tmpPos.set(playerLocal.x, playerLocal.y + 1.5, playerLocal.z);
         ctx.burst(this.tmpPos, '#FFD700', 45, true);
         ctx.addStars(25);
-        ctx.notify('👑 Prensesin tacı kurtarıldı!');
         const isRecord = this.best.submit(this.elapsed);
-        if (isRecord) {
-          ctx.notify('🏆 YENİ REKOR!');
-        }
+        ctx.markCleared();
+        ctx.notify(
+          isRecord
+            ? `👑 Prensesin tacı kurtarıldı! 🏆 YENİ REKOR (${fmtSec(this.elapsed)}) • +25 ⭐`
+            : `👑 Prensesin tacı kurtarıldı! ${fmtSec(this.elapsed)} • +25 ⭐`
+        );
       }
       ctx.refreshHud();
       return;

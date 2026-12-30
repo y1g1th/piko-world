@@ -510,6 +510,38 @@ export const AI_DIRECTOR_CHALLENGES: AiChallenge[] = [
     },
     vehicle: 'cyber_car',
     reward: 20
+  },
+  {
+    title: '🎀 Coquette Pembe Prenses Günü',
+    quote: 'Pastel pembe coquette kombinini giy, altın tacını ve melek kanatlarını tak, pembe vibe scooterınla kasabanın en tatlı yıldızı ol!',
+    outfit: {
+      shirtColor: '#FF9EC7',
+      pantsColor: '#FFFFFF',
+      hairColor: '#F472B6',
+      hairStyle: 'space_buns',
+      hat: 'crown',
+      back: 'wings',
+      glasses: false,
+      bubblegum: true
+    },
+    vehicle: 'scooter',
+    reward: 25
+  },
+  {
+    title: '🌀 8 Dünya Portal Kaşifi Günü',
+    quote: 'Galaksi neon kaşif kostümünü ve kanatlarını kuşan, Mor Uçan Arabanla 8 gizli portal dünyasını fethedip Şampiyon Kupasını kap!',
+    outfit: {
+      shirtColor: '#4D96FF',
+      pantsColor: '#312A48',
+      hairColor: '#38BDF8',
+      hairStyle: 'space_buns',
+      hat: 'astro',
+      back: 'wings',
+      glasses: true,
+      bubblegum: false
+    },
+    vehicle: 'cyber_car',
+    reward: 30
   }
 ];
 

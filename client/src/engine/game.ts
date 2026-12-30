@@ -286,6 +286,7 @@ export class PikoGame {
   private playerVelY = 0;
   private playerRotY = Math.PI;
   private grounded = true;
+  private coyoteTimer = 0;
   private keys = new Set<string>();
   public mobileMove = { x: 0, y: 0 };
 
@@ -366,6 +367,7 @@ export class PikoGame {
 
     // Add world systems
     this.scene.add(this.world.group);
+    this.house.setVillaStyle(this.world.houses.currentPlayerStyle);
     this.scene.add(this.house.group);
     this.scene.add(this.parkour.group);
     this.world.group.add(this.adventure.townGates);
@@ -378,8 +380,27 @@ export class PikoGame {
       notify: (msg) => this.notify(msg),
       addStars: (amount) => {
         this.addStars(amount);
-        if (this.adventure.active) this.adventure.markCleared(this.adventure.active.id);
       },
+      markCleared: () => {
+        if (!this.adventure.active) return;
+        const res = this.adventure.markCleared(this.adventure.active.id);
+        if (res.allClearedNow) {
+          this.addStars(100);
+          sound.victory();
+          this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.0, 0)), '#ffd23f', 56, true);
+          this.notify('👑 EFSANE! 8/8 Portal Dünyasını tamamladın! (+100 ⭐)');
+        }
+        this.emitState();
+      },
+      triggerTurbo: () => {
+        if (this.currentVehicle !== 'none') {
+          this.turboUntil = performance.now() + 2600;
+          this.turboCooldownUntil = performance.now() + 2800;
+          sound.slideWhoosh();
+          this.emitState();
+        }
+      },
+      isTouch: this.isTouch,
       sfx: (name) => {
         const map: Record<string, () => void> = {
           star: () => sound.star(),
@@ -831,6 +852,7 @@ export class PikoGame {
     });
 
     dom.addEventListener('pointerdown', (e) => {
+      if (this.cctvFeed !== null) return;
       sound.unlock();
       this.lastPointerWasMouse = e.pointerType === 'mouse';
       this.updatePointer(e);
@@ -969,10 +991,11 @@ export class PikoGame {
   }
 
   public triggerJump() {
-    if (this.grounded) {
+    if (this.grounded || this.coyoteTimer > 0) {
       const jumpPower = performance.now() < this.jumpBoostUntil ? 13.8 : 10.6;
       this.playerVelY = jumpPower;
       this.grounded = false;
+      this.coyoteTimer = 0;
       sound.jump();
       this.playerPet.celebrateHop();
       if (this.avatarConfig.heldItem === 'skateboard') {
@@ -990,6 +1013,9 @@ export class PikoGame {
     this.mode = newMode;
     this.house.setEditMode(newMode === 'house_edit');
     this.parkour.setBuildMode(newMode === 'parkour_build');
+    const inHouseEdit = newMode === 'house_edit';
+    this.playerAvatar.root.visible = !inHouseEdit;
+    this.playerPet.root.visible = !inHouseEdit;
 
     if (newMode === 'plaza') {
       if (this.playerPos.y > 20) {
@@ -1013,10 +1039,12 @@ export class PikoGame {
       }
     } else if (newMode === 'house_edit') {
       this.setVehicle('none', true);
+      this.editorTouchMode = 'place';
       this.playerPos.set(HOME_CENTER.x + 8.5, 0.22, HOME_CENTER.z);
       this.camYaw = Math.PI / 2;
-      this.camPitch = 1.05;
-      this.camDist = 17.5;
+      this.camPitch = 1.02;
+      const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+      this.camDist = aspect < 1 ? 23.5 : (this.isMobile || window.innerHeight <= 520 ? 19.5 : 17.5);
       this.notify(
         this.isTouch
           ? '🏠 Lüks Villa Tasarımcısı! Üstten ev stilini seç veya dokunarak mobilya yerleştir!'
@@ -1034,6 +1062,7 @@ export class PikoGame {
       this.notify('🌈 Gökyüzü Parkuru başladı! Yıldızları topla ve bitiş kemerine ulaş!');
     } else if (newMode === 'parkour_build') {
       this.setVehicle('none', true);
+      this.editorTouchMode = 'place';
       this.camYaw = 0.45;
       this.camPitch = 0.78;
       this.camDist = 22;
@@ -1295,6 +1324,7 @@ export class PikoGame {
   public setVillaStyle(style: VillaStyleId) {
     this.world.houses.mountPlayerVilla(style);
     this.world.updateVillaSignStyle(style);
+    this.house.setVillaStyle(this.world.houses.currentPlayerStyle);
     const meta = VILLA_STYLE_CATALOG.find((x) => x.id === style);
     sound.victory();
     this.spawnBurst(HOME_CENTER.clone().add(new THREE.Vector3(0, 3.5, 0)), '#ffd23f', 26, true);
@@ -2497,12 +2527,12 @@ export class PikoGame {
         local.y += 0.3;
         this.playerVelY = 0;
         this.grounded = false;
+        this.coyoteTimer = 0;
         sound.waterSplash();
-      } else if (res.launchVelY && this.playerVelY <= 0.5 && res.groundY !== null && local.y <= res.groundY + 0.25) {
+      } else if (res.launchVelY) {
         this.playerVelY = res.launchVelY;
         this.grounded = false;
-        sound.trampoline();
-        this.spawnBurst(this.playerPos.clone(), w.accent, 10, true);
+        this.coyoteTimer = 0;
       } else if (res.groundY !== null && this.playerVelY <= 0.5 && local.y <= res.groundY + 0.08 && local.y >= res.groundY - 0.9) {
         local.y += (res.groundY - local.y) * Math.min(1, dt * 26);
         if (Math.abs(local.y - res.groundY) < 0.04) local.y = res.groundY;
@@ -2555,6 +2585,7 @@ export class PikoGame {
           this.playerPos.copy(this.parkour.checkpointPos);
           this.playerVelY = 0;
           this.grounded = false;
+          this.coyoteTimer = 0;
           this.notify(
             this.parkour.activeTheme === 'lava'
               ? '🌋 Lav\'a değdin! Kontrol noktasına ışınlandın!'
@@ -2571,6 +2602,14 @@ export class PikoGame {
       } else {
         this.grounded = false;
       }
+    }
+
+    if (this.grounded) {
+      this.coyoteTimer = 0.12;
+    } else if (this.playerVelY > 0.5) {
+      this.coyoteTimer = 0;
+    } else if (this.coyoteTimer > 0) {
+      this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
     }
 
     const inCar = this.currentVehicle !== 'none' && this.currentVehicle !== 'scooter';
@@ -2666,7 +2705,7 @@ export class PikoGame {
     let targetPitch = this.camPitch;
 
     if (this.mode === 'house_edit') {
-      this.tmpCamFocus.set(HOME_CENTER.x, HOME_CENTER.y + 0.8, HOME_CENTER.z);
+      this.tmpCamFocus.set(HOME_CENTER.x - 1.5, HOME_CENTER.y + 0.48, HOME_CENTER.z + 1.2);
     } else if (this.mode === 'parkour_build') {
       this.tmpCamFocus.set(PARKOUR_ORIGIN.x, PARKOUR_ORIGIN.y + this.parkour.buildY, PARKOUR_ORIGIN.z - 16);
     } else if (this.mode === 'plaza' && this.world.houses.isOnRearBalcony) {
@@ -2677,6 +2716,12 @@ export class PikoGame {
       // Smooth cozy interior camera framing for both Town Buildings & 2-Story Villa!
       targetDist = Math.min(this.camDist, this.world.houses.isInsideVilla ? 9.5 : 8.2);
       targetPitch = Math.max(this.camPitch, 0.64);
+    }
+
+    if (this.mode === 'adventure' && this.currentVehicle !== 'none' && this.camPointers.size === 0) {
+      const desiredYaw = this.playerRotY + Math.PI;
+      const delta = Math.atan2(Math.sin(desiredYaw - this.camYaw), Math.cos(desiredYaw - this.camYaw));
+      this.camYaw += delta * (1 - Math.exp(-3.5 * dt));
     }
 
     const horiz = Math.cos(targetPitch) * targetDist;

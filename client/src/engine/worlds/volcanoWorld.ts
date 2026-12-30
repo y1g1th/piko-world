@@ -142,6 +142,11 @@ export class VolcanoWorld implements AdventureWorld {
   private eggHatchAnim = 0;
   private eggBonusClaimed = false;
 
+  // Glowing golden waypoint beacon + arrow above next checkpoint / summit egg
+  private waypointGroup!: THREE.Group;
+  private waypointArrow!: THREE.Group;
+  private waypointBeamMat!: THREE.MeshBasicMaterial;
+
   // Game state
   private phase: GamePhase = 'countdown';
   private countdown = COUNTDOWN_DURATION;
@@ -178,6 +183,7 @@ export class VolcanoWorld implements AdventureWorld {
 
     // 5. Winding Platform Hop course (20 stepping rocks: 11 normal, 3 moving, 3 sinking, 3 checkpoints)
     this.buildPlatforms();
+    this.buildWaypointBeacon();
 
     // 6. Scenic volcanic crags, side islands, cute dinos, eggs, palm ferns, cartoon dino bones
     this.buildScenicDecor();
@@ -361,8 +367,8 @@ export class VolcanoWorld implements AdventureWorld {
     // Cartoon dino ribcage & bone on right side of start island
     this.addDinoBones(START_CENTER_X + 4.4, START_TOP_Y, START_CENTER_Z + 3.2, -0.6);
 
-    // Spotted decorative eggs clutch on left-back corner
-    this.addEggClutch(START_CENTER_X - 4.4, START_TOP_Y, START_CENTER_Z + 3.3);
+    // Spotted decorative eggs clutch on right-side clearing (away from exit pad)
+    this.addEggClutch(START_CENTER_X + 4.6, START_TOP_Y, START_CENTER_Z + 1.8);
 
     // Cute friendly green Dino greeter on the left side
     const greeter = this.buildCuteDino('#6A994E', '#FFB703', '#FF4500', 0.95);
@@ -711,6 +717,34 @@ export class VolcanoWorld implements AdventureWorld {
 
       this.platforms.push(rt);
     }
+  }
+
+  private buildWaypointBeacon() {
+    this.waypointGroup = new THREE.Group();
+    this.group.add(this.waypointGroup);
+
+    this.waypointBeamMat = new THREE.MeshBasicMaterial({
+      color: '#FFD166',
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide
+    });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.55, 9.5, 12, 1, true), this.waypointBeamMat);
+    beam.position.y = 4.75;
+    beam.castShadow = false;
+    this.waypointGroup.add(beam);
+
+    this.waypointArrow = new THREE.Group();
+    this.waypointArrow.position.y = 5.4;
+    this.waypointGroup.add(this.waypointArrow);
+
+    const arrowMat = mat('#FFB703', { emissive: '#FFD166', ei: 1.5, rough: 0.2 });
+    const cone = mesh(this.waypointArrow, new THREE.ConeGeometry(0.75, 1.35, 12), arrowMat, 0, 0, 0, false);
+    cone.rotation.x = Math.PI;
+    const halo = mesh(this.waypointArrow, new THREE.TorusGeometry(0.88, 0.1, 8, 22), arrowMat, 0, 0.85, 0, false);
+    halo.rotation.x = Math.PI / 2;
   }
 
   private buildScenicDecor() {
@@ -1140,6 +1174,29 @@ export class VolcanoWorld implements AdventureWorld {
       }
     }
 
+    // 4.5. Update glowing bobbing golden waypoint beacon above next unreached checkpoint (or Giant Summit Egg!)
+    if (this.phase === 'countdown' || this.phase === 'playing') {
+      let tx = NEST_X;
+      let ty = NEST_Y;
+      let tz = NEST_Z;
+      for (let i = 0; i < this.platforms.length; i++) {
+        const p = this.platforms[i];
+        if (p.kind === 'checkpoint' && !p.reached) {
+          tx = p.x;
+          ty = p.baseY;
+          tz = p.z;
+          break;
+        }
+      }
+      this.waypointGroup.visible = true;
+      this.waypointGroup.position.set(tx, ty, tz);
+      this.waypointArrow.position.y = 5.4 + Math.sin(this.animTime * 4.2) * 0.45;
+      this.waypointArrow.rotation.y = this.animTime * 2.4;
+      this.waypointBeamMat.opacity = 0.2 + Math.sin(this.animTime * 3.6) * 0.08;
+    } else {
+      this.waypointGroup.visible = false;
+    }
+
     // 5. Game flow: countdown -> playing -> win / timeout
     if (this.phase === 'countdown') {
       this.countdown -= safeDt;
@@ -1219,7 +1276,7 @@ export class VolcanoWorld implements AdventureWorld {
         p.crackMat.emissive.setHex(0xff0000);
         p.crackMat.emissiveIntensity = 1.4 + Math.sin(p.sinkTimer * 28) * 1.1;
       }
-      if (p.sinkTimer >= 1.1) {
+      if (p.sinkTimer >= 1.5) {
         p.sinkState = 'sunk';
         p.sinkTimer = 0;
         this.tmpVec.set(p.baseX, p.baseY + 0.2, p.baseZ);
@@ -1269,18 +1326,20 @@ export class VolcanoWorld implements AdventureWorld {
     ctx.burst(this.nestPos, '#FFB703', 40, true);
     ctx.addStars(40);
 
+    // Hatch the giant spotted dino egg on win (merged into ONE celebratory toast!)
+    this.triggerEggEasterEgg(ctx, true);
+    ctx.markCleared();
+
     if (isNewBest) {
-      ctx.notify(`🏆 YENİ REKOR! ${fmtSec(this.elapsed)} (+40 ⭐)`);
+      ctx.notify(`🏆 YENİ REKOR! ${fmtSec(this.elapsed)} • Bebek dino çıktı! 🦕 (+40 ⭐)`);
     } else {
-      ctx.notify(`🌋 Zirveye ulaştın! ${fmtSec(this.elapsed)} (+40 ⭐)`);
+      ctx.notify(`🌋 Zirve! ${fmtSec(this.elapsed)} • Bebek dino çıktı! 🦕 (+40 ⭐)`);
     }
 
-    // Hatch the giant spotted dino egg on win!
-    this.triggerEggEasterEgg(ctx);
     ctx.refreshHud();
   }
 
-  private triggerEggEasterEgg(ctx: WorldContext) {
+  private triggerEggEasterEgg(ctx: WorldContext, silent = false) {
     if (this.eggHatched) return;
     this.eggHatched = true;
     this.eggHatchAnim = 0;
@@ -1288,7 +1347,9 @@ export class VolcanoWorld implements AdventureWorld {
 
     ctx.burst(this.nestPos, '#6A994E', 24, true);
     ctx.sfx('magic');
-    ctx.notify('Bebek dino yumurtadan çıktı! 🦕');
+    if (!silent) {
+      ctx.notify('Bebek dino yumurtadan çıktı! 🦕');
+    }
 
     if (!this.eggBonusClaimed) {
       this.eggBonusClaimed = true;
@@ -1334,7 +1395,7 @@ export class VolcanoWorld implements AdventureWorld {
 
       const dx = playerLocal.x - p.x;
       const dz = playerLocal.z - p.z;
-      const r = p.radius + 0.28;
+      const r = p.radius + 0.42;
       const topY = p.kind === 'sinking' ? p.y : p.baseY;
 
       if (dx * dx + dz * dz <= r * r && playerLocal.y >= topY - 0.65) {

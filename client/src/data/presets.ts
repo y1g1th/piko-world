@@ -13,13 +13,13 @@ export const PARTY_HOUSE: HouseData = {
     { id: 'party_disco', assetId: 'disco_floor', pos: [0.0, 0, -0.5], rotY: 0, color: '#FF6B9D' },
     { id: 'party_boba', assetId: 'boba_bar', pos: [0.0, 0, -3.2], rotY: 0, color: '#FF6B9D' },
     { id: 'party_sofa', assetId: 'sofa', pos: [-2.2, 0, -0.5], rotY: Math.PI / 2, color: '#9B6BFF' },
-    { id: 'party_tramp', assetId: 'trampoline', pos: [2.5, 0, -2.8], rotY: 0, color: '#4CD97B' },
+    { id: 'party_tramp', assetId: 'trampoline', pos: [2.0, 0, -2.5], rotY: 0, color: '#4CD97B' },
     { id: 'party_aquarium', assetId: 'aquarium', pos: [2.6, 0, 0.2], rotY: -Math.PI / 2, color: '#48CAE4' },
-    { id: 'party_beanbag', assetId: 'plushie_beanbag', pos: [2.8, 0, 2.3], rotY: -Math.PI * 0.75, color: '#FFD23F' },
+    { id: 'party_beanbag', assetId: 'plushie_beanbag', pos: [-0.2, 0, 2.5], rotY: -Math.PI * 0.75, color: '#FFD23F' },
     { id: 'party_star1', assetId: 'star_lamp', pos: [-2.5, 0, -2.3], rotY: 0, color: '#FFD23F' },
-    { id: 'party_star2', assetId: 'star_lamp', pos: [3.8, 0, 1.1], rotY: 0, color: '#48CAE4' },
+    { id: 'party_star2', assetId: 'star_lamp', pos: [2.9, 0, 1.8], rotY: 0, color: '#48CAE4' },
     { id: 'party_plant', assetId: 'plant', pos: [-1.7, 0, -3.4], rotY: 0, color: '#4CD97B' },
-    { id: 'party_lamp', assetId: 'lamp', pos: [3.8, 0, 3.6], rotY: -Math.PI * 0.75, color: '#FF6B9D' }
+    { id: 'party_lamp', assetId: 'lamp', pos: [2.9, 0, 3.5], rotY: -Math.PI * 0.75, color: '#FF6B9D' }
   ]
 };
 
@@ -33,9 +33,9 @@ export const KROMI_HOUSE: HouseData = {
     { id: 'kromi_sofa', assetId: 'sofa', pos: [0.6, 0, 0.2], rotY: Math.PI, color: '#FF6B9D' },
     { id: 'kromi_table', assetId: 'table', pos: [0.6, 0, -1.2], rotY: 0, color: '#FFFFFF' },
     { id: 'kromi_aquarium', assetId: 'aquarium', pos: [2.8, 0, -0.3], rotY: -Math.PI / 2, color: '#48CAE4' },
-    { id: 'kromi_beanbag', assetId: 'plushie_beanbag', pos: [2.9, 0, 2.3], rotY: -Math.PI * 0.75, color: '#9B6BFF' },
+    { id: 'kromi_beanbag', assetId: 'plushie_beanbag', pos: [-0.2, 0, 2.5], rotY: -Math.PI * 0.75, color: '#9B6BFF' },
     { id: 'kromi_star', assetId: 'star_lamp', pos: [-2.6, 0, -0.2], rotY: 0, color: '#9B6BFF' },
-    { id: 'kromi_lamp', assetId: 'lamp', pos: [3.7, 0, 3.6], rotY: -Math.PI * 0.75, color: '#FF6B9D' }
+    { id: 'kromi_lamp', assetId: 'lamp', pos: [2.9, 0, 3.5], rotY: -Math.PI * 0.75, color: '#FF6B9D' }
   ]
 };
 
@@ -48,10 +48,10 @@ export const PRINCESS_HOUSE: HouseData = {
     { id: 'prin_boba', assetId: 'boba_bar', pos: [2.7, 0, -0.6], rotY: -Math.PI / 2, color: '#FF6B9D' },
     { id: 'prin_sofa', assetId: 'sofa', pos: [0.4, 0, 0.3], rotY: Math.PI, color: '#FFFFFF' },
     { id: 'prin_table', assetId: 'table', pos: [0.4, 0, -1.1], rotY: 0, color: '#FF6B9D' },
-    { id: 'prin_beanbag', assetId: 'plushie_beanbag', pos: [2.9, 0, 2.3], rotY: -Math.PI * 0.75, color: '#FF6B9D' },
-    { id: 'prin_star', assetId: 'star_lamp', pos: [3.2, 0, -3.3], rotY: 0, color: '#FFD23F' },
+    { id: 'prin_beanbag', assetId: 'plushie_beanbag', pos: [-0.2, 0, 2.5], rotY: -Math.PI * 0.75, color: '#FF6B9D' },
+    { id: 'prin_star', assetId: 'star_lamp', pos: [2.9, 0, -3.3], rotY: 0, color: '#FFD23F' },
     { id: 'prin_lamp', assetId: 'lamp', pos: [-2.2, 0, -0.2], rotY: Math.PI / 4, color: '#FFD23F' },
-    { id: 'prin_plant', assetId: 'plant', pos: [3.7, 0, 3.6], rotY: 0, color: '#FF6B9D' }
+    { id: 'prin_plant', assetId: 'plant', pos: [2.9, 0, 3.5], rotY: 0, color: '#FF6B9D' }
   ]
 };
 

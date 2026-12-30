@@ -108,6 +108,7 @@ export class CandyWorld implements AdventureWorld {
   private readonly goldenIndices = new Set<number>();
   private readonly candyColors: string[] = [];
   private readonly itemTakenFlags: boolean[] = [];
+  private readonly candyBeams: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; isGolden: boolean }[] = [];
 
   private readonly trampolines: JellyTrampoline[] = [];
   private readonly hills: GumdropHill[] = [];
@@ -862,6 +863,7 @@ export class CandyWorld implements AdventureWorld {
       { x: 16.5, y: 4.35, z: -10.5, golden: true } // High above NE Jelly Trampoline
     ];
 
+    const beamGeo = new THREE.CylinderGeometry(0.18, 0.5, 13.0, 10, 1, true);
     candySpecs.forEach((spec, idx) => {
       const isGolden = spec.golden === true;
       const color = isGolden ? '#FFD700' : regularPalette[idx % regularPalette.length];
@@ -872,6 +874,20 @@ export class CandyWorld implements AdventureWorld {
       if (isGolden) {
         this.goldenIndices.add(idx);
       }
+
+      const beamMat = new THREE.MeshBasicMaterial({
+        color: isGolden ? '#FFD700' : color,
+        transparent: true,
+        opacity: isGolden ? 0.34 : 0.26,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide
+      });
+      const beamMesh = new THREE.Mesh(beamGeo, beamMat);
+      beamMesh.position.set(spec.x, spec.y + 6.2, spec.z);
+      beamMesh.visible = false;
+      this.group.add(beamMesh);
+      this.candyBeams.push({ mesh: beamMesh, mat: beamMat, isGolden });
     });
   }
 
@@ -924,6 +940,7 @@ export class CandyWorld implements AdventureWorld {
     this.candies.reset();
     for (let i = 0; i < this.itemTakenFlags.length; i++) {
       this.itemTakenFlags[i] = false;
+      this.candyBeams[i].mesh.visible = false;
     }
     for (const tr of this.trampolines) {
       tr.squish = 0;
@@ -1012,8 +1029,10 @@ export class CandyWorld implements AdventureWorld {
     }
 
     if (this.phase !== 'playing') {
-      // Keep remaining candies gently spinning after round ends
-      for (const it of this.candies.items) {
+      // Keep remaining candies gently spinning after round ends; hide helper beams
+      for (let i = 0; i < this.candies.items.length; i++) {
+        this.candyBeams[i].mesh.visible = false;
+        const it = this.candies.items[i];
         if (it.taken) continue;
         it.obj.rotation.y += safeDt * 2.0;
         it.obj.position.y = it.base.y + Math.sin(this.animTime * 2.6 + it.phase) * 0.18;
@@ -1031,6 +1050,7 @@ export class CandyWorld implements AdventureWorld {
       for (let i = 0; i < this.candies.items.length; i++) {
         if (this.candies.items[i].taken && !this.itemTakenFlags[i]) {
           this.itemTakenFlags[i] = true;
+          this.candyBeams[i].mesh.visible = false;
           const pos = this.candies.items[i].base;
           if (this.goldenIndices.has(i)) {
             this.timeLeft += 5;
@@ -1052,6 +1072,21 @@ export class CandyWorld implements AdventureWorld {
       ctx.refreshHud();
     }
 
+    // Tall glowing pastel/gold sparkle light beams when <= 5 candies remain
+    const remaining = TOTAL_CANDIES - this.candies.takenCount;
+    const showBeams = remaining > 0 && remaining <= 5;
+    for (let i = 0; i < this.candyBeams.length; i++) {
+      const b = this.candyBeams[i];
+      const vis = showBeams && !this.candies.items[i].taken;
+      b.mesh.visible = vis;
+      if (vis) {
+        b.mat.opacity = (b.isGolden ? 0.36 : 0.28) + Math.sin(this.animTime * 5.2 + i) * 0.1;
+        const s = 0.88 + Math.sin(this.animTime * 4.2 + i) * 0.15;
+        b.mesh.scale.set(s, 1, s);
+        b.mesh.rotation.y += safeDt * 1.4;
+      }
+    }
+
     // Check timeout fail
     if (this.timeLeft <= 0) {
       this.timeLeft = 0;
@@ -1064,6 +1099,9 @@ export class CandyWorld implements AdventureWorld {
 
   private handleWin(playerLocal: THREE.Vector3, ctx: WorldContext): void {
     this.phase = 'won';
+    for (let i = 0; i < this.candyBeams.length; i++) {
+      this.candyBeams[i].mesh.visible = false;
+    }
     if (!this.rewarded) {
       this.rewarded = true;
       const fastBonus = this.elapsed < 40 ? 5 : 0;
@@ -1074,6 +1112,7 @@ export class CandyWorld implements AdventureWorld {
       ctx.addStars(reward);
 
       const isRecord = this.best.submit(this.elapsed);
+      ctx.markCleared();
       if (isRecord) {
         ctx.notify(`🏆 YENİ REKOR! ${fmtSec(this.elapsed)} • +${reward} ⭐`);
       } else if (fastBonus > 0) {

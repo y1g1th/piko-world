@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { FurnitureId, HouseData, HouseItem, HousePresetId } from '../../../shared/types';
 import { HOME_CENTER } from './world';
+import type { VillaStyleId } from './houses';
 import { HOUSE_PRESETS, PARTY_HOUSE, STARTER_HOUSE } from '../data/presets';
 
 const STORAGE_KEY = 'piko_world_house_v2';
@@ -35,10 +36,16 @@ export class HouseSystem {
   private animRgbStrips: THREE.MeshStandardMaterial[] = [];
   private animTime = 0;
 
-  // Editor helpers
+  // Editor helpers & active villa style bounds
   private gridHelper: THREE.GridHelper;
   private editPlane: THREE.Mesh;
   private ghostGroup = new THREE.Group();
+  private currentStyle: VillaStyleId = 'gold';
+  private floorY = 0.46;
+  private clampMinX = -3.8;
+  private clampMaxX = 3.8;
+  private clampMinZ = -3.8;
+  private clampMaxZ = 3.8;
 
   public selectedAsset: FurnitureId = 'sofa';
   public selectedColor = '#FF6B9D';
@@ -48,25 +55,62 @@ export class HouseSystem {
   constructor() {
     this.data = this.load();
 
-    // Grid overlay shown only in edit mode (sits flush on Villa hardwood floor!)
-    this.gridHelper = new THREE.GridHelper(9.5, 19, '#3b82f6', '#93c5fd');
-    this.gridHelper.position.set(HOME_CENTER.x - 1.5, 0.48, HOME_CENTER.z + 1.2);
+    // Grid overlay shown only in edit mode (7.6m base matches ±3.8m safe bounds, synced per villa style!)
+    this.gridHelper = new THREE.GridHelper(7.6, 16, '#3b82f6', '#93c5fd');
+    this.gridHelper.position.set(HOME_CENTER.x - 1.5, this.floorY + 0.02, HOME_CENTER.z + 1.2);
     this.gridHelper.visible = false;
     this.group.add(this.gridHelper);
 
-    // Invisible raycast floor plane for placement
+    // Invisible raycast floor plane wide enough to cover all villa footprints
     this.editPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(9.5, 9.5),
+      new THREE.PlaneGeometry(14, 14),
       new THREE.MeshBasicMaterial({ visible: false })
     );
     this.editPlane.rotation.x = -Math.PI / 2;
-    this.editPlane.position.set(HOME_CENTER.x - 1.5, 0.46, HOME_CENTER.z + 1.2);
+    this.editPlane.position.set(HOME_CENTER.x - 1.5, this.floorY + 0.02, HOME_CENTER.z + 1.2);
     this.group.add(this.editPlane);
 
     this.ghostGroup.visible = false;
     this.group.add(this.ghostGroup);
     this.rebuildGhost();
     this.renderAllItems();
+  }
+
+  public setVillaStyle(style: VillaStyleId): void {
+    this.currentStyle = style;
+    this.floorY = style === 'craftsman' ? 0.60 : 0.46;
+
+    // Convert Blender safe interior bounds into HouseSystem local (px = -by, pz = -1.2 - bx)
+    if (style === 'craftsman') {
+      // bx ∈ [-6.2, +2.6] -> pz ∈ [-3.8, +5.0]; by ∈ [-3.3, +4.2] -> px ∈ [-4.2, +3.3]
+      this.clampMinX = -4.2;
+      this.clampMaxX = 3.3;
+      this.clampMinZ = -3.8;
+      this.clampMaxZ = 5.0;
+    } else {
+      this.clampMinX = -3.8;
+      this.clampMaxX = 3.8;
+      this.clampMinZ = -3.8;
+      this.clampMaxZ = 3.8;
+    }
+
+    const centerPx = (this.clampMinX + this.clampMaxX) * 0.5;
+    const centerPz = (this.clampMinZ + this.clampMaxZ) * 0.5;
+    const spanX = this.clampMaxX - this.clampMinX;
+    const spanZ = this.clampMaxZ - this.clampMinZ;
+
+    this.gridHelper.position.set(HOME_CENTER.x - 1.5 + centerPx, this.floorY + 0.02, HOME_CENTER.z + 1.2 + centerPz);
+    this.gridHelper.scale.set(spanX / 7.6, 1, spanZ / 7.6);
+    this.editPlane.position.set(HOME_CENTER.x - 1.5 + centerPx, this.floorY + 0.02, HOME_CENTER.z + 1.2 + centerPz);
+    this.ghostGroup.position.y = this.floorY;
+
+    // Reposition existing placed furniture Y to match the active villa floor height
+    for (const item of this.data.items) {
+      const mesh = this.itemMeshes.get(item.id);
+      if (mesh) {
+        mesh.position.y = this.floorY + item.pos[1];
+      }
+    }
   }
 
   private load(): HouseData {
@@ -169,9 +213,9 @@ export class HouseSystem {
       const p = hits[0].point;
       const localX = Math.round((p.x - (HOME_CENTER.x - 1.5)) * 2) / 2;
       const localZ = Math.round((p.z - (HOME_CENTER.z + 1.2)) * 2) / 2;
-      const clampedX = Math.max(-4.2, Math.min(4.2, localX));
-      const clampedZ = Math.max(-4.2, Math.min(4.2, localZ));
-      this.ghostGroup.position.set(HOME_CENTER.x - 1.5 + clampedX, 0.46, HOME_CENTER.z + 1.2 + clampedZ);
+      const clampedX = Math.max(this.clampMinX, Math.min(this.clampMaxX, localX));
+      const clampedZ = Math.max(this.clampMinZ, Math.min(this.clampMaxZ, localZ));
+      this.ghostGroup.position.set(HOME_CENTER.x - 1.5 + clampedX, this.floorY, HOME_CENTER.z + 1.2 + clampedZ);
       this.ghostGroup.visible = true;
     } else {
       this.ghostGroup.visible = false;
@@ -204,8 +248,14 @@ export class HouseSystem {
       if (this.data.items.length >= HouseSystem.MAX_ITEMS) return 'limit';
       this.pushUndo();
       const p = hits[0].point;
-      const localX = Math.max(-4.2, Math.min(4.2, Math.round((p.x - (HOME_CENTER.x - 1.5)) * 2) / 2));
-      const localZ = Math.max(-4.2, Math.min(4.2, Math.round((p.z - (HOME_CENTER.z + 1.2)) * 2) / 2));
+      const localX = Math.max(
+        this.clampMinX,
+        Math.min(this.clampMaxX, Math.round((p.x - (HOME_CENTER.x - 1.5)) * 2) / 2)
+      );
+      const localZ = Math.max(
+        this.clampMinZ,
+        Math.min(this.clampMaxZ, Math.round((p.z - (HOME_CENTER.z + 1.2)) * 2) / 2)
+      );
       const newItem: HouseItem = {
         id: 'hi_' + Math.random().toString(36).slice(2, 8),
         assetId: this.selectedAsset,
@@ -224,7 +274,7 @@ export class HouseSystem {
   public getTrampolinePositions(): THREE.Vector3[] {
     return this.data.items
       .filter((i) => i.assetId === 'trampoline')
-      .map((i) => new THREE.Vector3(HOME_CENTER.x - 1.5 + i.pos[0], 0.46 + i.pos[1], HOME_CENTER.z + 1.2 + i.pos[2]));
+      .map((i) => new THREE.Vector3(HOME_CENTER.x - 1.5 + i.pos[0], this.floorY + i.pos[1], HOME_CENTER.z + 1.2 + i.pos[2]));
   }
 
   public update(dt: number) {
@@ -268,7 +318,7 @@ export class HouseSystem {
 
     for (const item of this.data.items) {
       const mesh = this.createFurnitureMesh(item.assetId, item.color, false);
-      mesh.position.set(HOME_CENTER.x - 1.5 + item.pos[0], 0.46 + item.pos[1], HOME_CENTER.z + 1.2 + item.pos[2]);
+      mesh.position.set(HOME_CENTER.x - 1.5 + item.pos[0], this.floorY + item.pos[1], HOME_CENTER.z + 1.2 + item.pos[2]);
       mesh.rotation.y = item.rotY;
       mesh.userData.houseItemId = item.id;
       this.group.add(mesh);

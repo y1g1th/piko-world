@@ -126,13 +126,19 @@ export class AdventureSystem {
     return new Set();
   }
 
-  public markCleared(id: AdventureWorldId) {
+  public markCleared(id: AdventureWorldId): { firstClear: boolean; allClearedNow: boolean } {
+    const wasCleared = this.cleared.has(id);
     this.cleared.add(id);
-    try {
-      localStorage.setItem(PROGRESS_KEY, JSON.stringify(Array.from(this.cleared)));
-    } catch {
-      // ignore
+    if (!wasCleared) {
+      try {
+        localStorage.setItem(PROGRESS_KEY, JSON.stringify(Array.from(this.cleared)));
+      } catch {
+        // ignore
+      }
     }
+    const firstClear = !wasCleared;
+    const allClearedNow = firstClear && this.cleared.size === PORTAL_SLOTS.length;
+    return { firstClear, allClearedNow };
   }
 
   public get clearedIds(): AdventureWorldId[] {

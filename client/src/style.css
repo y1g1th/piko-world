@@ -461,7 +461,7 @@ body {
   box-shadow: 0 0 8px #ff9f43;
 }
 
-/* Parkour Timer & Banner */
+/* Parkour Timer & Banner (z-index 17: NEVER floats above chat 22, popovers 25, drawer 28, or modals 30) */
 .center-banner {
   position: fixed;
   top: 72px;
@@ -472,8 +472,34 @@ body {
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  z-index: 45;
+  z-index: 17;
   max-width: calc(100vw - 140px);
+}
+
+/* Split Toast Layer — Always on top without blocking input */
+.toast-layer {
+  position: fixed;
+  top: calc(var(--sat) + 64px);
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: calc(100vw - 24px);
+}
+
+.toast-layer.has-mode-chip {
+  top: calc(var(--sat) + 124px);
+}
+
+.toast-layer.in-photo {
+  top: calc(var(--sat) + 14px);
+}
+
+.lbl-short {
+  display: none;
 }
 
 .mode-chip {
@@ -491,8 +517,35 @@ body {
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
 }
 
+.mode-chip-single {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mode-chip-single::-webkit-scrollbar {
+  display: none;
+}
+
+.mode-title,
+.mode-stat {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .mode-chip .btn-toy {
   white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.mode-chip-btn {
+  padding: 5px 11px;
+  font-size: 12.5px;
+  min-height: 32px;
+  border-radius: 14px;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.22), 0 5px 10px rgba(0, 0, 0, 0.14);
 }
 
 .adv-chip {
@@ -506,9 +559,16 @@ body {
   white-space: nowrap;
 }
 
+.adv-chip-won {
+  background: linear-gradient(135deg, rgba(161, 98, 7, 0.94), rgba(202, 138, 4, 0.92));
+  border-color: #ffd23f !important;
+  box-shadow: 0 0 0 3px rgba(255, 210, 63, 0.38), 0 8px 24px rgba(250, 204, 21, 0.45);
+}
+
 .adv-title {
   font-weight: 800;
   font-size: 13.5px;
+  white-space: nowrap;
 }
 
 .adv-status {
@@ -517,6 +577,11 @@ body {
   padding: 2px 9px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.adv-best {
+  white-space: nowrap;
 }
 
 .adv-hint {
@@ -555,8 +620,120 @@ body {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+@keyframes popInCentered {
+  from { opacity: 0; transform: translateX(-50%) translateY(-8px) scale(0.94); }
+  to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+}
+
 .animate-pop {
   animation: popIn 0.18s ease;
+}
+
+/* Floating Editor Popovers (Villa Style & House Presets — root-level, never inside .mode-chip) */
+.editor-popover-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 24;
+  pointer-events: auto;
+  background: rgba(15, 23, 42, 0.22);
+}
+
+.villa-style-popover,
+.house-preset-popover {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(92vw, 350px);
+  z-index: 25;
+  pointer-events: auto;
+  background: rgba(255, 255, 255, 0.97);
+  backdrop-filter: blur(12px);
+  border: 3px solid #fff;
+  border-radius: 20px;
+  padding: 12px;
+  box-shadow: 0 16px 38px rgba(15, 23, 42, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.villa-style-popover {
+  top: calc(var(--sat) + 124px);
+}
+
+.house-preset-popover {
+  bottom: calc(var(--sab) + 114px);
+}
+
+.villa-style-popover.animate-pop,
+.house-preset-popover.animate-pop {
+  animation: popInCentered 0.18s ease;
+}
+
+.editor-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.editor-popover-title {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.editor-popover-close {
+  width: 28px;
+  height: 28px;
+  font-size: 13px;
+}
+
+.villa-style-grid,
+.house-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.villa-style-btn {
+  min-height: 40px;
+  padding: 7px 10px;
+  font-size: 13px;
+  justify-content: center;
+  width: 100%;
+  border-radius: 14px;
+}
+
+.villa-style-btn:last-child:nth-child(odd) {
+  grid-column: span 2;
+}
+
+.house-preset-btn {
+  min-height: 42px;
+  padding: 7px 10px;
+  font-size: 13px;
+  justify-content: center;
+  width: 100%;
+  border-radius: 14px;
+}
+
+.house-reset-btn {
+  border-color: #fecdd3;
+  background: #fff1f2;
+  color: #be123c;
+  font-weight: 700;
+}
+
+/* Safe Chat backdrop (transparent tap-outside close on mobile) */
+.chat-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 21;
+  pointer-events: auto;
+  background: transparent;
 }
 
 /* Editor Palette Dock — Cleared of right .brookhaven-sidebar at all desktop viewports (incl. 978x818) */
@@ -899,6 +1076,7 @@ body {
   border: 2px solid #e7edf8;
   background: #fff;
   border-radius: 10px;
+  min-height: 36px;
   padding: 4px 0;
   font-size: 17px;
   cursor: pointer;
@@ -949,9 +1127,125 @@ body {
 
 .photo-dock {
   bottom: 22px;
-  flex-wrap: wrap;
-  justify-content: center;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  justify-content: flex-start;
   max-width: calc(100vw - 24px);
+}
+
+.photo-dock::-webkit-scrollbar {
+  display: none;
+}
+
+.photo-dock-btn {
+  padding: 7px 11px;
+  font-size: 13px;
+  min-height: 38px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.photo-snap-btn {
+  padding: 7px 14px;
+  font-size: 14px;
+}
+
+.modal-action-btn {
+  min-height: 38px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  border-radius: 14px;
+}
+
+.vehicle-reset-chip {
+  min-height: 36px;
+  padding: 5px 11px;
+}
+
+/* Portal World Trophy Progress Bar & Records (Map Modal) */
+.portal-trophy-bar {
+  margin: 14px 0 9px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #fffbeb, #fef3c7);
+  border: 2px solid #fcd34d;
+  box-shadow: 0 4px 12px rgba(245, 158, 11, 0.14);
+}
+
+.portal-trophy-bar.all-cleared {
+  background: linear-gradient(135deg, #fef08a, #fde047, #fed7aa);
+  border-color: #f59e0b;
+  box-shadow: 0 6px 18px rgba(245, 158, 11, 0.28);
+}
+
+.portal-trophy-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-family: 'Fredoka', sans-serif;
+  font-size: 13.5px;
+  color: #78350f;
+  margin-bottom: 6px;
+}
+
+.portal-trophy-pct {
+  font-weight: 800;
+  font-size: 12px;
+  color: #b45309;
+}
+
+.portal-champ-badge {
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  color: #fff;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11.5px;
+  font-weight: 800;
+  box-shadow: 0 2px 6px rgba(180, 83, 9, 0.28);
+}
+
+.portal-trophy-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.85);
+  overflow: hidden;
+  border: 1px solid rgba(217, 119, 6, 0.25);
+}
+
+.portal-trophy-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f59e0b, #facc15, #4cd97b);
+  transition: width 0.35s ease;
+}
+
+.portal-card.portal-cleared {
+  background: linear-gradient(180deg, #f0fdf4, #fefce8);
+  border-color: #34d399;
+  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.22), 0 4px 10px rgba(245, 158, 11, 0.14);
+}
+
+.map-dist-badge.cleared {
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #fff;
+}
+
+.portal-best-badge {
+  display: inline-block;
+  margin-top: 3px;
+  margin-left: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-family: 'Nunito', sans-serif;
+  font-size: 10.5px;
+  font-weight: 800;
 }
 
 .modal-card {
@@ -1554,6 +1848,22 @@ body.is-touch .touch-only-chip {
   transform: none;
 }
 
+.mobile-menu-footer {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1.5px solid #eef2fa;
+}
+
+.mobile-drawer-util-btn {
+  min-height: 38px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  justify-content: center;
+  border-radius: 13px;
+}
+
 .env-popover-backdrop {
   position: fixed;
   inset: 0;
@@ -1899,10 +2209,24 @@ body.is-touch .touch-only-chip {
   display: flex;
   align-items: center;
   gap: 7px;
-  flex-wrap: wrap;
-  justify-content: center;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  justify-content: flex-start;
   max-width: 96vw;
   pointer-events: auto;
+}
+
+.cctv-dock::-webkit-scrollbar {
+  display: none;
+}
+
+.cctv-dock-btn {
+  padding: 7px 11px;
+  font-size: 12.5px;
+  min-height: 38px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* Responsive Top Bar & Toast Non-Overlap (placed last so cascade always wins!) */
@@ -2076,10 +2400,52 @@ body.is-touch .touch-only-chip {
     gap: 5px;
   }
 
+  .toast-layer {
+    top: calc(var(--sat) + 46px);
+  }
+
+  .toast-layer.has-mode-chip {
+    top: calc(var(--sat) + 84px);
+  }
+
+  .toast-layer.in-photo {
+    top: calc(var(--sat) + 14px);
+  }
+
+  .toast-layer.in-plaza {
+    top: calc(var(--sat) + 78px);
+  }
+
+  .lbl-full {
+    display: none !important;
+  }
+
+  .lbl-short {
+    display: inline !important;
+  }
+
+  .villa-style-popover {
+    top: calc(var(--sat) + 84px);
+  }
+
+  .house-preset-popover {
+    bottom: calc(var(--sab) + 88px);
+  }
+
+  .chat-backdrop {
+    display: block;
+  }
+
   .mode-chip {
     padding: 4px 10px;
     font-size: 12px;
     gap: 5px;
+  }
+
+  .mode-chip-btn {
+    padding: 4px 9px;
+    font-size: 12px;
+    min-height: 30px;
   }
 
   .adv-chip {
@@ -2092,6 +2458,13 @@ body.is-touch .touch-only-chip {
 
   .adv-title {
     font-size: 12px;
+    max-width: 115px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .adv-best {
+    display: none;
   }
 
   .adv-hint {
@@ -2100,10 +2473,32 @@ body.is-touch .touch-only-chip {
   }
 
   .toast {
-    margin-top: 34px;
     font-size: 12px;
     padding: 5px 12px;
     max-width: min(86vw, 340px);
+  }
+
+  .bag-tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 5px;
+  }
+
+  .bag-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .bag-tabs .phone-tab {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-height: 38px;
+    padding: 6px 11px;
+  }
+
+  .face-chip {
+    min-height: 38px;
   }
 
   .modal-backdrop {
@@ -2193,9 +2588,9 @@ body.is-touch .touch-only-chip {
     bottom: calc(var(--sab) + 6px);
     width: calc(100vw - var(--sal) - var(--sar) - 16px);
     max-width: 760px;
-    max-height: 92px;
+    max-height: 84px;
     padding: 4px 8px;
-    gap: 3px;
+    gap: 4px;
     border-radius: 16px;
   }
 
@@ -2204,7 +2599,8 @@ body.is-touch .touch-only-chip {
   }
 
   .editor-catalog-row .catalog-chip {
-    padding: 4px 8px;
+    min-height: 31px;
+    padding: 4px 9px;
     font-size: 11.5px;
     border-radius: 10px;
   }
@@ -2224,8 +2620,8 @@ body.is-touch .touch-only-chip {
   .editor-tools-row .catalog-chip {
     white-space: nowrap;
     flex-shrink: 0;
-    min-height: 28px;
-    padding: 3px 8px;
+    min-height: 31px;
+    padding: 4px 9px;
     font-size: 11.5px;
     border-radius: 10px;
   }
@@ -2237,11 +2633,7 @@ body.is-touch .touch-only-chip {
   }
 
   .editor-mini-hint {
-    font-size: 10px;
-    line-height: 1.1;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    display: none;
   }
 
   .cctv-top {
@@ -2265,9 +2657,39 @@ body.is-touch .touch-only-chip {
     gap: 5px;
     border-radius: 18px;
   }
+
+  .cctv-dock-btn,
+  .photo-dock-btn {
+    min-height: 38px;
+    padding: 6px 10px;
+    font-size: 12.5px;
+  }
 }
 
-/* Portrait phone overrides: 3-column modal grids and compact top status */
+/* Landscape phone mobile menu drawer: 5 columns (2 crisp rows, zero clipping on 360px-tall phones) */
+@media (max-height: 520px) {
+  .mobile-menu-drawer {
+    width: min(92vw, 480px);
+    padding: 10px 12px;
+    gap: 7px;
+  }
+  .mobile-menu-grid {
+    grid-template-columns: repeat(5, 1fr);
+    gap: 7px;
+  }
+  .mobile-menu-drawer .bh-icon-btn {
+    height: 54px;
+    border-radius: 13px;
+  }
+  .mobile-menu-drawer .bh-ic {
+    font-size: 19px;
+  }
+  .mobile-menu-drawer .bh-lbl {
+    font-size: 10px;
+  }
+}
+
+/* Portrait phone overrides: 3-column modal grids and compact top bar */
 @media (orientation: portrait) and (max-width: 640px) {
   .option-grid {
     grid-template-columns: repeat(3, 1fr) !important;
@@ -2275,10 +2697,8 @@ body.is-touch .touch-only-chip {
   .option-grid-2 {
     grid-template-columns: repeat(2, 1fr) !important;
   }
-  .bag-tabs {
-    grid-template-columns: repeat(3, 1fr);
-  }
-  .status-pill {
+  .status-pill,
+  #btn-quality {
     display: none;
   }
 }
@@ -2288,6 +2708,10 @@ body.is-touch .brand-badge,
 body.is-touch .desktop-env-pill,
 body.is-touch .brookhaven-sidebar {
   display: none !important;
+}
+
+body.is-touch .chat-backdrop {
+  display: block;
 }
 
 body.is-touch .mobile-only-pill {

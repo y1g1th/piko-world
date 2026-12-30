@@ -564,34 +564,43 @@ function buildFlowerbed(
 
 function buildDoubleFrenchDoors(root: THREE.Object3D, theme: 'craftsman' | 'mansion') {
   const isMansion = theme === 'mansion';
+  const doorBx = isMansion ? 0 : -1.8;
+  const doorBy = isMansion ? -4.25 : -3.9;
+  const floorBz = isMansion ? 0.4 : 0.595;
+  const halfSpan = isMansion ? 1.26 : 1.15;
+  const leafW = isMansion ? 1.22 : 1.12;
+  const leafH = isMansion ? 2.6 : 2.48;
+  const portalW = halfSpan * 2 + 0.34;
+  const portalTopBz = floorBz + leafH + 0.16;
+
   const frameMat = makeMat(`DoorFrame_${theme}`, isMansion ? '#ffd24c' : '#fff5f8', 0.28, isMansion ? 0.45 : 0.05);
   const leafMat = makeMat(`DoorLeaf_${theme}`, isMansion ? '#fffaf0' : '#ffc8dd', 0.34);
   const trimMat = makeMat(`DoorTrim_${theme}`, isMansion ? '#c81d4e' : '#ffffff', 0.38);
   const glassMat = makeMat(`Mat_WinGlass_Door_${theme}`, '#93c5fd', 0.08, 0.12, '#ffcf7a', 0.18, 0.78);
   const handleMat = makeMat(`DoorHandle_${theme}`, '#ffd24c', 0.22, 0.65);
 
-  // Decorative arched portal header frame around the front doorway
-  addBox(root, `PortalTop_${theme}`, 0, -5.42, 3.16, 2.86, 0.34, 0.24, frameMat);
-  addBox(root, `PortalL_${theme}`, -1.36, -5.42, 1.75, 0.18, 0.34, 2.75, frameMat);
-  addBox(root, `PortalR_${theme}`, 1.36, -5.42, 1.75, 0.18, 0.34, 2.75, frameMat);
+  // Decorative arched portal header frame flush with the actual front wall
+  addBox(root, `PortalTop_${theme}`, doorBx, doorBy - 0.02, portalTopBz, portalW, 0.34, 0.24, frameMat);
+  addBox(root, `PortalL_${theme}`, doorBx - (halfSpan + 0.1), doorBy - 0.02, floorBz + leafH / 2 + 0.05, 0.18, 0.34, leafH + 0.15, frameMat);
+  addBox(root, `PortalR_${theme}`, doorBx + (halfSpan + 0.1), doorBy - 0.02, floorBz + leafH / 2 + 0.05, 0.18, 0.34, leafH + 0.15, frameMat);
 
   const doorL = new THREE.Group();
   doorL.name = 'Interactive_FrontDoorL';
-  doorL.position.set(...bPos(-1.26, -5.4, 0.4));
+  doorL.position.set(...bPos(doorBx - halfSpan, doorBy, floorBz));
   root.add(doorL);
-  addBox(doorL, 'DoorL_Leaf', 0.62, 0, 1.3, 1.22, 0.14, 2.6, leafMat);
-  addBox(doorL, 'DoorL_Glass', 0.62, 0, 1.56, 0.82, 0.17, 1.48, glassMat);
-  addBox(doorL, 'DoorL_Trim', 0.62, 0, 0.56, 0.86, 0.17, 0.52, trimMat);
-  addCyl(doorL, 'DoorL_Handle', 1.1, -0.1, 1.22, 0.035, 0.035, 0.28, handleMat, 8);
+  addBox(doorL, 'DoorL_Leaf', leafW / 2, 0, leafH / 2, leafW, 0.14, leafH, leafMat);
+  addBox(doorL, 'DoorL_Glass', leafW / 2, 0, leafH * 0.6, leafW * 0.68, 0.17, leafH * 0.56, glassMat);
+  addBox(doorL, 'DoorL_Trim', leafW / 2, 0, leafH * 0.22, leafW * 0.72, 0.17, leafH * 0.2, trimMat);
+  addCyl(doorL, 'DoorL_Handle', leafW - 0.12, -0.1, leafH * 0.47, 0.035, 0.035, 0.28, handleMat, 8);
 
   const doorR = new THREE.Group();
   doorR.name = 'Interactive_FrontDoorR';
-  doorR.position.set(...bPos(1.26, -5.4, 0.4));
+  doorR.position.set(...bPos(doorBx + halfSpan, doorBy, floorBz));
   root.add(doorR);
-  addBox(doorR, 'DoorR_Leaf', -0.62, 0, 1.3, 1.22, 0.14, 2.6, leafMat);
-  addBox(doorR, 'DoorR_Glass', -0.62, 0, 1.56, 0.82, 0.17, 1.48, glassMat);
-  addBox(doorR, 'DoorR_Trim', -0.62, 0, 0.56, 0.86, 0.17, 0.52, trimMat);
-  addCyl(doorR, 'DoorR_Handle', -1.1, -0.1, 1.22, 0.035, 0.035, 0.28, handleMat, 8);
+  addBox(doorR, 'DoorR_Leaf', -leafW / 2, 0, leafH / 2, leafW, 0.14, leafH, leafMat);
+  addBox(doorR, 'DoorR_Glass', -leafW / 2, 0, leafH * 0.6, leafW * 0.68, 0.17, leafH * 0.56, glassMat);
+  addBox(doorR, 'DoorR_Trim', -leafW / 2, 0, leafH * 0.22, leafW * 0.72, 0.17, leafH * 0.2, trimMat);
+  addCyl(doorR, 'DoorR_Handle', -(leafW - 0.12), -0.1, leafH * 0.47, 0.035, 0.035, 0.28, handleMat, 8);
 }
 
 // =========================================================================
@@ -835,8 +844,8 @@ function enhanceGalakxyVilla(root: THREE.Group, isPlayerVilla: boolean, handles:
   heartRug.position.set(...bPos(0, -3.65, 0.432));
   root.add(starRug, heartRug);
 
-  // 2F Interior: Kuromi Hollywood Vanity + Streamer Ring Light + Neon Bubbly Jacuzzi!
-  buildHollywoodVanity(root, 'Floor2Cutaway_KromiVanity_', -6.78, -1.15, 3.87, Math.PI / 2, 'galakxy');
+  // 2F Interior: Kuromi Hollywood Vanity (on open 2F north wall, clear of BedFrame!) + Streamer Ring Light + Neon Bubbly Jacuzzi!
+  buildHollywoodVanity(root, 'Floor2Cutaway_KromiVanity_', -0.3, -4.85, 3.87, Math.PI, 'galakxy');
 
   // Streamer Ring Light beside Gamer Desk
   const rlG = new THREE.Group();
@@ -989,10 +998,10 @@ function enhanceModernVilla(root: THREE.Group, isPlayerVilla: boolean, handles: 
   addBox(root, 'F1_ModLaptopBase', -4.6, -0.35, 0.73, 0.42, 0.32, 0.03, mSlate);
   addBox(root, 'F1_ModLaptopScr', -4.78, -0.35, 0.88, 0.03, 0.3, 0.28, makeMat('Mat_Glow_Lap', '#38bdf8', 0.15, 0, '#0ea5e9', 0.95));
 
-  // 2F Walk-In Closet Backlit Mirror Wall + Brass Globe Pendants!
-  addBox(root, 'Floor2Cutaway_ModClosetCab', -6.88, -1.15, 5.1, 0.48, 2.4, 2.35, mOak);
-  addBox(root, 'Floor2Cutaway_ModClosetMir', -6.62, -1.15, 5.12, 0.06, 1.15, 2.15, makeMat('Mat_ModMir', '#dbeafe', 0.06, 0.6));
-  addBox(root, 'Floor2Cutaway_ModClosetLED', -6.64, -1.15, 6.22, 0.08, 2.25, 0.06, mGlow);
+  // 2F Walk-In Closet Backlit Mirror Wall (on open 2F north wall, clear of BedFrame, facing +by!) + Brass Globe Pendants!
+  addBox(root, 'Floor2Cutaway_ModClosetCab', -0.3, -4.85, 5.05, 2.4, 0.48, 2.35, mOak);
+  addBox(root, 'Floor2Cutaway_ModClosetMir', -0.3, -4.59, 5.07, 1.15, 0.06, 2.15, makeMat('Mat_ModMir', '#dbeafe', 0.06, 0.6));
+  addBox(root, 'Floor2Cutaway_ModClosetLED', -0.3, -4.61, 6.17, 2.25, 0.08, 0.06, mGlow);
   for (const py of [-1.85, -2.85]) {
     addSph(root, `Floor2Cutaway_ModPend_${py}`, 3.9, py, 2.75, 0.2, mGlow);
   }
@@ -1012,75 +1021,76 @@ function enhanceCraftsmanVilla(root: THREE.Group, isPlayerVilla: boolean, _handl
   const mGold = makeMat('Mat_CoqGold', '#ffd24c', 0.28, 0.45);
   const mGlow = makeMat('Mat_Glow_Coq', '#fff2cc', 0.2, 0, '#ffbe55', 1.25);
 
-  // Hinged Pastel French Front Double Doors!
+  // Hinged Pastel French Front Double Doors flush with Craftsman's real front wall (bx = -1.8, by = -3.9)!
   buildDoubleFrenchDoors(root, 'craftsman');
 
-  // Exterior: Coquette Porch Swing + Blooming Flowerbeds + Warm Fairy Lights + Heart Stepping Stones!
-  addBox(root, 'Coq_SwingSeat', -4.35, -6.25, 0.84, 1.65, 0.65, 0.16, mCream);
-  addBox(root, 'Coq_SwingCush', -4.35, -6.25, 0.96, 1.55, 0.58, 0.1, mBlush);
-  addBox(root, 'Coq_SwingBack', -4.35, -5.94, 1.32, 1.62, 0.16, 0.68, mCream);
-  for (const sx of [-5.12, -3.58]) {
-    addCyl(root, `Coq_SwingRope_${sx}`, sx, -6.15, 2.0, 0.025, 0.025, 2.2, mGold, 6);
+  // Exterior: Coquette Porch Swing + Blooming Flowerbeds + Warm Fairy Lights + Heart Stepping Stones aligned to front door!
+  addBox(root, 'Coq_SwingSeat', -4.85, -5.25, 0.92, 1.6, 0.62, 0.16, mCream);
+  addBox(root, 'Coq_SwingCush', -4.85, -5.25, 1.04, 1.5, 0.54, 0.1, mBlush);
+  addBox(root, 'Coq_SwingBack', -4.85, -4.96, 1.4, 1.56, 0.16, 0.66, mCream);
+  for (const sx of [-5.58, -4.12]) {
+    addCyl(root, `Coq_SwingRope_${sx}`, sx, -5.15, 2.08, 0.025, 0.025, 2.15, mGold, 6);
   }
-  buildFairyLightStrand(root, 'Coq_PorchFairy_', [-6.6, -6.65, 3.22], [6.6, -6.65, 3.22], 0.24, 22, ['#ffe5a8', '#ffc2d9'], '#ffbe55');
-  buildFlowerbed(root, 'Coq_FrontBedL', -3.9, -7.85, 0.04, 'rect', '#ffffff', ['#ff85b3', '#fde68a', '#bae6fd', '#ffc8dd']);
-  buildFlowerbed(root, 'Coq_FrontBedR', 3.9, -7.85, 0.04, 'rect', '#ffffff', ['#ffc8dd', '#bbf7d0', '#ff85b3', '#fde68a']);
+  buildFairyLightStrand(root, 'Coq_PorchFairy_', [-6.4, -5.85, 3.22], [2.8, -5.85, 3.22], 0.22, 20, ['#ffe5a8', '#ffc2d9'], '#ffbe55');
+  buildFlowerbed(root, 'Coq_FrontBedL', -4.7, -7.25, 0.04, 'rect', '#ffffff', ['#ff85b3', '#fde68a', '#bae6fd', '#ffc8dd']);
+  buildFlowerbed(root, 'Coq_FrontBedR', 1.1, -7.25, 0.04, 'rect', '#ffffff', ['#ffc8dd', '#bbf7d0', '#ff85b3', '#fde68a']);
   for (let i = 0; i < 4; i++) {
     const stone = new THREE.Mesh(createHeartGeo(0.42, 0.04), i % 2 === 0 ? mBlush : mCream);
     stone.name = `Coq_StepHeart_${i}`;
     stone.rotation.x = Math.PI / 2;
-    stone.position.set(...bPos(0, -9.2 + i * 0.72, 0.032));
+    stone.position.set(...bPos(-1.8, -8.8 + i * 0.72, 0.032));
     root.add(stone);
   }
 
   if (!isPlayerVilla) return;
 
-  // Full Walk-In Cozy Coquette Interior (bz = 0.42)!
-  addBox(root, 'F1_CoqFloor', 0, 0, 0.412, 14.0, 10.2, 0.02, mWood);
+  // Full Walk-In Cozy Coquette Interior — strictly inside bx ∈ [-6.4, +2.8], by ∈ [-3.5, +4.6] at bz = 0.595 (zero garage overlap!)
+  const fz = 0.595;
+  addBox(root, 'F1_CoqFloor', -1.8, 0.55, fz, 9.0, 8.0, 0.014, mWood);
 
   // Cozy Living Room (West): Interactive TV + Cottage Fireplace + Plush Sofa + Scalloped Rug
-  addBox(root, 'F1_CoqTVFrame', -7.02, 0.15, 1.95, 0.14, 2.35, 1.28, mBlush);
-  const tvScr = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.08), mCream);
+  addBox(root, 'F1_CoqTVFrame', -6.32, 0.35, fz + 1.52, 0.14, 2.2, 1.24, mBlush);
+  const tvScr = new THREE.Mesh(new THREE.PlaneGeometry(1.98, 1.04), mCream);
   tvScr.name = 'Interactive_TVScreen';
-  tvScr.position.set(...bPos(-6.92, 0.15, 1.95));
+  tvScr.position.set(...bPos(-6.22, 0.35, fz + 1.52));
   tvScr.rotation.y = Math.PI / 2;
   root.add(tvScr);
 
-  addBox(root, 'F1_CoqFireplace', -6.82, -1.85, 0.88, 0.68, 1.5, 0.94, mCream);
-  addBox(root, 'F1_CoqFireTrim', -6.48, -1.85, 1.38, 0.18, 1.65, 0.12, mBlush);
-  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.42, 8), makeMat('Mat_Glow_Fire_Coq', '#ff7a14', 0.25, 0, '#ff6200', 1.9));
+  addBox(root, 'F1_CoqFireplace', -6.1, -1.75, fz + 0.46, 0.6, 1.45, 0.92, mCream);
+  addBox(root, 'F1_CoqFireTrim', -5.78, -1.75, fz + 0.96, 0.16, 1.58, 0.12, mBlush);
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.4, 8), makeMat('Mat_Glow_Fire_Coq', '#ff7a14', 0.25, 0, '#ff6200', 1.9));
   flame.name = 'Interactive_FireFlame';
-  flame.position.set(...bPos(-6.7, -1.85, 0.76));
+  flame.position.set(...bPos(-5.98, -1.75, fz + 0.34));
   root.add(flame);
 
-  addCyl(root, 'F1_CoqRug', -4.35, -0.2, 0.426, 1.85, 1.85, 0.02, mBlush, 24);
-  addBox(root, 'F1_CoqSofaBase', -3.25, -0.2, 0.68, 1.08, 3.0, 0.5, mCream);
-  addBox(root, 'F1_CoqSofaBack', -2.8, -0.2, 1.1, 0.28, 3.0, 0.62, mBlush);
-  addCyl(root, 'F1_CoqCoffeeTbl', -4.6, -0.2, 0.62, 0.68, 0.62, 0.1, mCream, 16);
+  addCyl(root, 'F1_CoqRug', -4.55, 0.15, fz + 0.014, 1.55, 1.55, 0.02, mBlush, 24);
+  addBox(root, 'F1_CoqSofaBase', -3.48, 0.15, fz + 0.26, 0.94, 2.5, 0.5, mCream);
+  addBox(root, 'F1_CoqSofaBack', -3.08, 0.15, fz + 0.68, 0.24, 2.5, 0.6, mBlush);
+  addCyl(root, 'F1_CoqCoffeeTbl', -4.75, 0.15, fz + 0.2, 0.58, 0.52, 0.1, mCream, 16);
 
-  // Pastel Kitchen (East): Interactive Pink Fridge + Sage Counter + Cupcake Island
-  addBox(root, 'F1_CoqFridgeBody', 6.58, -4.2, 1.48, 0.95, 1.0, 2.15, mBlush);
+  // Pastel Kitchen (East side of living area, cleanly inside bx <= 2.8, zero overlap with Garage_Body!)
+  addBox(root, 'F1_CoqFridgeBody', 2.32, -2.85, fz + 1.075, 0.92, 0.96, 2.15, mBlush);
   const fridgeDoor = new THREE.Group();
   fridgeDoor.name = 'Interactive_FridgeDoor';
-  fridgeDoor.position.set(...bPos(6.1, -3.75, 0.4));
+  fridgeDoor.position.set(...bPos(1.86, -2.4, fz));
   root.add(fridgeDoor);
-  addBox(fridgeDoor, 'CoqFridge_Panel', 0, -0.45, 1.06, 0.1, 0.92, 2.1, mBlush);
-  addBox(fridgeDoor, 'CoqFridge_Handle', -0.08, -0.82, 1.15, 0.06, 0.06, 0.82, mGold);
-  addBox(root, 'F1_CoqCounter', 6.52, -1.85, 0.86, 0.95, 3.0, 0.9, mSage);
-  addBox(root, 'F1_CoqIsland', 3.9, -2.35, 0.86, 1.2, 2.5, 0.9, mCream);
-  addCyl(root, 'F1_CoqCake', 3.9, -2.35, 1.44, 0.24, 0.24, 0.22, mHotPink, 14);
+  addBox(fridgeDoor, 'CoqFridge_Panel', 0, -0.45, 1.06, 0.1, 0.9, 2.1, mBlush);
+  addBox(fridgeDoor, 'CoqFridge_Handle', -0.08, -0.8, 1.15, 0.06, 0.06, 0.8, mGold);
+  addBox(root, 'F1_CoqCounter', 2.32, -0.65, fz + 0.45, 0.92, 2.75, 0.9, mSage);
+  addBox(root, 'F1_CoqIsland', 0.35, -0.75, fz + 0.45, 1.05, 2.15, 0.9, mCream);
+  addCyl(root, 'F1_CoqCake', 0.35, -0.75, fz + 1.02, 0.24, 0.24, 0.22, mHotPink, 14);
 
-  // Dreamy 4-Poster Canopy Bed (Back-West) + Hollywood Vanity & Dress Rack (Back-East)
-  addBox(root, 'F1_CoqBedBase', -4.6, 3.65, 0.64, 2.1, 1.9, 0.42, mCream);
-  addBox(root, 'F1_CoqBedQuilt', -4.6, 3.5, 0.92, 2.0, 1.55, 0.2, mBlush);
-  for (const px of [-5.6, -3.6]) {
-    for (const py of [2.72, 4.58]) {
-      addCyl(root, `F1_CoqPost_${px}_${py}`, px, py, 1.55, 0.045, 0.045, 2.25, mGold, 8);
+  // Dreamy 4-Poster Canopy Bed (Back-West) + Hollywood Vanity (Back-East, facing into room!)
+  addBox(root, 'F1_CoqBedBase', -4.95, 3.55, fz + 0.21, 2.0, 1.85, 0.42, mCream);
+  addBox(root, 'F1_CoqBedQuilt', -4.95, 3.42, fz + 0.49, 1.9, 1.5, 0.2, mBlush);
+  for (const px of [-5.9, -4.0]) {
+    for (const py of [2.68, 4.42]) {
+      addCyl(root, `F1_CoqPost_${px}_${py}`, px, py, fz + 1.12, 0.045, 0.045, 2.24, mGold, 8);
     }
   }
-  addBox(root, 'F1_CoqCanopyTop', -4.6, 3.65, 2.66, 2.15, 1.95, 0.14, mBlush);
-  buildHollywoodVanity(root, 'F1_CoqVanity_', 5.1, 4.55, 0.42, Math.PI, 'craftsman');
-  addSph(root, 'TopRoofCutaway_CoqChandelier', 0, 0, 3.25, 0.34, mGlow);
+  addBox(root, 'F1_CoqCanopyTop', -4.95, 3.55, fz + 2.24, 2.05, 1.9, 0.14, mBlush);
+  buildHollywoodVanity(root, 'F1_CoqVanity_', 1.45, 4.2, fz, 0, 'craftsman');
+  addSph(root, 'TopRoofCutaway_CoqChandelier', -1.8, 0.55, 3.35, 0.34, mGlow);
 }
 
 // =========================================================================
@@ -1095,18 +1105,18 @@ function enhanceMansionVilla(root: THREE.Group, isPlayerVilla: boolean, handles:
   // Hinged Princess-Gold & Crimson French Front Double Doors!
   buildDoubleFrenchDoors(root, 'mansion');
 
-  // Exterior: Spiral Golden Fairy Lights on 4 Columns + 4 Rose Urns + Animated Courtyard Fountain + Royal Runner!
+  // Exterior: Spiral Golden Fairy Lights wrapped onto the 2 real atrium columns (cx = [-2.2, 2.2], by = -5.2)!
   const bulbMat = makeMat('Mat_Glow_Fairy_Mansion', '#fff4d2', 0.2, 0, '#ffbe4f', 1.15);
-  const colXs = [-6.2, -2.4, 2.4, 6.2];
-  const bulbsPerCol = 14;
+  const colXs = [-2.2, 2.2];
+  const bulbsPerCol = 16;
   const colFairy = new THREE.InstancedMesh(new THREE.SphereGeometry(0.055, 6, 6), bulbMat, colXs.length * bulbsPerCol);
-  colFairy.name = 'Mansion_ColFairy';
+  colFairy.name = 'TopRoofCutaway_Mansion_ColFairy';
   let bi = 0;
   for (const cx of colXs) {
     for (let k = 0; k < bulbsPerCol; k++) {
       const t = k / (bulbsPerCol - 1);
       const ang = t * Math.PI * 6;
-      const [tx, ty, tz] = bPos(cx + Math.cos(ang) * 0.36, -6.45 + Math.sin(ang) * 0.36, 0.65 + t * 2.85);
+      const [tx, ty, tz] = bPos(cx + Math.cos(ang) * 0.36, -5.2 + Math.sin(ang) * 0.36, 0.65 + t * 2.85);
       tmpDummy.position.set(tx, ty, tz);
       tmpDummy.rotation.set(0, 0, 0);
       tmpDummy.scale.setScalar(1);
@@ -1136,16 +1146,16 @@ function enhanceMansionVilla(root: THREE.Group, isPlayerVilla: boolean, handles:
   addSph(root, 'ManFountain_Top', -5.0, -8.7, 2.28, 0.2, mGlow);
   buildAnimatedFountainJets(root, 'MansionFountain_', -5.0, -8.7, 2.34, 0.48, handles);
 
-  // Royal Red-Velvet Entry Runner
-  addBox(root, 'Man_EntryCarpet', 0, -6.5, 0.18, 2.3, 2.2, 0.04, mCrimson);
+  // Royal Red-Velvet Entry Runner (cleanly outside front wall by = -4.25)
+  addBox(root, 'Man_EntryCarpet', 0, -5.55, 0.18, 2.3, 2.2, 0.04, mCrimson);
 
   if (!isPlayerVilla) return;
 
-  // Full Royal Walk-In Interior (bz = 0.42)!
-  addBox(root, 'F1_ManFloor', 0, 0, 0.412, 14.2, 10.2, 0.02, mMarble);
-  addBox(root, 'F1_ManRoyalRunner', 0, -0.2, 0.424, 2.35, 8.6, 0.015, mCrimson);
-  addBox(root, 'F1_ManRunnerTrimL', -1.22, -0.2, 0.426, 0.12, 8.6, 0.018, mGold);
-  addBox(root, 'F1_ManRunnerTrimR', 1.22, -0.2, 0.426, 0.12, 8.6, 0.018, mGold);
+  // Full Royal Walk-In Interior (pulled cleanly inside by >= -3.9 so nothing protrudes outside facade!)
+  addBox(root, 'F1_ManFloor', 0, 0.6, 0.412, 13.8, 9.0, 0.02, mMarble);
+  addBox(root, 'F1_ManRoyalRunner', 0, 0.25, 0.424, 2.35, 8.0, 0.015, mCrimson);
+  addBox(root, 'F1_ManRunnerTrimL', -1.22, 0.25, 0.426, 0.12, 8.0, 0.018, mGold);
+  addBox(root, 'F1_ManRunnerTrimR', 1.22, 0.25, 0.426, 0.12, 8.0, 0.018, mGold);
 
   // Velvet Lounge + Interactive Baroque Smart TV + Royal Marble Fireplace
   addBox(root, 'F1_ManTVFrame', -7.02, 0.15, 1.95, 0.14, 2.4, 1.32, mGold);
@@ -1167,20 +1177,20 @@ function enhanceMansionVilla(root: THREE.Group, isPlayerVilla: boolean, handles:
   addBox(root, 'F1_ManSofaTrim', -2.76, -0.2, 1.48, 0.3, 3.15, 0.08, mGold);
   addBox(root, 'F1_ManCoffeeTbl', -4.6, -0.2, 0.62, 0.95, 1.8, 0.14, mMarble);
 
-  // Royal Banquet Pantry + Interactive Fridge + 3-Tier Golden Cake Tower
-  addBox(root, 'F1_ManFridgeBody', 6.58, -4.2, 1.48, 0.95, 1.0, 2.15, mMarble);
+  // Royal Banquet Pantry + Interactive Fridge pulled inside by >= -3.9 (zero GF_PillarFR clipping!)
+  addBox(root, 'F1_ManFridgeBody', 6.42, -3.3, 1.48, 0.92, 0.96, 2.15, mMarble);
   const fridgeDoor = new THREE.Group();
   fridgeDoor.name = 'Interactive_FridgeDoor';
-  fridgeDoor.position.set(...bPos(6.1, -3.75, 0.4));
+  fridgeDoor.position.set(...bPos(5.96, -2.85, 0.4));
   root.add(fridgeDoor);
-  addBox(fridgeDoor, 'ManFridge_Panel', 0, -0.45, 1.06, 0.1, 0.92, 2.1, mMarble);
-  addBox(fridgeDoor, 'ManFridge_Handle', -0.08, -0.82, 1.15, 0.06, 0.06, 0.85, mGold);
-  addBox(root, 'F1_ManBuffet', 6.52, -1.85, 0.86, 0.95, 3.1, 0.92, mMarble);
-  addBox(root, 'F1_ManIsland', 3.9, -2.35, 0.86, 1.25, 2.6, 0.92, mMarble);
-  addCyl(root, 'F1_ManCake1', 3.9, -2.35, 1.44, 0.32, 0.32, 0.2, mGold, 14);
-  addCyl(root, 'F1_ManCake2', 3.9, -2.35, 1.66, 0.22, 0.22, 0.2, mCrimson, 14);
+  addBox(fridgeDoor, 'ManFridge_Panel', 0, -0.45, 1.06, 0.1, 0.9, 2.1, mMarble);
+  addBox(fridgeDoor, 'ManFridge_Handle', -0.08, -0.8, 1.15, 0.06, 0.06, 0.85, mGold);
+  addBox(root, 'F1_ManBuffet', 6.42, -1.1, 0.86, 0.92, 2.8, 0.92, mMarble);
+  addBox(root, 'F1_ManIsland', 3.9, -1.85, 0.86, 1.25, 2.6, 0.92, mMarble);
+  addCyl(root, 'F1_ManCake1', 3.9, -1.85, 1.44, 0.32, 0.32, 0.2, mGold, 14);
+  addCyl(root, 'F1_ManCake2', 3.9, -1.85, 1.66, 0.22, 0.22, 0.2, mCrimson, 14);
 
-  // Princess Canopy Bed (Back-West) + Royal Hollywood Vanity (Back-East) + Glowing Star Candelabras!
+  // Princess Canopy Bed (Back-West) + Royal Hollywood Vanity (Back-East, facing into room!) + Glowing Star Candelabras!
   addBox(root, 'F1_ManBedBase', -4.6, 3.65, 0.64, 2.15, 1.95, 0.44, mGold);
   addBox(root, 'F1_ManBedQuilt', -4.6, 3.5, 0.94, 2.02, 1.55, 0.22, mCrimson);
   for (const px of [-5.62, -3.58]) {
@@ -1189,7 +1199,7 @@ function enhanceMansionVilla(root: THREE.Group, isPlayerVilla: boolean, handles:
     }
   }
   addBox(root, 'F1_ManCanopy', -4.6, 3.65, 2.72, 2.2, 2.0, 0.16, mCrimson);
-  buildHollywoodVanity(root, 'F1_ManVanity_', 5.05, 4.55, 0.42, Math.PI, 'mansion');
+  buildHollywoodVanity(root, 'F1_ManVanity_', 5.05, 4.45, 0.42, 0, 'mansion');
 
   for (const cx of [-2.15, 2.15]) {
     addCyl(root, `F1_ManCandStem_${cx}`, cx, 4.55, 1.2, 0.05, 0.18, 1.55, mGold, 10);

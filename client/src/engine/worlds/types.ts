@@ -23,6 +23,12 @@ export interface WorldContext {
   sfx(name: 'star' | 'victory' | 'jump' | 'trampoline' | 'checkpoint' | 'click' | 'splash' | 'magic' | 'horn' | 'whoosh' | 'fail'): void;
   /** Asks the HUD to refresh (call after score / phase changes). */
   refreshHud(): void;
+  /** Marks the active portal world as beaten (shows trophy badge in Map; call ONLY on winning the world!). */
+  markCleared(): void;
+  /** Triggers a real turbo speed boost when in a vehicle (e.g., Kart boost pads). */
+  triggerTurbo?(): void;
+  /** True on touchscreens / Android phones so worlds can tailor hints. */
+  readonly isTouch?: boolean;
 }
 
 /** Result of a world's custom ground / physics resolution for this frame. */

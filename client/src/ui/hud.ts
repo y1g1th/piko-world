@@ -68,6 +68,8 @@ export class HudController {
   private seenChatCount = 0;
   private mobileMenuOpen = false;
   private envPopoverOpen = false;
+  private villaStylePopoverOpen = false;
+  private housePresetPopoverOpen = false;
   private storyExpanded = false;
   private rotateTipDismissed = readRotateTipSeen();
 
@@ -91,11 +93,12 @@ export class HudController {
   private mapTickCounter = 0;
 
   private onKeyDown = (e: KeyboardEvent) => {
-    if (this.state?.cctvFeed) return;
     if (e.code === 'Escape') {
-      if (this.mobileMenuOpen || this.envPopoverOpen) {
+      if (this.mobileMenuOpen || this.envPopoverOpen || this.villaStylePopoverOpen || this.housePresetPopoverOpen) {
         this.mobileMenuOpen = false;
         this.envPopoverOpen = false;
+        this.villaStylePopoverOpen = false;
+        this.housePresetPopoverOpen = false;
         sound.click();
         this.render();
       } else if (this.modal !== 'none') {
@@ -106,13 +109,17 @@ export class HudController {
         this.chatOpen = false;
         sound.click();
         this.render();
+      } else if (this.state?.cctvFeed) {
+        this.game.setCctvFeed(null);
       } else if (this.state?.photoMode) {
         this.game.setPhotoMode(false);
-      } else if (this.state?.mode === 'house_edit') {
+      } else if (this.state?.mode === 'house_edit' || this.state?.mode === 'parkour_build') {
         this.game.setMode('plaza');
       }
       return;
     }
+
+    if (this.state?.cctvFeed) return;
 
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
@@ -172,9 +179,11 @@ export class HudController {
   }
 
   public closeActiveOverlay(): boolean {
-    if (this.mobileMenuOpen || this.envPopoverOpen) {
+    if (this.mobileMenuOpen || this.envPopoverOpen || this.villaStylePopoverOpen || this.housePresetPopoverOpen) {
       this.mobileMenuOpen = false;
       this.envPopoverOpen = false;
+      this.villaStylePopoverOpen = false;
+      this.housePresetPopoverOpen = false;
       sound.click();
       this.render();
       return true;
@@ -192,6 +201,10 @@ export class HudController {
     }
     if (this.state?.photoMode) {
       this.game.setPhotoMode(false);
+      return true;
+    }
+    if (this.state?.mode === 'house_edit' || this.state?.mode === 'parkour_build') {
+      this.game.setMode('plaza');
       return true;
     }
     if (this.state?.mode === 'adventure') {
@@ -216,8 +229,13 @@ export class HudController {
   }
 
   public updateState(snap: GameStateSnapshot) {
+    const prevMode = this.state?.mode;
     const prevStoryId = this.state?.activeStory?.scenarioId ?? null;
     this.state = snap;
+    if (snap.mode !== prevMode) {
+      this.villaStylePopoverOpen = false;
+      this.housePresetPopoverOpen = false;
+    }
     if (!snap.activeStory || snap.activeStory.scenarioId !== prevStoryId) {
       this.storyExpanded = false;
     }
@@ -238,13 +256,13 @@ export class HudController {
     window.clearTimeout(this.toastTimer);
     const active = document.activeElement as HTMLElement | null;
     if (active && this.root.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
-      const banner = this.root.querySelector('.center-banner');
-      if (banner) {
-        let el = banner.querySelector('.toast') as HTMLElement | null;
+      const layer = this.root.querySelector('.toast-layer');
+      if (layer) {
+        let el = layer.querySelector('.toast') as HTMLElement | null;
         if (!el) {
           el = document.createElement('div');
           el.className = 'toast';
-          banner.appendChild(el);
+          layer.appendChild(el);
         }
         el.textContent = msg;
       }
@@ -285,25 +303,43 @@ export class HudController {
     // Live CCTV Security Camera Tablet Overlay!
     if (s.cctvFeed) {
       const feedMeta = CCTV_FEEDS[s.cctvFeed];
+      const cctvShort: Record<CctvFeedId, string> = {
+        villa_front: '1.🏠 Ön',
+        villa_vault: '2.💎 Kasa',
+        town_square: '3.⛲ Meydan',
+        school: '4.🏫 Okul'
+      };
       this.root.innerHTML = `
         <div class="cctv-overlay">
           <div class="cctv-top">
             <div class="cctv-rec"><span class="rec-dot"></span> REC • CANLI GÜVENLİK KAMERASI</div>
             <div class="cctv-label">${feedMeta.icon} ${feedMeta.label}</div>
           </div>
-          <div class="center-banner">
+          <div class="toast-layer in-photo">
             ${this.toastMsg ? `<div class="toast">${this.toastMsg}</div>` : ''}
           </div>
           <div class="cctv-dock">
             ${(['villa_front', 'villa_vault', 'town_square', 'school'] as CctvFeedId[])
               .map((fid, i) => {
                 const f = CCTV_FEEDS[fid];
-                return `<button class="btn-toy ${s.cctvFeed === fid ? 'btn-green active' : 'btn-white'}" style="padding:7px 11px;font-size:12.5px" data-cctv="${fid}">${i + 1}. ${f.icon} ${f.label.split('• ')[1]}</button>`;
+                return `<button class="btn-toy ${s.cctvFeed === fid ? 'btn-green active' : 'btn-white'} cctv-dock-btn" data-cctv="${fid}">
+                  <span class="lbl-full">${i + 1}. ${f.icon} ${f.label.split('• ')[1]}</span>
+                  <span class="lbl-short">${cctvShort[fid]}</span>
+                </button>`;
               })
               .join('')}
-            <button class="btn-toy ${s.frontDoorLocked ? 'btn-pink' : 'btn-blue'}" style="padding:7px 12px;font-size:12.5px" id="btn-cctv-lock">${s.frontDoorLocked ? '🔒 Kapı Kilitli' : '🔓 Kapı Açık'}</button>
-            <button class="btn-toy btn-yellow" style="padding:7px 11px;font-size:12.5px" id="btn-cctv-bell">🔔 Zil</button>
-            <button class="btn-toy btn-orange" style="padding:7px 12px;font-size:13px" id="btn-exit-cctv">${s.isTouch ? '✕ Kapat' : '✕ Kapat (ESC)'}</button>
+            <button class="btn-toy ${s.frontDoorLocked ? 'btn-pink' : 'btn-blue'} cctv-dock-btn" id="btn-cctv-lock" title="${s.frontDoorLocked ? 'Kapı Kilitli' : 'Kapı Açık'}">
+              <span class="lbl-full">${s.frontDoorLocked ? '🔒 Kapı Kilitli' : '🔓 Kapı Açık'}</span>
+              <span class="lbl-short">${s.frontDoorLocked ? '🔒' : '🔓'}</span>
+            </button>
+            <button class="btn-toy btn-yellow cctv-dock-btn" id="btn-cctv-bell" title="Zil">
+              <span class="lbl-full">🔔 Zil</span>
+              <span class="lbl-short">🔔</span>
+            </button>
+            <button class="btn-toy btn-orange cctv-dock-btn" id="btn-exit-cctv" title="Kapat">
+              <span class="lbl-full">${s.isTouch ? '✕ Kapat' : '✕ Kapat (ESC)'}</span>
+              <span class="lbl-short">✕</span>
+            </button>
           </div>
         </div>
       `;
@@ -314,17 +350,23 @@ export class HudController {
     // Clean Fullscreen Photo & Pose Studio Mode!
     if (s.photoMode) {
       this.root.innerHTML = `
-        <div class="center-banner">
+        <div class="toast-layer in-photo">
           ${this.toastMsg ? `<div class="toast">${this.toastMsg}</div>` : ''}
         </div>
         <div class="driving-dock photo-dock">
-          <button class="btn-toy btn-purple" style="padding:7px 11px;font-size:13px" data-emote="backflip">🤸 Takla</button>
-          <button class="btn-toy btn-pink" style="padding:7px 11px;font-size:13px" data-emote="dance">💃 Dans</button>
-          <button class="btn-toy btn-yellow" style="padding:7px 11px;font-size:13px" data-emote="wave">👋 Selam</button>
-          <button class="btn-toy btn-orange" style="padding:7px 11px;font-size:13px" data-emote="heart">❤️ Kalp</button>
-          <button class="btn-toy btn-blue" style="padding:7px 11px;font-size:13px" id="btn-flip-photo-cam">🔄 Kamera</button>
-          <button class="btn-toy btn-green" style="padding:7px 14px;font-size:14px" id="btn-snap-photo">📸 Fotoğraf Çek!</button>
-          <button class="btn-toy btn-white" style="padding:7px 12px;font-size:13px" id="btn-exit-photo">${s.isTouch ? '✕ Çık' : '✕ Çık (ESC)'}</button>
+          <button class="btn-toy btn-purple photo-dock-btn" data-emote="backflip" title="Takla">🤸<span class="lbl-full"> Takla</span></button>
+          <button class="btn-toy btn-pink photo-dock-btn" data-emote="dance" title="Dans">💃<span class="lbl-full"> Dans</span></button>
+          <button class="btn-toy btn-yellow photo-dock-btn" data-emote="wave" title="Selam">👋<span class="lbl-full"> Selam</span></button>
+          <button class="btn-toy btn-orange photo-dock-btn" data-emote="heart" title="Kalp">❤️<span class="lbl-full"> Kalp</span></button>
+          <button class="btn-toy btn-blue photo-dock-btn" id="btn-flip-photo-cam" title="Kamera">🔄<span class="lbl-full"> Kamera</span></button>
+          <button class="btn-toy btn-green photo-dock-btn photo-snap-btn" id="btn-snap-photo">
+            <span class="lbl-full">📸 Fotoğraf Çek!</span>
+            <span class="lbl-short">📸 Çek</span>
+          </button>
+          <button class="btn-toy btn-white photo-dock-btn" id="btn-exit-photo" title="Çık">
+            <span class="lbl-full">${s.isTouch ? '✕ Çık' : '✕ Çık (ESC)'}</span>
+            <span class="lbl-short">✕</span>
+          </button>
         </div>
       `;
       this.bindEvents();
@@ -383,35 +425,44 @@ export class HudController {
         ? `<span class="bh-badge purple">${unreadChat}</span>`
         : '';
 
-    const renderNavButtons = (includeIds: boolean) => `
-        <button class="bh-icon-btn ${this.modal === 'phone' ? 'active' : s.activeStory && !s.activeStory.completed ? 'has-state' : ''}" ${includeIds ? 'id="nav-phone"' : ''} data-nav="phone" title="PikoPhone & Roller (P)">
+    const renderNavButtons = (prefix: 'nav' | 'mob-nav') => `
+        <button class="bh-icon-btn ${this.modal === 'phone' ? 'active' : s.activeStory && !s.activeStory.completed ? 'has-state' : ''}" id="${prefix}-phone" data-nav-action="phone" title="PikoPhone & Roller (P)">
           <span class="bh-ic">📱</span><span class="bh-lbl">Telefon</span>${phoneBadge}
         </button>
-        <button class="bh-icon-btn ${this.modal === 'bag' ? 'active' : s.heldItem !== 'none' ? 'has-state' : ''}" ${includeIds ? 'id="nav-bag"' : ''} data-nav="bag" title="RP Eşya Çantası (B)">
+        <button class="bh-icon-btn ${this.modal === 'bag' ? 'active' : s.heldItem !== 'none' ? 'has-state' : ''}" id="${prefix}-bag" data-nav-action="bag" title="RP Eşya Çantası (B)">
           <span class="bh-ic">🎒</span><span class="bh-lbl">Çanta</span>${bagBadge}
         </button>
-        <button class="bh-icon-btn ${this.modal === 'vehicles' ? 'active' : s.vehicle !== 'none' ? 'has-state' : ''}" ${includeIds ? 'id="nav-vehicles"' : ''} data-nav="vehicles" title="Garaj & Araçlar (V)">
+        <button class="bh-icon-btn ${this.modal === 'vehicles' ? 'active' : s.vehicle !== 'none' ? 'has-state' : ''}" id="${prefix}-vehicles" data-nav-action="vehicles" title="Garaj & Araçlar (V)">
           <span class="bh-ic">🚗</span><span class="bh-lbl">Araçlar</span>${vehBadge}
         </button>
-        <button class="bh-icon-btn ${this.modal === 'map' ? 'active' : s.activeBuildingName ? 'has-state' : ''}" ${includeIds ? 'id="nav-map"' : ''} data-nav="map" title="Kasaba Haritası (M)">
+        <button class="bh-icon-btn ${this.modal === 'map' ? 'active' : s.activeBuildingName ? 'has-state' : ''}" id="${prefix}-map" data-nav-action="map" title="Kasaba Haritası (M)">
           <span class="bh-ic">📍</span><span class="bh-lbl">Harita</span>${mapBadge}
         </button>
-        <button class="bh-icon-btn ${s.mode === 'house_edit' ? 'active' : s.frontDoorLocked ? 'has-state' : ''}" ${includeIds ? 'id="nav-house"' : ''} data-nav="house" title="Villam Tasarımcısı">
+        <button class="bh-icon-btn ${s.mode === 'house_edit' ? 'active' : s.frontDoorLocked ? 'has-state' : ''}" id="${prefix}-house" data-nav-action="house" title="Villam Tasarımcısı">
           <span class="bh-ic">🏠</span><span class="bh-lbl">Villam</span>${houseBadge}
         </button>
-        <button class="bh-icon-btn ${s.mode === 'parkour_play' || s.mode === 'parkour_build' ? 'active' : ''}" ${includeIds ? 'id="nav-parkour"' : ''} data-nav="parkour" title="Gökyüzü Parkuru & UGC">
+        <button class="bh-icon-btn ${s.mode === 'parkour_play' || s.mode === 'parkour_build' ? 'active' : ''}" id="${prefix}-parkour" data-nav-action="parkour" title="Gökyüzü Parkuru & UGC">
           <span class="bh-ic">🌈</span><span class="bh-lbl">Parkur</span>${parkourBadge}
         </button>
-        <button class="bh-icon-btn ${this.modal === 'wardrobe' ? 'active' : s.avatar.umbrellaMode || activeRoleMeta ? 'has-state' : ''}" ${includeIds ? 'id="nav-wardrobe"' : ''} data-nav="wardrobe" title="Avatar Dolabı">
+        <button class="bh-icon-btn ${this.modal === 'wardrobe' ? 'active' : s.avatar.umbrellaMode || activeRoleMeta ? 'has-state' : ''}" id="${prefix}-wardrobe" data-nav-action="wardrobe" title="Avatar Dolabı">
           <span class="bh-ic">👕</span><span class="bh-lbl">Avatar</span>${avatarBadge}
         </button>
-        <button class="bh-icon-btn ${this.modal === 'pet' ? 'active' : ''}" ${includeIds ? 'id="nav-pet"' : ''} data-nav="pet" title="Evcil Hayvanım">
+        <button class="bh-icon-btn ${this.modal === 'pet' ? 'active' : ''}" id="${prefix}-pet" data-nav-action="pet" title="Evcil Hayvanım">
           <span class="bh-ic">🐾</span><span class="bh-lbl">Pet</span>${petBadge}
         </button>
-        <button class="bh-icon-btn ${this.chatOpen ? 'active' : unreadChat > 0 ? 'has-state' : ''}" ${includeIds ? 'id="nav-chat"' : ''} data-nav="chat" title="Güvenli Sohbet & İfade (C)">
+        <button class="bh-icon-btn ${this.chatOpen ? 'active' : unreadChat > 0 ? 'has-state' : ''}" id="${prefix}-chat" data-nav-action="chat" title="Güvenli Sohbet & İfade (C)">
           <span class="bh-ic">💬</span><span class="bh-lbl">Sohbet</span>${chatBadge}
         </button>
     `;
+
+    const hasModeChip = s.mode !== 'plaza' || s.doorbellRinging;
+    const toastLayerCls = [
+      'toast-layer',
+      hasModeChip ? 'has-mode-chip' : '',
+      s.mode === 'plaza' && !hasModeChip ? 'in-plaza' : ''
+    ]
+      .filter(Boolean)
+      .join(' ');
 
     this.root.innerHTML = `
       <div class="top-bar">
@@ -484,18 +535,60 @@ export class HudController {
         ${this.renderModeBanner(s)}
         ${
           s.doorbellRinging
-            ? `<div class="mode-chip" style="background:linear-gradient(135deg,#2563eb,#7c3aed)">
+            ? `<div class="mode-chip mode-chip-single" style="background:linear-gradient(135deg,#2563eb,#7c3aed)">
                 <span>🔔 Villa Kapı Zili Çalıyor!</span>
-                <button class="btn-toy btn-yellow" style="padding:4px 10px;font-size:12px" id="btn-doorbell-cam">📹 Ön Kapıya Bak</button>
+                <button class="btn-toy btn-yellow mode-chip-btn" id="btn-doorbell-cam">📹 Ön Kapıya Bak</button>
               </div>`
             : ''
         }
+      </div>
+
+      <div class="${toastLayerCls}">
         ${this.toastMsg ? `<div class="toast">${this.toastMsg}</div>` : ''}
       </div>
 
+      ${
+        s.mode === 'house_edit' && this.villaStylePopoverOpen
+          ? `<div class="editor-popover-backdrop" id="editor-popover-backdrop"></div>
+             <div class="villa-style-popover animate-pop">
+               <div class="editor-popover-header">
+                 <span class="editor-popover-title">🎨 Villa Stili Seç</span>
+                 <button class="close-btn editor-popover-close" id="btn-close-editor-popover" aria-label="Kapat">✕</button>
+               </div>
+               <div class="villa-style-grid">
+                 ${VILLA_STYLE_CATALOG.map(
+                   (v) =>
+                     `<button class="btn-toy ${s.villaStyle === v.id ? 'btn-blue active' : 'btn-white'} villa-style-btn" data-villa-style="${v.id}">${v.icon} ${v.label}</button>`
+                 ).join('')}
+               </div>
+             </div>`
+          : ''
+      }
+
+      ${
+        s.mode === 'house_edit' && this.housePresetPopoverOpen
+          ? `<div class="editor-popover-backdrop" id="editor-popover-backdrop"></div>
+             <div class="house-preset-popover animate-pop">
+               <div class="editor-popover-header">
+                 <span class="editor-popover-title">✨ Hazır Oda Teması</span>
+                 <button class="close-btn editor-popover-close" id="btn-close-editor-popover" aria-label="Kapat">✕</button>
+               </div>
+               <div class="house-preset-grid">
+                 ${(['party', 'kromi', 'princess'] as HousePresetId[])
+                   .map((pid) => {
+                     const p = HOUSE_PRESETS[pid];
+                     return `<button class="catalog-chip preset-chip house-preset-btn" data-house-preset="${pid}" style="--preset-accent:${p.accent}">${p.icon} ${p.label}</button>`;
+                   })
+                   .join('')}
+                 <button class="catalog-chip house-preset-btn house-reset-btn" id="btn-house-reset">✨ Temizle</button>
+               </div>
+             </div>`
+          : ''
+      }
+
       <!-- Brookhaven + PK XD Minimalist Right-Side Icon Sidebar (Desktop) -->
       <div class="brookhaven-sidebar">
-        ${renderNavButtons(!this.mobileMenuOpen)}
+        ${renderNavButtons('nav')}
       </div>
 
       ${
@@ -507,7 +600,15 @@ export class HudController {
                   <button class="close-btn" id="btn-close-mobile-menu" title="Kapat">✕</button>
                 </div>
                 <div class="mobile-menu-grid">
-                  ${renderNavButtons(true)}
+                  ${renderNavButtons('mob-nav')}
+                </div>
+                <div class="mobile-menu-footer">
+                  <button class="btn-toy btn-white mobile-drawer-util-btn" id="mob-btn-quality">
+                    ${s.resolvedQuality === 'low' ? '⚡ Akıcı Grafik' : '✨ Yüksek Grafik'}
+                  </button>
+                  <button class="btn-toy btn-white mobile-drawer-util-btn" id="mob-btn-mute">
+                    ${sound.muted ? '🔇 Ses Kapalı' : '🔊 Ses Açık'}
+                  </button>
                 </div>
               </div>
             </div>`
@@ -625,7 +726,7 @@ export class HudController {
                 s.activeStory.completed
                   ? `<div style="color:#16a34a;font-weight:800;margin-top:4px">🏆 Hikaye Tamamlandı! Yeni hikaye seç!</div>`
                   : `<div style="margin-top:4px;font-weight:700">${step.label}</div>
-                     <div style="font-size:11.5px;color:#64748b">${step.hint}</div>
+                     <div style="font-size:11.5px;color:#64748b">${this.escapeHtml(this.formatHintForTouch(step.hint, s.isTouch))}</div>
                      ${step.quickPlace ? `<button class="btn-toy btn-blue" style="margin-top:6px;padding:4px 10px;font-size:11.5px" data-place="${step.quickPlace}">📍 Oraya Git</button>` : ''}`
               }
             </div>
@@ -656,48 +757,78 @@ export class HudController {
     if (s.mode === 'adventure' && s.adventure) {
       const a = s.adventure;
       return `
-        <div class="mode-chip adv-chip" style="border-color:${a.accent}">
+        <div class="mode-chip mode-chip-single adv-chip ${a.hud.finished ? 'adv-chip-won' : ''}" style="border-color:${a.hud.finished ? '#ffd23f' : a.accent}">
           <span class="adv-title">${a.icon} ${a.label}</span>
           <span class="adv-status" id="adv-status-val">${this.escapeHtml(a.hud.status)}</span>
-          ${a.hud.best ? `<span>${this.escapeHtml(a.hud.best)}</span>` : ''}
-          <button class="btn-toy ${a.hud.finished ? 'btn-green' : 'btn-yellow'}" style="padding:5px 11px;font-size:12.5px" id="btn-adv-restart">🔄 Tekrar Oyna</button>
-          <button class="btn-toy btn-pink" style="padding:5px 11px;font-size:12.5px" id="btn-adv-exit">🏙️ Kasabaya Dön</button>
+          ${a.hud.best ? `<span class="adv-best">${this.escapeHtml(a.hud.best)}</span>` : ''}
+          <button class="btn-toy ${a.hud.finished ? 'btn-green' : 'btn-yellow'} mode-chip-btn" id="btn-adv-restart" title="Tekrar Oyna">
+            <span class="lbl-full">🔄 Tekrar Oyna</span>
+            <span class="lbl-short">🔄</span>
+          </button>
+          <button class="btn-toy btn-pink mode-chip-btn" id="btn-adv-exit">
+            <span class="lbl-full">🏙️ Kasabaya Dön</span>
+            <span class="lbl-short">🏙️ Çık</span>
+          </button>
         </div>
         <div class="adv-hint" id="adv-hint-val">${this.escapeHtml(a.hud.hint || '')}</div>
       `;
     }
     if (s.mode === 'parkour_play') {
       return `
-        <div class="mode-chip" style="flex-wrap:wrap;justify-content:center">
-          <span>${s.parkourTheme === 'lava' ? '🌋 Galakxy Lav Parkuru' : '🌈 Gökyüzü Parkuru'}</span>
-          <span>⏱️ <b id="parkour-timer-val">${s.parkourTime.toFixed(1)} sn</b></span>
-          <span>🏆 En İyi: <b>${s.parkourBestTime !== null ? `${s.parkourBestTime.toFixed(1)} sn` : '--'}</b></span>
-          <button class="btn-toy btn-orange" style="padding:5px 11px;font-size:12.5px" id="btn-switch-lava">${s.parkourTheme === 'lava' ? '🌈 Bulut' : '🌋 Lav Parkuru'}</button>
-          <button class="btn-toy btn-yellow" style="padding:5px 11px;font-size:12.5px" id="btn-toggle-build">🧱 İnşa Et</button>
-          <button class="btn-toy btn-white" style="padding:5px 10px;font-size:12.5px" id="btn-restart-run">🔄 Baştan</button>
-          <button class="btn-toy btn-pink" style="padding:5px 11px;font-size:12.5px" id="btn-exit-parkour">🏙️ Kasabaya Dön</button>
+        <div class="mode-chip mode-chip-single parkour-mode-chip">
+          <span class="mode-title">
+            <span class="lbl-full">${s.parkourTheme === 'lava' ? '🌋 Galakxy Lav Parkuru' : '🌈 Gökyüzü Parkuru'}</span>
+            <span class="lbl-short">${s.parkourTheme === 'lava' ? '🌋' : '🌈'}</span>
+          </span>
+          <span class="mode-stat">⏱️ <b id="parkour-timer-val">${s.parkourTime.toFixed(1)} sn</b></span>
+          <span class="mode-stat lbl-full">🏆 En İyi: <b>${s.parkourBestTime !== null ? `${s.parkourBestTime.toFixed(1)} sn` : '--'}</b></span>
+          <button class="btn-toy btn-orange mode-chip-btn" id="btn-switch-lava" title="${s.parkourTheme === 'lava' ? 'Bulut Parkuru' : 'Lav Parkuru'}">
+            <span class="lbl-full">${s.parkourTheme === 'lava' ? '🌈 Bulut' : '🌋 Lav Parkuru'}</span>
+            <span class="lbl-short">${s.parkourTheme === 'lava' ? '🌈' : '🌋'}</span>
+          </button>
+          <button class="btn-toy btn-yellow mode-chip-btn" id="btn-toggle-build">
+            <span class="lbl-full">🧱 İnşa Et</span>
+            <span class="lbl-short">🧱 İnşa</span>
+          </button>
+          <button class="btn-toy btn-white mode-chip-btn" id="btn-restart-run" title="Baştan">
+            <span class="lbl-full">🔄 Baştan</span>
+            <span class="lbl-short">🔄</span>
+          </button>
+          <button class="btn-toy btn-pink mode-chip-btn" id="btn-exit-parkour">
+            <span class="lbl-full">🏙️ Kasabaya Dön</span>
+            <span class="lbl-short">🏙️ Çık</span>
+          </button>
         </div>
       `;
     }
     if (s.mode === 'parkour_build') {
       return `
-        <div class="mode-chip" style="flex-wrap:wrap;justify-content:center">
-          <span>🧱 Parkur Atölyesi (${s.buildY}m • <b style="${s.parkourBlockCount >= 110 ? 'color:#ff5d9e' : ''}">${s.parkourBlockCount}/120</b>)</span>
-          <button class="btn-toy btn-green" style="padding:5px 12px;font-size:12.5px" id="btn-toggle-play">▶️ Oyna & Test Et</button>
-          <button class="btn-toy btn-blue" style="padding:5px 11px;font-size:12.5px" id="btn-share-parkour">🔗 Paylaş</button>
-          <button class="btn-toy btn-pink" style="padding:5px 11px;font-size:12.5px" id="btn-exit-parkour">🏙️ Kasabaya Dön</button>
+        <div class="mode-chip mode-chip-single parkour-build-chip">
+          <span class="mode-title">
+            <span class="lbl-full">🧱 Parkur Atölyesi (${s.buildY}m • <b style="${s.parkourBlockCount >= 110 ? 'color:#ff5d9e' : ''}">${s.parkourBlockCount}/120</b>)</span>
+            <span class="lbl-short">🧱 ${s.buildY}m • <b style="${s.parkourBlockCount >= 110 ? 'color:#ff5d9e' : ''}">${s.parkourBlockCount}/120</b></span>
+          </span>
+          <button class="btn-toy btn-green mode-chip-btn" id="btn-toggle-play">
+            <span class="lbl-full">▶️ Oyna & Test Et</span>
+            <span class="lbl-short">▶️ Test</span>
+          </button>
+          <button class="btn-toy btn-blue mode-chip-btn" id="btn-share-parkour" title="Paylaş">
+            <span class="lbl-full">🔗 Paylaş</span>
+            <span class="lbl-short">🔗</span>
+          </button>
+          <button class="btn-toy btn-pink mode-chip-btn" id="btn-exit-parkour">
+            <span class="lbl-full">🏙️ Kasabaya Dön</span>
+            <span class="lbl-short">🏙️ Çık</span>
+          </button>
         </div>
       `;
     }
     if (s.mode === 'house_edit') {
       return `
-        <div class="mode-chip" style="flex-wrap:wrap;justify-content:center;gap:8px">
-          <span>🏠 Lüks Villa Tasarımcısı</span>
-          <span>🛋️ <b style="${s.houseItemCount >= 55 ? 'color:#ff5d9e' : ''}">${s.houseItemCount}/60</b></span>
-          ${VILLA_STYLE_CATALOG.map(
-            (v) => `<button class="btn-toy ${s.villaStyle === v.id ? 'btn-blue active' : 'btn-white'}" style="padding:5px 11px;font-size:12.5px" data-villa-style="${v.id}">${v.icon} ${v.label}</button>`
-          ).join('')}
-          <button class="btn-toy btn-green" style="padding:5px 13px;font-size:13px" id="btn-done-house">✅ Kaydet & Çık</button>
+        <div class="mode-chip mode-chip-single house-mode-chip">
+          <span class="mode-title">🏠 Villa • <b style="${s.houseItemCount >= 55 ? 'color:#ff5d9e' : ''}">${s.houseItemCount}/60</b></span>
+          <button class="btn-toy ${this.villaStylePopoverOpen ? 'btn-blue active' : 'btn-white'} mode-chip-btn" id="btn-villa-style-toggle">🎨 Ev Stili ▾</button>
+          <button class="btn-toy btn-green mode-chip-btn" id="btn-done-house">✅ Kaydet</button>
         </div>
       `;
     }
@@ -717,13 +848,6 @@ export class HudController {
       (c) => `<div class="swatch ${this.houseColor === c ? 'selected' : ''}" style="background:${c}" data-house-color="${c}"></div>`
     ).join('');
 
-    const presetButtons = (['party', 'kromi', 'princess'] as HousePresetId[])
-      .map((pid) => {
-        const p = HOUSE_PRESETS[pid];
-        return `<button class="catalog-chip preset-chip" data-house-preset="${pid}" style="--preset-accent:${p.accent}">${p.icon} ${p.label}</button>`;
-      })
-      .join('');
-
     return `
       <div class="editor-bar">
         <div class="editor-catalog-wrap">
@@ -735,10 +859,9 @@ export class HudController {
           <div class="editor-swatch-group">${swatches}</div>
           <button class="catalog-chip touch-only-chip ${s.editorTouchMode === 'camera' ? 'selected' : ''}" id="btn-editor-cam-toggle">${s.editorTouchMode === 'camera' ? '✋ Kamera' : '🧱 Koy'}</button>
           <button class="catalog-chip" id="btn-house-rotate">${s.isTouch ? '🔄 Döndür' : '🔄 Döndür (R)'}</button>
-          <button class="catalog-chip" id="btn-house-undo" ${s.houseCanUndo ? '' : 'disabled style="opacity:0.45;cursor:not-allowed"'}>↩️ Geri Al</button>
+          <button class="catalog-chip" id="btn-house-undo" title="Geri Al" ${s.houseCanUndo ? '' : 'disabled style="opacity:0.45;cursor:not-allowed"'}>↩️<span class="lbl-full"> Geri Al</span></button>
           <button class="catalog-chip ${this.houseDelete ? 'selected' : ''}" id="btn-house-delete">🗑️ Sil</button>
-          ${presetButtons}
-          <button class="catalog-chip" id="btn-house-reset">✨ Temizle</button>
+          <button class="catalog-chip preset-chip ${this.housePresetPopoverOpen ? 'selected' : ''}" id="btn-house-preset-toggle">✨ Hazır Oda ▾</button>
         </div>
         <div class="editor-mini-hint">${s.isTouch ? 'Dokun: Koy • Sürükle: Döndür • 2 Parmak: Yakınlaştır' : 'Sol Tık: Koy • Shift+Tık: Sil • R: Döndür • Ctrl+Z: Geri Al • Sağ Tık: Kamera • ‹ › Kaydır'}</div>
       </div>
@@ -765,7 +888,7 @@ export class HudController {
           <button class="catalog-chip touch-only-chip ${s.editorTouchMode === 'camera' ? 'selected' : ''}" id="btn-editor-cam-toggle">${s.editorTouchMode === 'camera' ? '✋ Kamera' : '🧱 Koy'}</button>
           <button class="catalog-chip" id="btn-height-up">${s.isTouch ? '⬆️ +1m' : '⬆️ Yukarı (E)'}</button>
           <button class="catalog-chip" id="btn-height-down">${s.isTouch ? '⬇️ -1m' : '⬇️ Aşağı (Q)'}</button>
-          <button class="catalog-chip" id="btn-parkour-undo" ${s.parkourCanUndo ? '' : 'disabled style="opacity:0.45;cursor:not-allowed"'}>↩️ Geri Al</button>
+          <button class="catalog-chip" id="btn-parkour-undo" title="Geri Al" ${s.parkourCanUndo ? '' : 'disabled style="opacity:0.45;cursor:not-allowed"'}>↩️<span class="lbl-full"> Geri Al</span></button>
           <button class="catalog-chip ${this.blockDelete ? 'selected' : ''}" id="btn-block-delete">🗑️ Sil</button>
           <button class="catalog-chip" id="btn-parkour-reset">✨ Hazır Parkur</button>
         </div>
@@ -786,6 +909,7 @@ export class HudController {
     const phrases = SAFE_CHAT_PHRASES.filter((p) => p.contexts.includes(s.mode));
 
     return `
+      <div class="chat-backdrop" id="chat-backdrop"></div>
       <div class="side-panel ${animate ? 'animate-pop' : ''}">
         <div class="side-panel-header">
           <h3 class="panel-title">💬 Güvenli Sohbet & İfade</h3>
@@ -863,7 +987,7 @@ export class HudController {
                         ? `<div class="active-role-box" style="border-color:${activeRole.badgeColor}">
                             <div class="active-role-head">
                               <span><b>${activeRole.icon} Aktif Rol: ${activeRole.label}</b></span>
-                              <button class="btn-toy btn-pink" style="padding:4px 10px;font-size:11.5px" id="btn-clear-role">✕ Rolü Temizle</button>
+                              <button class="btn-toy btn-pink modal-action-btn" id="btn-clear-role">✕ Rolü Temizle</button>
                             </div>
                             <div class="phrase-list">
                               ${activeRole.quickLines
@@ -903,8 +1027,8 @@ export class HudController {
                          <div style="font-weight:800;font-size:14.5px;margin-bottom:4px">🤖 AI Günümü Yönetiyor: ${ch.title}</div>
                          <div style="font-size:12.5px;line-height:1.4;margin-bottom:8px">"${ch.quote}"</div>
                          <div class="editor-row" style="justify-content:flex-start">
-                           <button class="btn-toy btn-purple" style="padding:6px 12px;font-size:12.5px" id="btn-apply-ai">${claimed ? '✅ Ödül Alındı • Giy' : `✨ Uygula (+${ch.reward} ⭐)`}</button>
-                           <button class="btn-toy btn-white" style="padding:6px 11px;font-size:12.5px" id="btn-next-ai">🎲 Yeni Görev</button>
+                           <button class="btn-toy btn-purple modal-action-btn" id="btn-apply-ai">${claimed ? '✅ Ödül Alındı • Giy' : `✨ Uygula (+${ch.reward} ⭐)`}</button>
+                           <button class="btn-toy btn-white modal-action-btn" id="btn-next-ai">🎲 Yeni Görev</button>
                          </div>
                        </div>
                        <label class="section-label">Ev Güvenliği & Villalar</label>
@@ -952,11 +1076,11 @@ export class HudController {
                 heldMeta && heldMeta.id !== 'none'
                   ? `<div class="bag-active-bar">
                       <span>Elinde: <b>${heldMeta.icon} ${heldMeta.label}</b></span>
-                      <button class="btn-toy btn-pink" style="padding:4px 10px;font-size:12px" data-rp-item="none">✋ Bırak</button>
+                      <button class="btn-toy btn-pink modal-action-btn" data-rp-item="none">✋ Bırak</button>
                     </div>`
                   : ''
               }
-              <label class="section-label">Eşyayı seç — [F] tuşuyla kullan! (Hepsi Ücretsiz!)</label>
+              <label class="section-label">Eşyayı seç — ${s.isTouch ? 'Kullan butonuna dokun' : '[F] tuşuyla kullan'}! (Hepsi Ücretsiz!)</label>
               <div class="option-grid">
                 ${filtered
                   .map(
@@ -989,9 +1113,9 @@ export class HudController {
                   (sw) =>
                     `<div class="swatch ${activePaint === sw.hex.toLowerCase() ? 'selected' : ''}" style="background:${sw.hex}" data-vehicle-color="${sw.hex}" title="${sw.label}"></div>`
                 ).join('')}
-                <button class="catalog-chip ${!activePaint ? 'selected' : ''}" data-vehicle-color="">↺ Varsayılan</button>
+                <button class="catalog-chip vehicle-reset-chip ${!activePaint ? 'selected' : ''}" data-vehicle-color="">↺ Varsayılan</button>
               </div>
-              <label class="section-label">Kasabada sürmek için bir araç seç (Ücretsiz • [T] ile Turbo!)</label>
+              <label class="section-label">Kasabada sürmek için bir araç seç (Ücretsiz • ${s.isTouch ? 'Turbo butonuyla uç!' : '[T] ile Turbo!'})</label>
               <div class="option-grid">
                 ${VEHICLE_CATALOG.map(
                   (v) => `<button class="option-card ${s.vehicle === v.id ? 'selected' : ''}" data-vehicle="${v.id}" style="border-top:3px solid ${v.color}">
@@ -1046,14 +1170,32 @@ export class HudController {
                   })
                   .join('')}
               </div>
-              <label class="section-label">🌀 Portal Dünyaları (Her yolun sonunda bir kapı!)</label>
+              ${(() => {
+                const clearedCount = s.clearedWorlds.length;
+                const totalWorlds = PORTAL_SLOTS.length;
+                const pct = Math.min(100, Math.round((clearedCount / totalWorlds) * 100));
+                const allCleared = clearedCount >= totalWorlds;
+                return `
+                  <div class="portal-trophy-bar ${allCleared ? 'all-cleared' : ''}">
+                    <div class="portal-trophy-head">
+                      <span>🏆 Portal Dünyaları — <b>${clearedCount}/${totalWorlds} Dünya Kupası</b></span>
+                      ${allCleared ? `<span class="portal-champ-badge">👑 8/8 Portal Şampiyonu!</span>` : `<span class="portal-trophy-pct">${pct}%</span>`}
+                    </div>
+                    <div class="portal-trophy-track">
+                      <div class="portal-trophy-fill" style="width:${pct}%"></div>
+                    </div>
+                  </div>
+                `;
+              })()}
               <div class="option-grid">
                 ${PORTAL_SLOTS.map((ps) => {
                   const done = s.clearedWorlds.includes(ps.id);
-                  return `<button class="option-card portal-card" data-portal-go="${ps.id}" style="border-top:3px solid ${ps.accent}">
+                  const bestRecord = this.readWorldBest(ps.id);
+                  return `<button class="option-card portal-card ${done ? 'portal-cleared' : ''}" data-portal-go="${ps.id}" style="border-top:3px solid ${ps.accent}">
                     <span class="icon">${ps.icon}</span>${ps.label}
                     <span class="option-sub">${ps.tagline}</span>
-                    <span class="map-dist-badge">${done ? '✅ Tamamlandı' : `🛣️ ${ps.roadLabel}`}</span>
+                    <span class="map-dist-badge ${done ? 'cleared' : ''}">${done ? '✅ Tamamlandı' : `🛣️ ${ps.roadLabel}`}</span>
+                    ${bestRecord ? `<span class="portal-best-badge">${this.escapeHtml(bestRecord)}</span>` : ''}
                   </button>`;
                 }).join('')}
               </div>
@@ -1075,11 +1217,6 @@ export class HudController {
               </div>
             </div>
             <div class="modal-tabs-bar">
-              <input class="text-input" id="input-avatar-name" maxlength="16" placeholder="Oyuncu Adın" value="${this.escapeHtml(s.avatar.name)}" />
-              <div class="editor-row" style="justify-content:flex-start;margin:8px 0">
-                <button class="btn-toy btn-purple" style="padding:6px 12px;font-size:12.5px" id="btn-galakxy-preset">💜 Galakxy Stili</button>
-                <button class="btn-toy btn-yellow" style="padding:6px 12px;font-size:12.5px" id="btn-random-outfit">🎲 Sürpriz Kombin</button>
-              </div>
               <div class="phone-tabs">
                 <button class="phone-tab ${this.wardrobeTab === 'style' ? 'active' : ''}" data-wardrobe-tab="style">🎨 Stil & Renk</button>
                 <button class="phone-tab ${this.wardrobeTab === 'face' ? 'active' : ''}" data-wardrobe-tab="face">😊 Yaş & İfade</button>
@@ -1089,7 +1226,13 @@ export class HudController {
             <div class="modal-body">
               ${
                 this.wardrobeTab === 'style'
-                  ? `<label class="section-label">Saç Modeli</label>
+                  ? `<input class="text-input" id="input-avatar-name" maxlength="16" placeholder="Oyuncu Adın" value="${this.escapeHtml(s.avatar.name)}" />
+                     <div class="editor-row" style="justify-content:flex-start;margin:8px 0 4px">
+                       <button class="btn-toy btn-purple modal-action-btn" id="btn-galakxy-preset">💜 Galakxy Stili</button>
+                       <button class="btn-toy btn-yellow modal-action-btn" id="btn-random-outfit">🎲 Sürpriz Kombin</button>
+                     </div>
+
+                     <label class="section-label">Saç Modeli</label>
                      <div class="option-grid option-grid-2">
                        <button class="option-card ${s.avatar.hairStyle !== 'space_buns' ? 'selected' : ''}" id="btn-hair-short"><span class="icon">🧑</span>Kısa Saç</button>
                        <button class="option-card ${s.avatar.hairStyle === 'space_buns' ? 'selected' : ''}" id="btn-hair-buns"><span class="icon">👧</span>Örgülü Topuz</button>
@@ -1261,8 +1404,16 @@ export class HudController {
       sound.muted = !sound.muted;
       this.render();
     });
+    q('mob-btn-mute')?.addEventListener('click', () => {
+      sound.muted = !sound.muted;
+      this.render();
+    });
 
     q('btn-quality')?.addEventListener('click', () => {
+      sound.click();
+      this.game.toggleGraphicsQuality();
+    });
+    q('mob-btn-quality')?.addEventListener('click', () => {
       sound.click();
       this.game.toggleGraphicsQuality();
     });
@@ -1270,6 +1421,8 @@ export class HudController {
     q('btn-env-toggle')?.addEventListener('click', () => {
       this.envPopoverOpen = !this.envPopoverOpen;
       this.mobileMenuOpen = false;
+      this.villaStylePopoverOpen = false;
+      this.housePresetPopoverOpen = false;
       sound.click();
       this.render();
     });
@@ -1278,9 +1431,39 @@ export class HudController {
       this.render();
     });
 
+    q('btn-villa-style-toggle')?.addEventListener('click', () => {
+      this.villaStylePopoverOpen = !this.villaStylePopoverOpen;
+      this.housePresetPopoverOpen = false;
+      this.envPopoverOpen = false;
+      this.mobileMenuOpen = false;
+      sound.click();
+      this.render();
+    });
+    q('btn-house-preset-toggle')?.addEventListener('click', () => {
+      this.housePresetPopoverOpen = !this.housePresetPopoverOpen;
+      this.villaStylePopoverOpen = false;
+      this.envPopoverOpen = false;
+      this.mobileMenuOpen = false;
+      sound.click();
+      this.render();
+    });
+    q('editor-popover-backdrop')?.addEventListener('click', () => {
+      this.villaStylePopoverOpen = false;
+      this.housePresetPopoverOpen = false;
+      this.render();
+    });
+    q('btn-close-editor-popover')?.addEventListener('click', () => {
+      this.villaStylePopoverOpen = false;
+      this.housePresetPopoverOpen = false;
+      sound.click();
+      this.render();
+    });
+
     q('quick-map')?.addEventListener('click', () => {
       this.mobileMenuOpen = false;
       this.envPopoverOpen = false;
+      this.villaStylePopoverOpen = false;
+      this.housePresetPopoverOpen = false;
       this.chatOpen = false;
       this.modal = this.modal === 'map' ? 'none' : 'map';
       sound.click();
@@ -1289,6 +1472,8 @@ export class HudController {
     q('quick-bag')?.addEventListener('click', () => {
       this.mobileMenuOpen = false;
       this.envPopoverOpen = false;
+      this.villaStylePopoverOpen = false;
+      this.housePresetPopoverOpen = false;
       this.chatOpen = false;
       this.modal = this.modal === 'bag' ? 'none' : 'bag';
       sound.click();
@@ -1297,6 +1482,8 @@ export class HudController {
     q('btn-mobile-menu')?.addEventListener('click', () => {
       this.mobileMenuOpen = !this.mobileMenuOpen;
       this.envPopoverOpen = false;
+      this.villaStylePopoverOpen = false;
+      this.housePresetPopoverOpen = false;
       sound.click();
       this.render();
     });
@@ -1428,6 +1615,8 @@ export class HudController {
     const handleNav = (nav: string) => {
       this.mobileMenuOpen = false;
       this.envPopoverOpen = false;
+      this.villaStylePopoverOpen = false;
+      this.housePresetPopoverOpen = false;
       if (nav === 'phone' || nav === 'bag' || nav === 'vehicles' || nav === 'map' || nav === 'wardrobe' || nav === 'pet') {
         this.chatOpen = false;
         this.modal = this.modal === nav ? 'none' : nav;
@@ -1453,8 +1642,8 @@ export class HudController {
       }
     };
 
-    this.root.querySelectorAll<HTMLElement>('[data-nav]').forEach((el) => {
-      el.addEventListener('click', () => handleNav(el.dataset.nav!));
+    this.root.querySelectorAll<HTMLElement>('[data-nav-action]').forEach((el) => {
+      el.addEventListener('click', () => handleNav(el.dataset.navAction!));
     });
 
     q('btn-apply-ai')?.addEventListener('click', () => {
@@ -1572,6 +1761,10 @@ export class HudController {
       this.chatOpen = false;
       this.render();
     });
+    q('chat-backdrop')?.addEventListener('click', () => {
+      this.chatOpen = false;
+      this.render();
+    });
 
     q('btn-close-modal')?.addEventListener('click', () => {
       this.modal = 'none';
@@ -1596,7 +1789,9 @@ export class HudController {
     this.root.querySelectorAll('[data-villa-style]').forEach((el) => {
       el.addEventListener('click', () => {
         const style = (el as HTMLElement).dataset.villaStyle as VillaStyleId;
+        this.villaStylePopoverOpen = false;
         this.game.setVillaStyle(style);
+        this.render();
       });
     });
     q('btn-share-parkour')?.addEventListener('click', () => {
@@ -1659,7 +1854,9 @@ export class HudController {
     this.root.querySelectorAll('[data-house-preset]').forEach((el) => {
       el.addEventListener('click', () => {
         const pid = (el as HTMLElement).dataset.housePreset as HousePresetId;
+        this.housePresetPopoverOpen = false;
         this.game.loadHousePreset(pid);
+        this.render();
       });
     });
     const catRow = q('editor-catalog-row');
@@ -1677,7 +1874,11 @@ export class HudController {
         { passive: false }
       );
     }
-    q('btn-house-reset')?.addEventListener('click', () => this.game.resetHouse());
+    q('btn-house-reset')?.addEventListener('click', () => {
+      this.housePresetPopoverOpen = false;
+      this.game.resetHouse();
+      this.render();
+    });
 
     // Parkour Builder Toolbar
     this.root.querySelectorAll('[data-block]').forEach((el) => {
@@ -1797,6 +1998,45 @@ export class HudController {
         this.showToast('⚠️ Geçersiz parkur kodu!');
       }
     });
+  }
+
+  private formatHintForTouch(hint: string, isTouch: boolean): string {
+    if (!isTouch) return hint;
+    return hint
+      .replace(/\[E\]\s*(?:tuşuna\s*)?bas/gi, 'Etkileş butonuna dokun')
+      .replace(/\[F\]\s*(?:tuşuna\s*)?bas/gi, 'Kullan butonuna dokun')
+      .replace(/\[E\]/g, 'Etkileş butonuna dokun')
+      .replace(/\[F\]/g, 'Kullan butonuna dokun');
+  }
+
+  private readWorldBest(worldId: string): string | null {
+    try {
+      const raw = localStorage.getItem(`piko_world_best_${worldId}`);
+      if (!raw) return null;
+      const trimmed = raw.trim();
+      if (!trimmed) return null;
+      let num = Number(trimmed);
+      if (!Number.isFinite(num)) {
+        try {
+          const parsed = JSON.parse(trimmed) as unknown;
+          if (typeof parsed === 'number') {
+            num = parsed;
+          } else if (parsed && typeof parsed === 'object') {
+            const obj = parsed as Record<string, unknown>;
+            const candidate = obj.best ?? obj.value ?? obj.score ?? obj.time;
+            if (typeof candidate === 'number') num = candidate;
+          }
+        } catch {
+          return trimmed;
+        }
+      }
+      if (!Number.isFinite(num)) return trimmed;
+      if (worldId === 'kromi_night') return `⭐ ${Math.round(num)} puan`;
+      if (worldId === 'ocean') return `❤️ ${Math.round(num)}/3`;
+      return `⏱️ ${num.toFixed(1)} sn`;
+    } catch {
+      return null;
+    }
   }
 
   private escapeHtml(str: string): string {

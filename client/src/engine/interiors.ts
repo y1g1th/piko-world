@@ -16,6 +16,12 @@ export interface WallAABB {
   maxZ: number;
 }
 
+export interface CircleCollider {
+  x: number;
+  z: number;
+  radius: number;
+}
+
 export interface InteractableStation {
   id: string;
   buildingId: 'hospital' | 'police' | 'pizza' | 'school' | 'market';
@@ -40,6 +46,7 @@ export interface EnterableBuilding {
   doorBaseLeftX: number;
   doorBaseRightX: number;
   openT: number;
+  isInside: boolean;
   roofGroup: THREE.Group;
   interiorLight: THREE.PointLight;
 }
@@ -48,6 +55,8 @@ export class InteriorSystem {
   public readonly group = new THREE.Group();
   public readonly buildings: EnterableBuilding[] = [];
   public readonly interactables: InteractableStation[] = [];
+  public readonly exteriorWalls: WallAABB[] = [];
+  public readonly exteriorCircles: CircleCollider[] = [];
   public activeBuildingId: EnterableBuilding['id'] | null = null;
   public activeBuildingName = '';
 
@@ -223,20 +232,40 @@ export class InteriorSystem {
     rightWall.receiveShadow = true;
     root.add(rightWall);
 
-    // Front Wall split left & right around the automatic sliding doorway!
+    // Roof + Upper Front Cutaway Group (hides cleanly when player enters for clear reception sightlines!)
+    const roofGroup = new THREE.Group();
+
+    // Front Wall split left & right around the automatic sliding doorway AND split vertically at y = 2.4m
+    // so standing near reception never puts a 6m solid wall between camera and player!
     const frontZ = f * hd;
     const sideSpan = hw - doorHalf;
-    const frontLeft = new THREE.Mesh(new THREE.BoxGeometry(sideSpan, opts.h, wallT), opts.wallMat);
-    frontLeft.position.set(-doorHalf - sideSpan / 2, opts.h / 2 + 0.15, frontZ);
+    const cutY = 2.4;
+    const frontLowH = cutY - 0.15;
+    const frontHighH = Math.max(0.1, opts.h - frontLowH);
+
+    const frontLeft = new THREE.Mesh(new THREE.BoxGeometry(sideSpan, frontLowH, wallT), opts.wallMat);
+    frontLeft.position.set(-doorHalf - sideSpan / 2, 0.15 + frontLowH / 2, frontZ);
     frontLeft.castShadow = true;
     frontLeft.receiveShadow = true;
     root.add(frontLeft);
 
-    const frontRight = new THREE.Mesh(new THREE.BoxGeometry(sideSpan, opts.h, wallT), opts.wallMat);
-    frontRight.position.set(doorHalf + sideSpan / 2, opts.h / 2 + 0.15, frontZ);
+    const frontLeftUpper = new THREE.Mesh(new THREE.BoxGeometry(sideSpan, frontHighH, wallT), opts.wallMat);
+    frontLeftUpper.position.set(-doorHalf - sideSpan / 2, cutY + frontHighH / 2, frontZ);
+    frontLeftUpper.castShadow = true;
+    frontLeftUpper.receiveShadow = true;
+    roofGroup.add(frontLeftUpper);
+
+    const frontRight = new THREE.Mesh(new THREE.BoxGeometry(sideSpan, frontLowH, wallT), opts.wallMat);
+    frontRight.position.set(doorHalf + sideSpan / 2, 0.15 + frontLowH / 2, frontZ);
     frontRight.castShadow = true;
     frontRight.receiveShadow = true;
     root.add(frontRight);
+
+    const frontRightUpper = new THREE.Mesh(new THREE.BoxGeometry(sideSpan, frontHighH, wallT), opts.wallMat);
+    frontRightUpper.position.set(doorHalf + sideSpan / 2, cutY + frontHighH / 2, frontZ);
+    frontRightUpper.castShadow = true;
+    frontRightUpper.receiveShadow = true;
+    roofGroup.add(frontRightUpper);
 
     // Base Stone Plinth & Foundation Molding (breaks box base!)
     const backPlinth = new THREE.Mesh(new THREE.BoxGeometry(opts.w + 0.24, 0.62, 0.18), plinthMat);
@@ -269,20 +298,32 @@ export class InteriorSystem {
     sill.position.set(0, 0.185, frontZ);
     root.add(matMesh, sill);
 
-    // Corner Architectural Pilasters with Pedestals & Capitals
+    // Corner Architectural Pilasters with Pedestals & Capitals (front pilasters split at y = 2.4m for cutaway!)
     for (const px of [-hw, hw]) {
       for (const pz of [-hd, hd]) {
-        const pil = new THREE.Mesh(new THREE.BoxGeometry(0.68, opts.h + 0.2, 0.68), pilasterMat);
-        pil.position.set(px, opts.h / 2 + 0.15, pz);
         const ped = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.72, 0.84), plinthMat);
         ped.position.set(px, 0.52, pz);
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.26, 0.84), pilasterMat);
-        cap.position.set(px, opts.h + 0.04, pz);
-        root.add(pil, ped, cap);
+        root.add(ped);
+        if (pz === frontZ) {
+          const pilLow = new THREE.Mesh(new THREE.BoxGeometry(0.68, frontLowH, 0.68), pilasterMat);
+          pilLow.position.set(px, 0.15 + frontLowH / 2, pz);
+          const pilHigh = new THREE.Mesh(new THREE.BoxGeometry(0.68, frontHighH + 0.2, 0.68), pilasterMat);
+          pilHigh.position.set(px, cutY + (frontHighH + 0.2) / 2, pz);
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.26, 0.84), pilasterMat);
+          cap.position.set(px, opts.h + 0.04, pz);
+          root.add(pilLow);
+          roofGroup.add(pilHigh, cap);
+        } else {
+          const pil = new THREE.Mesh(new THREE.BoxGeometry(0.68, opts.h + 0.2, 0.68), pilasterMat);
+          pil.position.set(px, opts.h / 2 + 0.15, pz);
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.26, 0.84), pilasterMat);
+          cap.position.set(px, opts.h + 0.04, pz);
+          root.add(pil, cap);
+        }
       }
     }
 
-    // Recessed 3D Front Window Boxes with Lintel Cornices, Sills, Shutters & Flower Ledges!
+    // Recessed 3D Front Window Boxes with Lintel Cornices, Sills, Shutters & Flower Ledges (in roofGroup so upper front trims hide cleanly with cutaway!)
     const winW = sideSpan * 0.54;
     const winH = 2.15;
     const wy = 2.55;
@@ -298,12 +339,12 @@ export class InteriorSystem {
       lintel.position.set(wx, wy + winH / 2 + 0.21, frontZ + f * 0.35);
       const wSill = new THREE.Mesh(new THREE.BoxGeometry(winW + 0.42, 0.14, 0.36), plinthCapMat);
       wSill.position.set(wx, wy - winH / 2 - 0.07, frontZ + f * 0.38);
-      root.add(backplate, glass, header, lintel, wSill);
+      roofGroup.add(backplate, glass, header, lintel, wSill);
 
       for (const js of [-1, 1]) {
         const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.16, winH + 0.1, 0.2), pilasterMat);
         jamb.position.set(wx + js * (winW / 2 + 0.06), wy, frontZ + f * 0.3);
-        root.add(jamb);
+        roofGroup.add(jamb);
         if (opts.shutterColor) {
           const shut = new THREE.Mesh(
             new THREE.BoxGeometry(0.46, winH, 0.08),
@@ -311,7 +352,7 @@ export class InteriorSystem {
           );
           shut.position.set(wx + js * (winW / 2 + 0.35), wy, frontZ + f * 0.27);
           shut.rotation.y = -js * f * 0.12;
-          root.add(shut);
+          roofGroup.add(shut);
         }
       }
 
@@ -326,7 +367,7 @@ export class InteriorSystem {
           new THREE.MeshStandardMaterial({ color: '#22c55e', roughness: 0.8 })
         );
         green.position.set(wx, wy - winH / 2 + 0.28, frontZ + f * 0.44);
-        root.add(box, green);
+        roofGroup.add(box, green);
         const flCols = ['#ff5d9e', '#facc15', '#a855f7', '#fb7185', '#38bdf8'];
         for (let k = 0; k < 5; k++) {
           const fl = new THREE.Mesh(
@@ -334,7 +375,7 @@ export class InteriorSystem {
             new THREE.MeshStandardMaterial({ color: flCols[k % flCols.length] })
           );
           fl.position.set(wx - winW * 0.28 + (k / 4) * winW * 0.56, wy - winH / 2 + 0.4, frontZ + f * 0.44);
-          root.add(fl);
+          roofGroup.add(fl);
         }
       }
     }
@@ -352,7 +393,7 @@ export class InteriorSystem {
       }
     }
 
-    // Warm Glowing Exterior Entrance Wall Sconces flanking the doorway!
+    // Warm Glowing Exterior Entrance Wall Sconces flanking the doorway (mounted on upper front wall in roofGroup!)
     for (const sx of [-(doorHalf + 0.42), doorHalf + 0.42]) {
       const bp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.4, 0.08), darkIronMat);
       bp.position.set(sx, 2.68, frontZ + f * 0.24);
@@ -362,7 +403,7 @@ export class InteriorSystem {
       globe.position.set(sx, 2.62, frontZ + f * 0.38);
       const halo = new THREE.Mesh(new THREE.SphereGeometry(0.36, 8, 8), this.sconceHaloMat);
       halo.position.set(sx, 2.62, frontZ + f * 0.38);
-      root.add(bp, hood, globe, halo);
+      roofGroup.add(bp, hood, globe, halo);
     }
 
     // Automatic Sliding Glass Double Doors
@@ -385,7 +426,6 @@ export class InteriorSystem {
     root.add(doorRight);
 
     // Roof + Stepped Parapet + Cornice + Entrance Portico Canopy (grouped in roofGroup for instant smooth cutaway!)
-    const roofGroup = new THREE.Group();
     const headerH = opts.h - 3.3;
     if (headerH > 0.2) {
       const header = new THREE.Mesh(new THREE.BoxGeometry(doorHalf * 2 + 0.2, headerH, wallT), opts.wallMat);
@@ -430,7 +470,7 @@ export class InteriorSystem {
       }
     }
 
-    // Entrance Portico Columns & Canopy (4.6m wide clear span around 3.5m doorway!)
+    // Entrance Portico Columns stay in root so they don't vanish on entry; Canopy stays in roofGroup!
     const pStyle = opts.porticoStyle ?? 'modern_flat';
     for (const cx of [-2.45, 2.45]) {
       const cBase = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.48, 0.46), plinthMat);
@@ -440,7 +480,7 @@ export class InteriorSystem {
       cShaft.castShadow = true;
       const cCap = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.22, 0.44), pilasterMat);
       cCap.position.set(cx, 3.55, frontZ + f * 1.85);
-      roofGroup.add(cBase, cShaft, cCap);
+      root.add(cBase, cShaft, cCap);
     }
 
     if (pStyle === 'modern_flat') {
@@ -527,6 +567,7 @@ export class InteriorSystem {
       doorBaseLeftX,
       doorBaseRightX,
       openT: 0,
+      isInside: false,
       roofGroup,
       interiorLight
     };
@@ -975,7 +1016,7 @@ export class InteriorSystem {
       ringMesh: this.createStationBeacon(cx - 4.8, cz - 3.6, '#ffd23f')
     });
 
-    // 3. Iron-Bar Jail Cell (back-right) with interactive sliding gate + Secret Escape Trampoline!
+    // 3. Iron-Bar Jail Cell (back-right) with interactive sliding gate + Fixed Right Bars + Secret Escape Trampoline!
     const barMat = new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.5, roughness: 0.35 });
     // Fixed divider wall between cells & lobby
     for (let i = 0; i < 6; i++) {
@@ -983,6 +1024,22 @@ export class InteriorSystem {
       bar.position.set(1.2, 2.0, -5.4 + i * 0.65);
       root.add(bar);
     }
+
+    // Fixed right front iron bars closing the 3m gap (x = 4.8..7.8 at z = -1.8)
+    const rightCellRail = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.18, 0.18), barMat);
+    rightCellRail.position.set(6.4, 3.4, -1.8);
+    root.add(rightCellRail);
+    for (let x = 4.8; x <= 7.8 + 0.01; x += 0.5) {
+      const fbar = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 3.3, 8), barMat);
+      fbar.position.set(x, 1.75, -1.8);
+      root.add(fbar);
+    }
+
+    // Permanent AABB colliders for the Jail divider wall & fixed right cell front
+    building.walls.push(
+      { minX: cx + 1.2 - 0.18, maxX: cx + 1.2 + 0.18, minZ: cz - 5.6, maxZ: cz - 1.8 },
+      { minX: cx + 4.8, maxX: cx + 8.0, minZ: cz - 1.8 - 0.2, maxZ: cz - 1.8 + 0.2 }
+    );
 
     // Sliding Front Jail Gate
     const gateGroup = new THREE.Mesh(
@@ -1095,8 +1152,8 @@ export class InteriorSystem {
     // STORYBOOK PIZZA CAFE INTERIOR DECOR
     addInteriorWainscoting(root, 15, 12, -1, '#b45309', '#fef3c7', 1.2);
     addAreaRug(root, 0, -3.8, 2.8, 1.7, { base: '#fef3c7', border: '#dc2626', pattern: 'check' });
-    addHangingStringLights(root, -7.0, 7.0, -3.6, 4.75, 0.5, 9);
-    addHangingStringLights(root, -7.0, 7.0, 1.6, 4.75, 0.48, 9);
+    addHangingStringLights(building.roofGroup, -7.0, 7.0, -3.6, 4.75, 0.5, 9);
+    addHangingStringLights(building.roofGroup, -7.0, 7.0, 1.6, 4.75, 0.48, 9);
     addPottedMonstera(root, -6.5, -5.0, 0.92, '#c2410c');
     addPottedMonstera(root, 6.5, -5.0, 0.92, '#c2410c');
     addWallPoster(root, {
@@ -1583,7 +1640,7 @@ export class InteriorSystem {
     // STORYBOOK MINI MARKET INTERIOR DECOR
     addInteriorWainscoting(root, 16, 12, -1, '#d1fae5', '#10b981', 1.15);
     addAreaRug(root, 0, -4.2, 2.9, 1.6, { base: '#ecfdf5', border: '#10b981', pattern: 'stripes' });
-    addPennantBunting(root, -7.3, 7.3, -2.0, 4.75, 0.36, 12);
+    addPennantBunting(building.roofGroup, -7.3, 7.3, -2.0, 4.75, 0.36, 12);
     addPottedMonstera(root, -7.05, -5.0, 0.9, '#10b981');
     addPottedMonstera(root, 2.35, 5.1, 0.9, '#10b981');
     addWallPoster(root, {
@@ -1621,12 +1678,12 @@ export class InteriorSystem {
       new THREE.BoxGeometry(0.08, 2.0, 3.05),
       new THREE.MeshStandardMaterial({ color: '#bae6fd', emissive: '#38bdf8', emissiveIntensity: 0.75 })
     );
-    coolGlow.position.set(7.1, 1.44, -3.05);
+    coolGlow.position.set(6.79, 1.44, -3.05);
     const coolGlass = new THREE.Mesh(
       new THREE.BoxGeometry(0.08, 2.1, 3.1),
       new THREE.MeshStandardMaterial({ color: '#e0f2fe', transparent: true, opacity: 0.32, roughness: 0.08 })
     );
-    coolGlass.position.set(6.8, 1.44, -3.05);
+    coolGlass.position.set(6.73, 1.44, -3.05);
     root.add(cooler, coolGlow, coolGlass);
 
     // 1. Süpermarket Kasası (Front-Left)
@@ -1761,6 +1818,23 @@ export class InteriorSystem {
     return this.jailGateOpen;
   }
 
+  public addExteriorWall(box: WallAABB) {
+    this.exteriorWalls.push(box);
+  }
+
+  public addExteriorCircle(circle: CircleCollider) {
+    this.exteriorCircles.push(circle);
+  }
+
+  public resolveExteriorCollisions(pos: THREE.Vector3, radius = 0.52) {
+    for (const w of this.exteriorWalls) {
+      this.pushOutAABB(pos, w, radius);
+    }
+    for (const c of this.exteriorCircles) {
+      this.pushOutCircle(pos, c, radius);
+    }
+  }
+
   // Axis-separated sliding circle-vs-AABB wall collision so player glides smoothly along walls!
   public resolveWallCollisions(pos: THREE.Vector3, radius = 0.52) {
     for (const b of this.buildings) {
@@ -1776,6 +1850,24 @@ export class InteriorSystem {
           maxZ: -28 - 1.55
         };
         this.pushOutAABB(pos, gateBox, radius);
+      }
+    }
+    this.resolveExteriorCollisions(pos, radius);
+  }
+
+  private pushOutCircle(pos: THREE.Vector3, circle: CircleCollider, radius: number) {
+    const dx = pos.x - circle.x;
+    const dz = pos.z - circle.z;
+    const minDist = circle.radius + radius;
+    const distSq = dx * dx + dz * dz;
+    if (distSq < minDist * minDist) {
+      const dist = Math.sqrt(distSq);
+      if (dist > 0.0001) {
+        const scale = minDist / dist;
+        pos.x = circle.x + dx * scale;
+        pos.z = circle.z + dz * scale;
+      } else {
+        pos.z = circle.z + minDist;
       }
     }
   }
@@ -1825,11 +1917,14 @@ export class InteriorSystem {
       b.doorLeft.position.x = b.doorBaseLeftX - b.openT * 1.45;
       b.doorRight.position.x = b.doorBaseRightX + b.openT * 1.45;
 
+      // 0.4m doorway hysteresis margin (matches houses.ts) prevents rapid roof cutaway flicker!
+      const margin = b.isInside ? 0.25 : -0.15;
       const isInside =
-        playerPos.x > b.interiorMinX &&
-        playerPos.x < b.interiorMaxX &&
-        playerPos.z > b.interiorMinZ &&
-        playerPos.z < b.interiorMaxZ;
+        playerPos.x > b.interiorMinX - margin &&
+        playerPos.x < b.interiorMaxX + margin &&
+        playerPos.z > b.interiorMinZ - margin &&
+        playerPos.z < b.interiorMaxZ + margin;
+      b.isInside = isInside;
 
       if (isInside) inside = b;
 

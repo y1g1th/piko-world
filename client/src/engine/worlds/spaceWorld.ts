@@ -56,7 +56,7 @@ export class SpaceWorld implements AdventureWorld {
   readonly accent = '#6c63ff';
   readonly group = new THREE.Group();
   readonly spawnLocal = new THREE.Vector3(0, 0, 24);
-  readonly exitLocal = new THREE.Vector3(0, 0, 30);
+  readonly exitLocal = new THREE.Vector3(-8.5, 0, 28);
   readonly gravityMul = 0.32;
   readonly speedMul = 1.15;
 
@@ -214,8 +214,8 @@ export class SpaceWorld implements AdventureWorld {
     const rng = makeRng(42);
     const spots: { x: number; z: number; r: number }[] = [];
     const avoid = [
-      [0, 24, 7],
-      [0, 30, 7],
+      [this.spawnLocal.x, this.spawnLocal.z, 7],
+      [this.exitLocal.x, this.exitLocal.z, 7],
       [-26, -12, 6],
       [24, -16, 6],
       [29, 3, 5],
@@ -264,7 +264,10 @@ export class SpaceWorld implements AdventureWorld {
       const dd = 8 + rng() * 28;
       const x = Math.cos(a) * dd;
       const z = Math.sin(a) * dd;
-      if (Math.hypot(x, z - 27) < 6) {
+      if (
+        Math.hypot(x - this.spawnLocal.x, z - this.spawnLocal.z) < 6 ||
+        Math.hypot(x - this.exitLocal.x, z - this.exitLocal.z) < 6
+      ) {
         d.scale.setScalar(0.0001);
       } else {
         d.scale.setScalar(0.5 + rng() * 1.2);
@@ -334,7 +337,7 @@ export class SpaceWorld implements AdventureWorld {
       rim.rotation.x = -Math.PI / 2;
       const c = mesh(obj, crystalGeo, crystalMats[idx % 3], 1.25, 0.4, 0.6, false);
       c.scale.set(0.7, 1.4, 0.7);
-      this.platforms.push({ obj, x, z, top, r: 2.2, spin: (idx % 2 === 0 ? 1 : -1) * (0.12 + (idx % 3) * 0.05) });
+      this.platforms.push({ obj, x, z, top, r: 2.7, spin: (idx % 2 === 0 ? 1 : -1) * (0.12 + (idx % 3) * 0.05) });
     };
 
     for (let k = 0; k < RING_COUNT - 1; k++) {
@@ -478,8 +481,8 @@ export class SpaceWorld implements AdventureWorld {
     const leaves = new THREE.InstancedMesh(new THREE.SphereGeometry(0.3, 8, 6), mat('#2bc46a', { rough: 0.7 }), COUNT * 2);
     const colors = ['#FF6EC7', '#7df9ff', '#FFD23F', '#b9b3ff', '#7dff9a'].map((c) => new THREE.Color(c));
     const blocked = [
-      [0, 24, 6.5],
-      [0, 30, 6.5],
+      [this.spawnLocal.x, this.spawnLocal.z, 6.5],
+      [this.exitLocal.x, this.exitLocal.z, 6.5],
       [-26, -12, 5],
       [24, -16, 5],
       [29, 3, 4],
@@ -730,7 +733,7 @@ export class SpaceWorld implements AdventureWorld {
 
     if (this.phase === 'run') {
       this.elapsed += dt;
-      if (this.race.update(t, playerLocal, 2.8)) {
+      if (this.race.update(t, playerLocal, 3.3)) {
         const passed = this.race.rings[this.race.next - 1];
         ctx.burst(passed.pos, '#FFD23F', 22, false);
         if (this.race.done) {
@@ -760,8 +763,13 @@ export class SpaceWorld implements AdventureWorld {
     this.tmpV.set(playerLocal.x, playerLocal.y + 1.2, playerLocal.z);
     ctx.burst(this.tmpV, '#6C63FF', 40, true);
     ctx.addStars(WIN_STARS);
-    ctx.notify(`🎉 Harika astronot! 12 halka ${fmtSec(this.finalTime)} • +${WIN_STARS} ⭐`);
-    if (this.best.submit(this.finalTime)) ctx.notify(`🏆 YENİ REKOR! ${fmtSec(this.finalTime)}`);
+    const isRecord = this.best.submit(this.finalTime);
+    ctx.markCleared();
+    ctx.notify(
+      isRecord
+        ? `🏆 YENİ REKOR! 12 halka ${fmtSec(this.finalTime)} • +${WIN_STARS} ⭐`
+        : `🎉 Harika astronot! 12 halka ${fmtSec(this.finalTime)} • +${WIN_STARS} ⭐`
+    );
     ctx.refreshHud();
   }
 
@@ -776,6 +784,11 @@ export class SpaceWorld implements AdventureWorld {
       const dx = px - p.x;
       const dz = pz - p.z;
       if (dx * dx + dz * dz <= p.r * p.r && p.top <= playerLocal.y + 0.6 && (best === null || p.top > best)) best = p.top;
+    }
+    for (const pad of this.pads) {
+      const dx = px - pad.x;
+      const dz = pz - pad.z;
+      if (dx * dx + dz * dz <= pad.r * pad.r && pad.y <= playerLocal.y + 0.6 && (best === null || pad.y > best)) best = pad.y;
     }
     // bounce pads
     if (this.padCooldown <= 0 && velY <= 0.5) {
@@ -808,8 +821,9 @@ export class SpaceWorld implements AdventureWorld {
 
   getHud(): WorldHudInfo {
     const b = this.best.get();
-    const best = b === null ? '🏆 En İyi: henüz yok' : `🏆 En İyi: ${fmtSec(b)}`;
-    const ringTxt = `💫 Halka ${this.race.next}/${RING_COUNT}`;
+    const best = b === null ? undefined : `🏆 En İyi: ${fmtSec(b)}`;
+    const passed = this.race.next;
+    const total = RING_COUNT;
     switch (this.phase) {
       case 'countdown': {
         const n = Math.max(1, Math.ceil(((COUNTDOWN - this.countdown) / COUNTDOWN) * 3));
@@ -818,19 +832,19 @@ export class SpaceWorld implements AdventureWorld {
       case 'run': {
         const left = Math.max(0, TIME_LIMIT - this.elapsed);
         const hint =
-          this.race.next === 0
+          passed === 0
             ? 'Önündeki halkaya koş ve zıpla! 🦘'
             : left < 15
               ? 'Acele et, süre azalıyor! ⏳'
               : 'Uçan kayalara zıpla, pembe pedler seni fırlatır! 🚀';
-        return { status: `${ringTxt} • ⏱️ ${this.elapsed.toFixed(1)} / ${TIME_LIMIT} sn`, best, hint };
+        return { status: `💫 ${passed}/${total} • ⏱️ ${left.toFixed(1)} sn`, best, hint };
       }
       case 'won':
         return { status: `🎉 Tebrikler! ${fmtSec(this.finalTime)} • +${WIN_STARS} ⭐`, best, hint: 'Uzaylı dostumuzu buldun mu? 👽', finished: true };
       case 'fail':
-        return { status: `⌛ Süre doldu! ${ringTxt}`, best, hint: 'Az kaldı! Tekrar Oyna butonuna bas 💪', finished: true };
+        return { status: `⌛ Süre doldu! 💫 ${passed}/${total}`, best, hint: 'Az kaldı! Tekrar Oyna butonuna bas 💪', finished: true };
       default:
-        return { status: `${ringTxt} • ⏱️ 0.0 / ${TIME_LIMIT} sn`, best, hint: 'Yerçekimi az! Süzül 🌙' };
+        return { status: `💫 ${passed}/${total} • ⏱️ ${TIME_LIMIT.toFixed(1)} sn`, best, hint: 'Yerçekimi az! Süzül 🌙' };
     }
   }
 }

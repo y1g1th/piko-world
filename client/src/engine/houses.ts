@@ -39,6 +39,7 @@ interface LoadedInstance {
   floor2Nodes: THREE.Object3D[];
   rearWall2FNodes: THREE.Object3D[];
   topRoofNodes: THREE.Object3D[];
+  frontWall1FNodes: THREE.Object3D[];
   glowMats: THREE.MeshStandardMaterial[];
   windowGlowMats: THREE.MeshStandardMaterial[];
   frontDoorL: THREE.Object3D | null;
@@ -155,6 +156,30 @@ export class BlenderHouseManager {
     { minX: 2.55, maxX: 4.0, minY: 8.15, maxY: 8.55, floor: 2 }
   ];
 
+  // Craftsman (`craftsman`): Living interior bx[-6.7..+3.1], by[-3.9..+4.9], front door bx[-3.0..-0.6], solid garage bx >= +3.2
+  private readonly craftsmanWalls: LocalWall[] = [
+    { minX: -7.05, maxX: -6.55, minY: -4.15, maxY: 5.15, floor: 1 },
+    // Solid opaque garage block (prevents walking through garage wall from inside or outside)
+    { minX: 3.15, maxX: 8.65, minY: -4.2, maxY: 5.15, floor: 1 },
+    // Front wall (by = -3.9) split around real front door bx ∈ [-3.0, -0.6]
+    { minX: -7.05, maxX: -3.0, minY: -4.15, maxY: -3.65, floor: 1 },
+    { minX: -0.6, maxX: 3.25, minY: -4.15, maxY: -3.65, floor: 1 },
+    { minX: -3.0, maxX: -0.6, minY: -4.1, maxY: -3.7, floor: 1, doorId: 'front' },
+    // Back wall (by = +4.9)
+    { minX: -7.05, maxX: 3.25, minY: 4.7, maxY: 5.15, floor: 1 }
+  ];
+
+  // Mansion (`mansion`): Front wall at by = -4.25 with front door bx ∈ [-1.5, +1.5]
+  private readonly mansionWalls: LocalWall[] = [
+    { minX: -7.7, maxX: -7.1, minY: -4.55, maxY: 5.6, floor: 1 },
+    { minX: 7.1, maxX: 7.7, minY: -4.55, maxY: 5.6, floor: 1 },
+    { minX: -7.6, maxX: -1.5, minY: -4.55, maxY: -3.95, floor: 1 },
+    { minX: 1.5, maxX: 7.6, minY: -4.55, maxY: -3.95, floor: 1 },
+    { minX: -1.5, maxX: 1.5, minY: -4.5, maxY: -4.0, floor: 1, doorId: 'front' },
+    { minX: -7.6, maxX: -1.35, minY: 5.1, maxY: 5.7, floor: 1 },
+    { minX: 1.35, maxX: 7.6, minY: 5.1, maxY: 5.7, floor: 1 }
+  ];
+
   private animTime = 0;
 
   constructor(playerLotPos: THREE.Vector3) {
@@ -215,7 +240,75 @@ export class BlenderHouseManager {
       this.group.add(ring);
     }
 
+    this.syncStationsForStyle(this.currentPlayerStyle);
     this.preloadAll();
+  }
+
+  private getFloor1Y(): number {
+    return this.currentPlayerStyle === 'craftsman' ? this.villaOrigin.y + 0.58 : this.villaOrigin.y + 0.415;
+  }
+
+  private getFrontDoorCenter(): { bx: number; by: number } {
+    if (this.currentPlayerStyle === 'craftsman') return { bx: -1.8, by: -3.9 };
+    if (this.currentPlayerStyle === 'mansion') return { bx: 0, by: -4.25 };
+    return { bx: 0, by: -5.4 };
+  }
+
+  private getActiveWalls(): LocalWall[] {
+    if (this.currentPlayerStyle === 'craftsman') return this.craftsmanWalls;
+    if (this.currentPlayerStyle === 'mansion') return this.mansionWalls;
+    return this.walls;
+  }
+
+  private syncStationsForStyle(style: VillaStyleId) {
+    const floor1Bz = style === 'craftsman' ? 0.58 : 0.42;
+    for (const st of this.stations) {
+      if (st.id === 'villa_bed') {
+        if (style === 'modern' || style === 'galakxy') {
+          st.bx = -4.4;
+          st.by = -2.1;
+        } else {
+          st.bx = -0.25;
+          st.by = -3.5;
+        }
+        st.bz = 3.88;
+      } else if (st.id === 'villa_doorbell') {
+        if (style === 'craftsman') {
+          st.bx = -0.3;
+          st.by = -4.6;
+        } else if (style === 'mansion') {
+          st.bx = 1.85;
+          st.by = -4.95;
+        } else {
+          st.bx = 1.85;
+          st.by = -6.2;
+        }
+        st.bz = floor1Bz;
+      } else if (st.id === 'villa_tv') {
+        st.bx = style === 'craftsman' ? -5.1 : -5.4;
+        st.by = style === 'craftsman' ? 0.35 : 0.0;
+        st.bz = floor1Bz;
+      } else if (st.id === 'villa_fireplace') {
+        st.bx = style === 'craftsman' ? -5.0 : -5.6;
+        st.by = style === 'craftsman' ? -1.75 : -1.6;
+        st.bz = floor1Bz;
+      } else if (st.id === 'villa_fridge') {
+        if (style === 'craftsman') {
+          st.bx = 1.45;
+          st.by = -2.75;
+        } else if (style === 'mansion') {
+          st.bx = 5.35;
+          st.by = -3.2;
+        } else {
+          st.bx = 5.4;
+          st.by = -4.2;
+        }
+        st.bz = floor1Bz;
+      }
+      if (st.ringMesh) {
+        st.ringMesh.position.copy(this.localToWorld(st.bx, st.by, st.bz + 0.04));
+      }
+    }
   }
 
   // Exact Blender Local (bx, by, bz) <-> Three.js World (wx, wy, wz) for rotation.y = +PI/2
@@ -326,10 +419,10 @@ export class BlenderHouseManager {
     );
 
     this.mountPlayerVilla(this.currentPlayerStyle);
-    // Neighbor estates (shifted clear of the 8 road-end Portal Gates)
+    // Neighbor estates (shifted clear of the 8 road-end Portal Gates & town boundary)
     this.mountNeighbor('craftsman', new THREE.Vector3(-48, 0.02, -31), 0);
     this.mountNeighbor('mansion', new THREE.Vector3(-48, 0.02, 31), Math.PI);
-    this.mountNeighbor('galakxy', new THREE.Vector3(54, 0.02, -36), -Math.PI / 2);
+    this.mountNeighbor('galakxy', new THREE.Vector3(50, 0.02, -33), -Math.PI / 2);
   }
 
   private prepareTemplate(root: THREE.Group) {
@@ -365,8 +458,10 @@ export class BlenderHouseManager {
       // Hide static front door slabs so our animated French double doors open cleanly!
       const isStaticDoorName = /door/i.test(name) && !/frame|trim|arch|header|molding|garage|side|transom/i.test(name);
       const isInFrontDoorway =
-        Math.abs(center.x) < 1.45 &&
-        center.z > 4.65 &&
+        !/wall|floor|porch|rail|pillar|col|garage/i.test(name) &&
+        center.x > -3.1 &&
+        center.x < 1.55 &&
+        center.z > 3.5 &&
         center.z < 6.15 &&
         center.y > 0.35 &&
         center.y < 3.1 &&
@@ -377,8 +472,13 @@ export class BlenderHouseManager {
         return;
       }
 
-      // Auto-prefix roof & upper exterior pieces for clean cutaway when walking inside!
-      const isRoofish = /roof|gable|chimney|attic|ceiling|dome|pediment|dormer|upper|floor2|f2_/i.test(name) || box.min.y >= 2.85;
+      // Auto-prefix roof, atrium columns & garage upper trim for clean cutaway when walking inside!
+      const isGarageUpperTrim =
+        /garage/i.test(name) && (/trim|roof|gable|fascia|eave|cornice|upper/i.test(name) || box.min.y >= 2.4);
+      const isRoofish =
+        /roof|gable|chimney|attic|ceiling|dome|pediment|dormer|upper|floor2|f2_|^AtriumCol/i.test(name) ||
+        isGarageUpperTrim ||
+        box.min.y >= 2.85;
       if (isRoofish && !name.startsWith('TopRoofCutaway_') && !name.startsWith('RoofCutaway_')) {
         obj.name = `TopRoofCutaway_${name}`;
       }
@@ -398,6 +498,7 @@ export class BlenderHouseManager {
     const floor2Nodes: THREE.Object3D[] = [];
     const rearWall2FNodes: THREE.Object3D[] = [];
     const topRoofNodes: THREE.Object3D[] = [];
+    const frontWall1FNodes: THREE.Object3D[] = [];
     const glowMats: THREE.MeshStandardMaterial[] = [];
     const windowGlowMats: THREE.MeshStandardMaterial[] = [];
     const clonedGlowMap = new Map<THREE.Material, THREE.MeshStandardMaterial>();
@@ -413,19 +514,37 @@ export class BlenderHouseManager {
     let diamondObj: THREE.Object3D | null = null;
 
     clone.traverse((obj) => {
-      if (obj.name.startsWith('Floor2Cutaway_')) {
+      const isFloor2Node = obj.name.startsWith('Floor2Cutaway_') || /^Slide_/i.test(obj.name);
+      const isTopRoofNode =
+        obj.name.startsWith('TopRoofCutaway_') ||
+        obj.name.startsWith('RoofCutaway_') ||
+        /^EntryCrown_|^AtriumCol/i.test(obj.name);
+
+      if (isFloor2Node) {
         floor2Nodes.push(obj);
         if (
           obj.name.includes('WallBL') ||
           obj.name.includes('WallBR') ||
+          obj.name.includes('WallB_') ||
           obj.name.includes('WallBack') ||
           obj.name.includes('BackWall')
         ) {
           rearWall2FNodes.push(obj);
         }
       }
-      if (obj.name.startsWith('TopRoofCutaway_') || obj.name.startsWith('RoofCutaway_')) {
+      if (isTopRoofNode) {
         topRoofNodes.push(obj);
+      }
+
+      if (
+        !isFloor2Node &&
+        !isTopRoofNode &&
+        obj.visible &&
+        /WallFL|WallFR|WallF_|Wall_?Front|Front_?Wall|Living_WallF|DoorHeader|GF_Front|FrontDoor|Portal(Top|L|R)_|F1_Win_|F1_Curt|F1_KromiPorchNeon|F1_KromiScallop_|ModOak[LR]_/i.test(
+          obj.name
+        )
+      ) {
+        frontWall1FNodes.push(obj);
       }
 
       if (obj.name === 'Interactive_TVScreen' && (obj as THREE.Mesh).isMesh) {
@@ -486,6 +605,7 @@ export class BlenderHouseManager {
       floor2Nodes,
       rearWall2FNodes,
       topRoofNodes,
+      frontWall1FNodes,
       glowMats,
       windowGlowMats,
       frontDoorL,
@@ -502,6 +622,7 @@ export class BlenderHouseManager {
 
   public mountPlayerVilla(style: VillaStyleId) {
     this.currentPlayerStyle = style;
+    this.syncStationsForStyle(style);
     try {
       localStorage.setItem(STYLE_STORAGE_KEY, style);
     } catch {
@@ -558,15 +679,41 @@ export class BlenderHouseManager {
   // --- MULTI-STORY SURFACE HEIGHT SOLVER (Ground Floor + Walkable Staircase + 2F + Balcony + Pool!) ---
   public getSurfaceHeight(wx: number, wy: number, wz: number): number | null {
     const { bx, by, bz } = this.worldToLocal(wx, wy, wz);
-    const floor1Y = this.villaOrigin.y + 0.415; // 0.435m (flush with 1F parquet top)
+    const floor1Y = this.getFloor1Y();
 
-    if (this.isSingleStoryInteractive()) {
-      if (Math.abs(bx) <= 7.55 && Math.abs(by) <= 5.55) return floor1Y;
-      if (Math.abs(bx) <= 2.65 && by >= -7.55 && by <= -5.35) {
-        const t = THREE.MathUtils.smoothstep(by, -7.55, -5.5);
+    if (this.currentPlayerStyle === 'craftsman') {
+      // Craftsman Living_Floor sits at y = 0.60 across bx ∈ [-6.7, +3.1], by ∈ [-3.9, +4.9]
+      if (bx >= -6.85 && bx <= 3.15 && by >= -4.05 && by <= 5.05) return floor1Y;
+      // Front porch & steps leading to actual front door at bx ∈ [-3.0, -0.6], by = -3.9
+      if (bx >= -6.85 && bx <= 3.15 && by >= -7.65 && by < -4.05) {
+        if (by >= -5.65) return floor1Y;
+        const t = THREE.MathUtils.smoothstep(by, -7.65, -5.65);
         return 0.14 + t * (floor1Y - 0.14);
       }
-      if (Math.abs(bx) <= 7.55 && by > 5.55 && by <= 10.5) return 0.24;
+      if (bx >= -6.85 && bx <= 3.15 && by > 5.05 && by <= 10.5) {
+        if (by < 6.4) {
+          const t = THREE.MathUtils.smoothstep(by, 5.05, 6.4);
+          return THREE.MathUtils.lerp(floor1Y, 0.24, t);
+        }
+        return 0.24;
+      }
+      return null;
+    }
+
+    if (this.currentPlayerStyle === 'mansion') {
+      // Mansion interior front wall is at by = -4.25
+      if (Math.abs(bx) <= 7.55 && by >= -4.4 && by <= 5.55) return floor1Y;
+      if (Math.abs(bx) <= 2.85 && by >= -7.55 && by < -4.4) {
+        const t = THREE.MathUtils.smoothstep(by, -7.55, -4.55);
+        return 0.14 + t * (floor1Y - 0.14);
+      }
+      if (Math.abs(bx) <= 7.55 && by > 5.55 && by <= 10.5) {
+        if (by < 6.8) {
+          const t = THREE.MathUtils.smoothstep(by, 5.55, 6.8);
+          return THREE.MathUtils.lerp(floor1Y, 0.24, t);
+        }
+        return 0.24;
+      }
       return null;
     }
 
@@ -606,7 +753,13 @@ export class BlenderHouseManager {
       return 0.14 + t * (floor1Y - 0.14);
     }
 
-    // 5. Backyard Infinity Pool & Wooden Sun Deck (+Y = 7.8 .. 14.7)
+    // 5. Smooth Walkable Backyard Step Transition (+Y = 5.4 .. 7.8) onto Pool Deck
+    if (Math.abs(bx) <= 7.55 && by > 5.4 && by < 7.8) {
+      const t = THREE.MathUtils.smoothstep(by, 5.55, 7.8);
+      return THREE.MathUtils.lerp(floor1Y, 0.36, t);
+    }
+
+    // 6. Backyard Infinity Pool & Wooden Sun Deck (+Y = 7.8 .. 14.7)
     if (Math.abs(bx) <= 7.55 && by >= 7.8 && by <= 14.7) {
       const inPool = bx >= -3.5 && bx <= 4.3 && by >= 9.5 && by <= 13.3;
       return inPool ? 0.16 : 0.36;
@@ -638,7 +791,7 @@ export class BlenderHouseManager {
       loc.by = THREE.MathUtils.clamp(loc.by, 3.32 + radius, 5.1 - radius);
     }
 
-    for (const w of this.walls) {
+    for (const w of this.getActiveWalls()) {
       if (w.floor !== 0 && w.floor !== activeFloor) continue;
       if (w.doorId === 'front' && this.frontDoorOpenT > 0.18) continue;
       if (w.doorId === 'secret' && this.secretOpenT > 0.45) continue;
@@ -707,6 +860,8 @@ export class BlenderHouseManager {
       for (const n of this.playerInstance.rearWall2FNodes) n.visible = false;
     }
     for (const n of this.playerInstance.topRoofNodes) n.visible = showTopRoof;
+    for (const n of this.playerInstance.frontWall1FNodes) n.visible = !forceEditCutaway;
+    this.twoStoryDoorHardware.visible = this.isTwoStoryInteractive() && !forceEditCutaway;
 
     // Show interactive beacons only on the currently viewed floor (hidden when outside!)
     const showStations = this.hasWalkInInterior() && !forceEditCutaway;
@@ -792,9 +947,23 @@ export class BlenderHouseManager {
 
     const loc = this.worldToLocal(playerPos.x, playerPos.y, playerPos.z);
 
-    // 1. Inside/Outside Hysteresis (prevents doorway flicker!)
+    // 1. Inside/Outside Hysteresis (per-style footprint prevents doorway/porch flicker!)
     const margin = this.isInsideVilla ? 0.35 : -0.15;
-    const insideMain = Math.abs(loc.bx) < 7.45 + margin && Math.abs(loc.by) < 5.45 + margin;
+    let insideMain = false;
+    if (this.currentPlayerStyle === 'craftsman') {
+      insideMain =
+        loc.bx > -6.75 - margin &&
+        loc.bx < 3.15 + margin &&
+        loc.by > -3.9 - margin &&
+        loc.by < 4.95 + margin;
+    } else if (this.currentPlayerStyle === 'mansion') {
+      insideMain =
+        Math.abs(loc.bx) < 7.45 + margin &&
+        loc.by > -4.25 - margin &&
+        loc.by < 5.45 + margin;
+    } else {
+      insideMain = Math.abs(loc.bx) < 7.45 + margin && Math.abs(loc.by) < 5.45 + margin;
+    }
     const onRearBalc = loc.bz >= 2.55 && loc.bx > -5.6 && loc.bx < 4.0 && loc.by > 5.2 && loc.by < 8.55;
     this.isInsideVilla = insideMain || onRearBalc;
 
@@ -842,21 +1011,30 @@ export class BlenderHouseManager {
 
     this.applyCutawayVisibility(forceEditCutaway);
 
-    // 3. Villa Interior Warm Lighting (per-style cozy color across all 5 villas!)
+    // 3. Villa Interior Warm Lighting (per-style cozy color + bright edit lighting at night!)
     if (cctvVaultActive) {
       this.villaLight.position.copy(this.localToWorld(4.2, -0.4, 6.2));
       this.villaLight.intensity = 3.2;
       this.villaLight.color.set('#fff4e0');
-    } else if (this.isInsideVilla) {
-      const targetPos = this.localToWorld(
-        this.isSingleStoryInteractive() ? 0 : -1.5,
-        0,
-        this.viewFloor === 2 ? 6.4 : 3.1
-      );
+    } else if (this.isInsideVilla || forceEditCutaway) {
+      const targetBx =
+        this.currentPlayerStyle === 'craftsman'
+          ? -1.8
+          : forceEditCutaway
+            ? -0.8
+            : this.isSingleStoryInteractive()
+              ? 0
+              : -1.5;
+      const targetBy = this.currentPlayerStyle === 'craftsman' ? 0.5 : 0;
+      const targetBz = !forceEditCutaway && this.viewFloor === 2 ? 6.4 : forceEditCutaway ? 4.4 : 3.1;
+      const targetPos = this.localToWorld(targetBx, targetBy, targetBz);
       this.villaLight.position.lerp(targetPos, Math.min(1, dt * 8));
-      const targetInt = (this.currentPlayerStyle === 'mansion' ? 3.1 : 2.8) + nightFactor * 0.4;
+      const baseInt = forceEditCutaway ? 3.8 : this.currentPlayerStyle === 'mansion' ? 3.1 : 2.8;
+      const targetInt = baseInt + nightFactor * (forceEditCutaway ? 1.4 : 0.4);
       this.villaLight.intensity += (targetInt - this.villaLight.intensity) * Math.min(1, dt * 8);
-      if (this.tvChannel === 3 && this.viewFloor === 1) {
+      if (forceEditCutaway) {
+        this.villaLight.color.set('#fff7eb');
+      } else if (this.tvChannel === 3 && this.viewFloor === 1) {
         this.villaLight.color.setHSL((this.animTime * 0.4) % 1, 0.75, 0.72);
       } else if (now < this.rgbPartyUntil && this.viewFloor === 2) {
         this.villaLight.color.setHSL((this.animTime * 0.35) % 1, 0.85, 0.68);
@@ -882,9 +1060,10 @@ export class BlenderHouseManager {
     this.doorbellLedMat.color.set(bellRinging && Math.floor(this.animTime * 12) % 2 === 0 ? '#ffd23f' : '#38bdf8');
     this.doorbellLedMat.emissive.set(bellRinging ? '#ffd23f' : '#38bdf8');
 
-    // 4. Faster, Earlier Auto-Swing Front Double Doors (respects Front Door Lock from outside!)
-    const frontDoorDist = Math.hypot(loc.bx, loc.by + 5.4);
-    const approachingFromOutside = loc.by < -5.3;
+    // 4. Faster, Earlier Auto-Swing Front Double Doors (per-style door coordinates & lock support!)
+    const doorCenter = this.getFrontDoorCenter();
+    const frontDoorDist = Math.hypot(loc.bx - doorCenter.bx, loc.by - doorCenter.by);
+    const approachingFromOutside = loc.by < doorCenter.by + 0.1;
     const canAutoOpen = !this.frontDoorLocked || !approachingFromOutside;
     const wantOpen = frontDoorDist < 5.6 && loc.bz < 2.2 && canAutoOpen ? 1 : 0;
     this.frontDoorOpenT += (wantOpen - this.frontDoorOpenT) * Math.min(1, dt * 14);

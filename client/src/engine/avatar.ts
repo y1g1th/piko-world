@@ -19,6 +19,7 @@ export class AvatarMesh {
   private flashSpot: THREE.SpotLight | null = null;
   private flashTarget = new THREE.Object3D();
   private skateboardMesh: THREE.Group | null = null;
+  private bubbleMesh: THREE.Mesh | null = null;
   private kickflipSpin = 0;
 
   private nameSprite: THREE.Sprite | null = null;
@@ -55,6 +56,38 @@ export class AvatarMesh {
     this.flashCone = null;
     this.flashSpot = null;
     this.skateboardMesh = null;
+    this.bubbleMesh = null;
+
+    // Hilarious Walking Giant Umbrella Transformation (inspired by Nehir's viral video!)
+    if (config.umbrellaMode) {
+      const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.05, 0.05, 1.8, 10),
+        new THREE.MeshStandardMaterial({ color: '#1e293b' })
+      );
+      pole.position.y = 1.1;
+      this.bodyGroup.add(pole);
+      const canopy = new THREE.Mesh(
+        new THREE.ConeGeometry(1.15, 0.65, 8),
+        new THREE.MeshStandardMaterial({ color: config.shirtColor || '#ff5d9e', roughness: 0.4 })
+      );
+      canopy.position.y = 2.05;
+      canopy.castShadow = true;
+      this.bodyGroup.add(canopy);
+      const shoeMatU = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 });
+      this.leftLeg.position.set(-0.22, 0.5, 0);
+      this.rightLeg.position.set(0.22, 0.5, 0);
+      for (const lg of [this.leftLeg, this.rightLeg]) {
+        const s = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 0.38), shoeMatU);
+        s.position.y = -0.38;
+        lg.add(s);
+        this.bodyGroup.add(lg);
+      }
+      if (this.nameSprite) this.root.remove(this.nameSprite);
+      this.nameSprite = this.createTextSprite(`🌂 ${config.name || 'PikoKaşif'}`, '#27304d', 'rgba(255,255,255,0.92)', 24);
+      this.nameSprite.position.set(0, 2.75, 0);
+      this.root.add(this.nameSprite);
+      return;
+    }
 
     const skinMat = new THREE.MeshStandardMaterial({ color: config.skinColor, roughness: 0.65 });
     const shirtMat = new THREE.MeshStandardMaterial({ color: config.shirtColor, roughness: 0.55 });
@@ -115,7 +148,7 @@ export class AvatarMesh {
     smile.rotation.z = Math.PI;
     this.headGroup.add(smile);
 
-    // Stylized Hair Cap
+    // Stylized Hair Cap + Twin Space-Bun Braids (Galakxy Signature Hairstyle!)
     const hairTop = new THREE.Mesh(
       new THREE.SphereGeometry(0.41, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.56),
       hairMat
@@ -125,10 +158,53 @@ export class AvatarMesh {
     hairTop.castShadow = true;
     this.headGroup.add(hairTop);
 
-    // Cute Hair Tuft
-    const tuft = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.22), hairMat);
-    tuft.position.set(0, 0.55, 0.16);
-    this.headGroup.add(tuft);
+    if (config.hairStyle === 'space_buns') {
+      for (const side of [-1, 1]) {
+        const bun = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 12), hairMat);
+        bun.position.set(side * 0.34, 0.44, -0.04);
+        bun.castShadow = true;
+        this.headGroup.add(bun);
+
+        // Long Twin Braided Pigtails!
+        for (let b = 0; b < 4; b++) {
+          const bead = new THREE.Mesh(new THREE.SphereGeometry(0.1 - b * 0.012, 10, 10), hairMat);
+          bead.position.set(side * (0.42 + b * 0.02), 0.22 - b * 0.19, -0.06);
+          this.headGroup.add(bead);
+        }
+      }
+    } else {
+      const tuft = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.22), hairMat);
+      tuft.position.set(0, 0.55, 0.16);
+      this.headGroup.add(tuft);
+    }
+
+    // Oversized Round Pink Glasses (Galakxy Signature!)
+    if (config.glasses) {
+      const frameMat = new THREE.MeshStandardMaterial({ color: '#ff6ba9', roughness: 0.3 });
+      const lensMat = new THREE.MeshStandardMaterial({ color: '#ffd6eb', transparent: true, opacity: 0.38, roughness: 0.1 });
+      for (const side of [-1, 1]) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.022, 8, 18), frameMat);
+        ring.position.set(side * 0.145, 0.04, 0.36);
+        this.headGroup.add(ring);
+        const lens = new THREE.Mesh(new THREE.CircleGeometry(0.11, 16), lensMat);
+        lens.position.set(side * 0.145, 0.04, 0.362);
+        this.headGroup.add(lens);
+      }
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.024, 0.024), frameMat);
+      bridge.position.set(0, 0.05, 0.36);
+      this.headGroup.add(bridge);
+    }
+
+    // Blowable Pink Bubblegum Accessory!
+    if (config.bubblegum) {
+      const bub = new THREE.Mesh(
+        new THREE.SphereGeometry(0.13, 14, 14),
+        new THREE.MeshStandardMaterial({ color: '#ff7eb6', transparent: true, opacity: 0.85, roughness: 0.15 })
+      );
+      bub.position.set(0, -0.07, 0.44);
+      this.bubbleMesh = bub;
+      this.headGroup.add(bub);
+    }
 
     // Hat Mount
     this.hatMount.position.set(0, 0.48, 0);
@@ -240,6 +316,27 @@ export class AvatarMesh {
       collar.rotation.x = Math.PI / 2;
       collar.position.y = -0.7;
       this.hatMount.add(collar);
+    } else if (hat === 'reversed_cap') {
+      const capMat = new THREE.MeshStandardMaterial({ color: '#1e1b2e', roughness: 0.45 });
+      const whiteMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 });
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.41, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.48), capMat);
+      dome.position.y = -0.22;
+      this.hatMount.add(dome);
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.06, 0.34), whiteMat);
+      visor.position.set(0, -0.04, -0.36); // Reversed backward visor!
+      this.hatMount.add(visor);
+    } else if (hat === 'jester_ears') {
+      const blkMat = new THREE.MeshStandardMaterial({ color: '#14121d', roughness: 0.35 });
+      const pnkMat = new THREE.MeshStandardMaterial({ color: '#ff5d9e', emissive: '#ff5d9e', emissiveIntensity: 0.35 });
+      for (const side of [-1, 1]) {
+        const ear = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.52, 8), blkMat);
+        ear.position.set(side * 0.26, 0.22, 0);
+        ear.rotation.z = -side * 0.42;
+        this.hatMount.add(ear);
+        const bob = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 10), pnkMat);
+        bob.position.set(side * 0.38, 0.44, 0);
+        this.hatMount.add(bob);
+      }
     } else if (hat === 'wizard') {
       const wizMat = new THREE.MeshStandardMaterial({ color: '#7545db', roughness: 0.55 });
       const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.54, 0.06, 18), wizMat);
@@ -255,21 +352,22 @@ export class AvatarMesh {
   private buildBack(back: AvatarConfig['back']) {
     if (back === 'none') return;
 
-    if (back === 'wings') {
+    if (back === 'wings' || back === 'bat_wings') {
+      const isBat = back === 'bat_wings';
       const wings = new THREE.Group();
       const wingMat = new THREE.MeshStandardMaterial({
-        color: '#b8f2ff',
-        emissive: '#6ad9ff',
-        emissiveIntensity: 0.3,
-        transparent: true,
-        opacity: 0.85,
-        roughness: 0.2
+        color: isBat ? '#1f1630' : '#b8f2ff',
+        emissive: isBat ? '#9333ea' : '#6ad9ff',
+        emissiveIntensity: isBat ? 0.35 : 0.3,
+        transparent: !isBat,
+        opacity: isBat ? 1.0 : 0.85,
+        roughness: 0.25
       });
       for (const side of [-1, 1]) {
-        const wing = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.42, 0.05), wingMat);
-        wing.position.set(side * 0.36, 0.12, -0.08);
-        wing.rotation.y = side * 0.4;
-        wing.rotation.z = side * 0.2;
+        const wing = new THREE.Mesh(new THREE.BoxGeometry(isBat ? 0.68 : 0.55, isBat ? 0.5 : 0.42, 0.05), wingMat);
+        wing.position.set(side * 0.4, 0.14, -0.08);
+        wing.rotation.y = side * 0.42;
+        wing.rotation.z = side * (isBat ? 0.35 : 0.2);
         wings.add(wing);
       }
       this.wingsGroup = wings;
@@ -517,10 +615,26 @@ export class AvatarMesh {
       this.wingsGroup.children[1].rotation.y = 0.4 - flap;
     }
 
+    // Bubblegum playful inflate & shrink cycle
+    if (this.bubbleMesh) {
+      const s = 0.65 + (Math.sin(this.animTime * 2.6) * 0.5 + 0.5) * 0.7;
+      this.bubbleMesh.scale.setScalar(s);
+    }
+
     // Reset base transforms
     this.bodyGroup.position.y = 0;
     this.bodyGroup.rotation.z = 0;
+    this.bodyGroup.rotation.x = 0;
     this.headGroup.rotation.z = 0;
+
+    if (this.currentEmote === 'backflip') {
+      const remain = Math.max(0, (this.emoteEndAt - performance.now()) / 1200);
+      this.bodyGroup.position.y = Math.sin(remain * Math.PI) * 1.45;
+      this.bodyGroup.rotation.x = -remain * Math.PI * 2;
+      this.leftArm.rotation.z = -2.2;
+      this.rightArm.rotation.z = 2.2;
+      return;
+    }
 
     if (this.currentEmote === 'wave') {
       this.rightArm.rotation.z = 2.5 + Math.sin(this.animTime * 12) * 0.35;

@@ -1,11 +1,11 @@
 export type GameMode = 'plaza' | 'house_edit' | 'parkour_play' | 'parkour_build';
 
-export type HatId = 'none' | 'crown' | 'cat_ears' | 'astro' | 'cap' | 'wizard';
-export type BackId = 'none' | 'wings' | 'jetpack' | 'backpack';
-export type VehicleId = 'none' | 'sport' | 'police' | 'suv' | 'scooter';
+export type HatId = 'none' | 'crown' | 'cat_ears' | 'jester_ears' | 'reversed_cap' | 'astro' | 'cap' | 'wizard';
+export type BackId = 'none' | 'wings' | 'bat_wings' | 'jetpack' | 'backpack';
+export type VehicleId = 'none' | 'sport' | 'police' | 'suv' | 'scooter' | 'monster_truck' | 'cyber_car';
 export type HeldItemId = 'none' | 'flashlight' | 'pizza' | 'skateboard' | 'guitar' | 'medkit' | 'whistle' | 'icecream' | 'diamond';
 export type PetSpecies = 'cat' | 'dog' | 'dragon' | 'bunny';
-export type EmoteType = 'none' | 'wave' | 'dance' | 'cheer' | 'heart';
+export type EmoteType = 'none' | 'wave' | 'dance' | 'cheer' | 'heart' | 'backflip';
 
 export interface AvatarConfig {
   name: string;
@@ -13,6 +13,10 @@ export interface AvatarConfig {
   shirtColor: string;
   pantsColor: string;
   hairColor: string;
+  hairStyle?: 'short' | 'space_buns';
+  glasses?: boolean;
+  bubblegum?: boolean;
+  umbrellaMode?: boolean;
   hat: HatId;
   back: BackId;
   vehicle?: VehicleId;

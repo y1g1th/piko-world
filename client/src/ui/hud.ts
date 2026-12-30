@@ -1,4 +1,5 @@
 import {
+  AI_DIRECTOR_CHALLENGES,
   BACK_CATALOG,
   COLOR_SWATCHES,
   FURNITURE_CATALOG,
@@ -21,7 +22,7 @@ import type { GameStateSnapshot, PikoGame } from '../engine/game';
 import { VILLA_STYLE_CATALOG, type VillaStyleId } from '../engine/houses';
 import { sound } from '../audio/sound';
 
-type ActiveModal = 'none' | 'wardrobe' | 'pet' | 'share' | 'vehicles' | 'map' | 'bag';
+type ActiveModal = 'none' | 'wardrobe' | 'pet' | 'share' | 'vehicles' | 'map' | 'bag' | 'phone';
 
 export class HudController {
   private root: HTMLElement;
@@ -30,6 +31,7 @@ export class HudController {
 
   private chatOpen = false;
   private modal: ActiveModal = 'none';
+  private aiChallengeIdx = 0;
   private toastMsg = '';
   private toastTimer = 0;
 
@@ -81,6 +83,24 @@ export class HudController {
 
     const activeItemMeta = RP_ITEM_CATALOG.find((x) => x.id === s.heldItem);
 
+    // Clean Fullscreen Photo & Pose Studio Mode!
+    if (s.photoMode) {
+      this.root.innerHTML = `
+        <div class="center-banner">
+          ${this.toastMsg ? `<div class="toast">${this.toastMsg}</div>` : ''}
+        </div>
+        <div class="driving-dock" style="bottom:22px">
+          <button class="btn-toy btn-purple" style="padding:7px 12px;font-size:13px" data-emote="backflip">🤸 Takla</button>
+          <button class="btn-toy btn-pink" style="padding:7px 12px;font-size:13px" data-emote="dance">💃 Dans</button>
+          <button class="btn-toy btn-yellow" style="padding:7px 12px;font-size:13px" data-emote="wave">👋 Selam</button>
+          <button class="btn-toy btn-green" style="padding:7px 14px;font-size:14px" id="btn-snap-photo">📸 Fotoğraf Çek!</button>
+          <button class="btn-toy btn-white" style="padding:7px 12px;font-size:13px" id="btn-exit-photo">✕ Çık</button>
+        </div>
+      `;
+      this.bindEvents();
+      return;
+    }
+
     this.root.innerHTML = `
       <div class="top-bar">
         <div class="top-left">
@@ -108,8 +128,11 @@ export class HudController {
         ${this.toastMsg ? `<div class="toast">${this.toastMsg}</div>` : ''}
       </div>
 
-      <!-- Brookhaven Minimalist Right-Side Icon Sidebar -->
+      <!-- Brookhaven + PK XD Minimalist Right-Side Icon Sidebar -->
       <div class="brookhaven-sidebar">
+        <button class="bh-icon-btn ${this.modal === 'phone' ? 'active' : ''}" id="nav-phone" title="PikoPhone & AI Direktör">
+          <span class="bh-ic">📱</span><span class="bh-lbl">Telefon</span>
+        </button>
         <button class="bh-icon-btn ${this.modal === 'bag' || s.heldItem !== 'none' ? 'active' : ''}" id="nav-bag" title="RP Eşya Çantası">
           <span class="bh-ic">🎒</span><span class="bh-lbl">Çanta</span>
         </button>
@@ -198,11 +221,12 @@ export class HudController {
   private renderModeBanner(s: GameStateSnapshot): string {
     if (s.mode === 'parkour_play') {
       return `
-        <div class="mode-chip">
-          <span>🌈 Gökyüzü Parkuru</span>
+        <div class="mode-chip" style="flex-wrap:wrap;justify-content:center">
+          <span>${s.parkourTheme === 'lava' ? '🌋 Galakxy Lav Parkuru' : '🌈 Gökyüzü Parkuru'}</span>
           <span>⏱️ <b id="parkour-timer-val">${s.parkourTime.toFixed(1)} sn</b></span>
-          <button class="btn-toy btn-yellow" style="padding:5px 12px;font-size:13px" id="btn-toggle-build">🧱 İnşa Et</button>
-          <button class="btn-toy btn-white" style="padding:5px 11px;font-size:13px" id="btn-restart-run">🔄 Baştan</button>
+          <button class="btn-toy btn-orange" style="padding:5px 11px;font-size:12.5px" id="btn-switch-lava">${s.parkourTheme === 'lava' ? '🌈 Bulut' : '🌋 Lav Parkuru'}</button>
+          <button class="btn-toy btn-yellow" style="padding:5px 12px;font-size:12.5px" id="btn-toggle-build">🧱 İnşa Et</button>
+          <button class="btn-toy btn-white" style="padding:5px 11px;font-size:12.5px" id="btn-restart-run">🔄 Baştan</button>
         </div>
       `;
     }
@@ -285,7 +309,7 @@ export class HudController {
     const emotes: { id: EmoteType; icon: string; label: string }[] = [
       { id: 'wave', icon: '👋', label: 'Selam' },
       { id: 'dance', icon: '💃', label: 'Dans' },
-      { id: 'cheer', icon: '🎉', label: 'Sevin' },
+      { id: 'backflip', icon: '🤸', label: 'Takla' },
       { id: 'heart', icon: '❤️', label: 'Kalp' }
     ];
 
@@ -317,6 +341,37 @@ export class HudController {
   }
 
   private renderModal(s: GameStateSnapshot): string {
+    if (this.modal === 'phone') {
+      const ch = AI_DIRECTOR_CHALLENGES[this.aiChallengeIdx % AI_DIRECTOR_CHALLENGES.length];
+      return `
+        <div class="modal-backdrop" id="modal-backdrop">
+          <div class="modal-card">
+            <div class="panel-header">
+              <h3 class="panel-title">📱 PikoPhone — Galakxy & AI Direktör</h3>
+              <button class="close-btn" id="btn-close-modal">✕</button>
+            </div>
+            <div class="ai-director-box">
+              <div style="font-weight:800;font-size:15px;margin-bottom:4px">🤖 AI Günümü Yönetiyor: ${ch.title}</div>
+              <div style="font-size:13px;line-height:1.45;margin-bottom:10px">"${ch.quote}"</div>
+              <div class="editor-row" style="justify-content:flex-start">
+                <button class="btn-toy btn-purple" style="padding:7px 13px;font-size:13px" id="btn-apply-ai">✨ Kombini Uygula (+${ch.reward} ⭐)</button>
+                <button class="btn-toy btn-white" style="padding:7px 12px;font-size:13px" id="btn-next-ai">🎲 Yeni Görev</button>
+              </div>
+            </div>
+            <label class="section-label">Hızlı Uygulamalar</label>
+            <div class="option-grid">
+              <button class="option-card" id="app-galakxy-house"><span class="icon">💜</span>Kromi Evi (2K)</button>
+              <button class="option-card" id="app-photo-mode"><span class="icon">📸</span>Fotoğraf & Poz</button>
+              <button class="option-card" id="app-lava-parkour"><span class="icon">🌋</span>Lav Parkuru</button>
+              <button class="option-card ${s.avatar.umbrellaMode ? 'selected' : ''}" id="app-umbrella"><span class="icon">🌂</span>${s.avatar.umbrellaMode ? 'Normal Ol' : 'Şemsiye Ol!'}</button>
+              <button class="option-card" id="app-monster"><span class="icon">🚚</span>Canavar Kamyon</button>
+              <button class="option-card" id="app-cyber"><span class="icon">🚀</span>Uçan Araba</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
     if (this.modal === 'bag') {
       return `
         <div class="modal-backdrop" id="modal-backdrop">
@@ -402,6 +457,24 @@ export class HudController {
             </div>
             <label class="section-label">Oyuncu Adın</label>
             <input class="text-input" id="input-avatar-name" maxlength="16" value="${this.escapeHtml(s.avatar.name)}" />
+
+            <div class="editor-row" style="justify-content:flex-start;margin-top:10px">
+              <button class="btn-toy btn-purple" style="padding:7px 13px;font-size:13px" id="btn-galakxy-preset">💜 Galakxy Stili (Lila Örgü + Gözlük + Sakız)</button>
+            </div>
+
+            <label class="section-label">Saç Modeli & Gözlük / Sakız</label>
+            <div class="option-grid">
+              <button class="option-card ${s.avatar.hairStyle !== 'space_buns' ? 'selected' : ''}" id="btn-hair-short"><span class="icon">🧑</span>Kısa Saç</button>
+              <button class="option-card ${s.avatar.hairStyle === 'space_buns' ? 'selected' : ''}" id="btn-hair-buns"><span class="icon">👧</span>Örgülü Topuz</button>
+              <button class="option-card ${s.avatar.glasses ? 'selected' : ''}" id="btn-toggle-glasses"><span class="icon">👓</span>Pembe Gözlük</button>
+              <button class="option-card ${s.avatar.bubblegum ? 'selected' : ''}" id="btn-toggle-gum"><span class="icon">🫧</span>Şişen Sakız</button>
+              <button class="option-card ${s.avatar.umbrellaMode ? 'selected' : ''}" id="btn-toggle-umb-w"><span class="icon">🌂</span>Şemsiye Şakası</button>
+            </div>
+
+            <label class="section-label">Saç Rengi</label>
+            <div class="editor-row" style="justify-content:flex-start">
+              ${['#C8A2FF', '#F472B6', '#5C3D2E', '#1E1E24', '#FFD23F', '#38BDF8', '#FFFFFF'].map((c) => `<div class="swatch ${s.avatar.hairColor === c ? 'selected' : ''}" style="background:${c}" data-haircolor="${c}"></div>`).join('')}
+            </div>
 
             <label class="section-label">Ten Rengi</label>
             <div class="editor-row" style="justify-content:flex-start">
@@ -514,6 +587,75 @@ export class HudController {
     q('btn-time-sunset')?.addEventListener('click', () => this.game.setTimePreset('sunset'));
     q('btn-time-night')?.addEventListener('click', () => this.game.setTimePreset('night'));
     q('btn-time-auto')?.addEventListener('click', () => this.game.toggleAutoTime());
+
+    q('nav-phone')?.addEventListener('click', () => {
+      this.modal = this.modal === 'phone' ? 'none' : 'phone';
+      this.chatOpen = false;
+      this.render();
+    });
+    q('btn-apply-ai')?.addEventListener('click', () => {
+      this.modal = 'none';
+      this.game.applyAiChallenge(this.aiChallengeIdx);
+    });
+    q('btn-next-ai')?.addEventListener('click', () => {
+      this.aiChallengeIdx = (this.aiChallengeIdx + 1) % AI_DIRECTOR_CHALLENGES.length;
+      sound.click();
+      this.render();
+    });
+    q('app-galakxy-house')?.addEventListener('click', () => {
+      this.modal = 'none';
+      this.game.setVillaStyle('galakxy');
+      this.game.teleportToPlace('house');
+    });
+    q('app-photo-mode')?.addEventListener('click', () => {
+      this.modal = 'none';
+      this.game.setPhotoMode(true);
+    });
+    q('btn-snap-photo')?.addEventListener('click', () => this.game.capturePhoto());
+    q('btn-exit-photo')?.addEventListener('click', () => this.game.setPhotoMode(false));
+    q('app-lava-parkour')?.addEventListener('click', () => {
+      this.modal = 'none';
+      this.game.switchParkourTheme('lava');
+    });
+    q('btn-switch-lava')?.addEventListener('click', () => {
+      const next = this.state?.parkourTheme === 'lava' ? 'rainbow' : 'lava';
+      this.game.switchParkourTheme(next);
+    });
+    q('app-umbrella')?.addEventListener('click', () => {
+      this.modal = 'none';
+      this.game.toggleUmbrellaTransform();
+    });
+    q('app-monster')?.addEventListener('click', () => {
+      this.modal = 'none';
+      this.game.setVehicle('monster_truck');
+    });
+    q('app-cyber')?.addEventListener('click', () => {
+      this.modal = 'none';
+      this.game.setVehicle('cyber_car');
+    });
+
+    q('btn-galakxy-preset')?.addEventListener('click', () => {
+      this.game.updateAvatar({
+        shirtColor: '#1E1B2E',
+        pantsColor: '#C084FC',
+        hairColor: '#C8A2FF',
+        hairStyle: 'space_buns',
+        hat: 'reversed_cap',
+        back: 'bat_wings',
+        glasses: true,
+        bubblegum: true,
+        umbrellaMode: false
+      });
+      this.showToast('💜 Galakxy Gotik-Tatlı stili kuşanıldı!');
+    });
+    q('btn-hair-short')?.addEventListener('click', () => this.game.updateAvatar({ hairStyle: 'short' }));
+    q('btn-hair-buns')?.addEventListener('click', () => this.game.updateAvatar({ hairStyle: 'space_buns' }));
+    q('btn-toggle-glasses')?.addEventListener('click', () => this.game.updateAvatar({ glasses: !this.state?.avatar.glasses }));
+    q('btn-toggle-gum')?.addEventListener('click', () => this.game.updateAvatar({ bubblegum: !this.state?.avatar.bubblegum }));
+    q('btn-toggle-umb-w')?.addEventListener('click', () => this.game.toggleUmbrellaTransform());
+    this.root.querySelectorAll('[data-haircolor]').forEach((el) => {
+      el.addEventListener('click', () => this.game.updateAvatar({ hairColor: (el as HTMLElement).dataset.haircolor! }));
+    });
 
     q('nav-bag')?.addEventListener('click', () => {
       this.modal = this.modal === 'bag' ? 'none' : 'bag';

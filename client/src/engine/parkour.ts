@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { ParkourBlock, ParkourBlockType, ParkourData } from '../../../shared/types';
-import { STARTER_PARKOUR } from '../data/presets';
+import { LAVA_PARKOUR, STARTER_PARKOUR } from '../data/presets';
 
 const STORAGE_KEY = 'piko_world_parkour_v1';
 export const PARKOUR_ORIGIN = new THREE.Vector3(0, 48, 0);
@@ -33,6 +33,8 @@ export class ParkourSystem {
   public selectedType: ParkourBlockType = 'platform';
   public selectedColor = '#4D96FF';
   public deleteMode = false;
+  public activeTheme: 'rainbow' | 'lava' = 'rainbow';
+  private lavaFloor: THREE.Mesh;
 
   private animTime = 0;
 
@@ -54,6 +56,31 @@ export class ParkourSystem {
 
     this.ghostGroup.visible = false;
     this.group.add(this.ghostGroup);
+
+    // Glowing Yellow-Magenta Neon Lava Floor (shown when Galakxy Lava Parkour is active!)
+    const lavaCanvas = document.createElement('canvas');
+    lavaCanvas.width = 256;
+    lavaCanvas.height = 256;
+    const lctx = lavaCanvas.getContext('2d')!;
+    const grad = lctx.createLinearGradient(0, 0, 256, 256);
+    grad.addColorStop(0, '#facc15');
+    grad.addColorStop(0.5, '#ec4899');
+    grad.addColorStop(1, '#f97316');
+    lctx.fillStyle = grad;
+    lctx.fillRect(0, 0, 256, 256);
+    const lavaTex = new THREE.CanvasTexture(lavaCanvas);
+    lavaTex.wrapS = THREE.RepeatWrapping;
+    lavaTex.wrapT = THREE.RepeatWrapping;
+    lavaTex.repeat.set(6, 8);
+    this.lavaFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(54, 74),
+      new THREE.MeshBasicMaterial({ map: lavaTex, transparent: true, opacity: 0.88 })
+    );
+    this.lavaFloor.rotation.x = -Math.PI / 2;
+    this.lavaFloor.position.set(PARKOUR_ORIGIN.x, PARKOUR_ORIGIN.y - 3.6, PARKOUR_ORIGIN.z - 25);
+    this.lavaFloor.visible = false;
+    this.group.add(this.lavaFloor);
+
     this.rebuildGhost();
     this.rebuildCourse();
   }
@@ -82,7 +109,17 @@ export class ParkourSystem {
   }
 
   public resetToStarter() {
+    this.activeTheme = 'rainbow';
+    this.lavaFloor.visible = false;
     this.data = structuredClone(STARTER_PARKOUR);
+    this.save();
+    this.rebuildCourse();
+  }
+
+  public loadLavaPreset() {
+    this.activeTheme = 'lava';
+    this.lavaFloor.visible = true;
+    this.data = structuredClone(LAVA_PARKOUR);
     this.save();
     this.rebuildCourse();
   }

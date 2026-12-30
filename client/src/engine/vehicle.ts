@@ -73,6 +73,118 @@ export class VehicleMesh {
       return;
     }
 
+    // 🚚 SPIKY ORANGE-NEON MONSTER TRUCK (Inspired by Nehir's PK XD video!)
+    if (id === 'monster_truck') {
+      const matteBlk = new THREE.MeshStandardMaterial({ color: '#14161e', roughness: 0.42, metalness: 0.25 });
+      const neonOrange = new THREE.MeshStandardMaterial({ color: '#ff7a00', emissive: '#ff6200', emissiveIntensity: 0.85, roughness: 0.25 });
+      const spikeMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.75, roughness: 0.25 });
+
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.95, 4.4), matteBlk);
+      chassis.position.set(0, 1.25, 0);
+      chassis.castShadow = true;
+      this.root.add(chassis);
+
+      const hoodTrim = new THREE.Mesh(new THREE.BoxGeometry(2.56, 0.16, 4.45), neonOrange);
+      hoodTrim.position.set(0, 1.12, 0);
+      this.root.add(hoodTrim);
+
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.88, 2.0), matteBlk);
+      cab.position.set(0, 2.05, -0.2);
+      cab.castShadow = true;
+      this.root.add(cab);
+
+      const ws = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.65, 0.14), glassMat);
+      ws.position.set(0, 2.05, 0.82);
+      ws.rotation.x = -0.25;
+      this.root.add(ws);
+
+      // Metallic Bumper Spikes!
+      for (const sx of [-0.95, -0.35, 0.35, 0.95]) {
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.55, 6), spikeMat);
+        spike.rotation.x = Math.PI / 2;
+        spike.position.set(sx, 1.15, 2.42);
+        this.root.add(spike);
+      }
+
+      // Giant Oversized Monster Wheels with Glowing Orange Neon Rims!
+      const addMonsterWheel = (wx: number, wz: number) => {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.76, 0.56, 18), wheelMat);
+        w.rotation.z = Math.PI / 2;
+        w.position.set(wx, 0.76, wz);
+        w.castShadow = true;
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.08, 8, 16), neonOrange);
+        rim.rotation.y = Math.PI / 2;
+        rim.position.x = wx > 0 ? 0.28 : -0.28;
+        w.add(rim);
+        this.root.add(w);
+        this.wheels.push(w);
+      };
+      addMonsterWheel(-1.45, 1.45);
+      addMonsterWheel(1.45, 1.45);
+      addMonsterWheel(-1.45, -1.45);
+      addMonsterWheel(1.45, -1.45);
+
+      for (const x of [-0.82, 0.82]) {
+        const beam = new THREE.Mesh(
+          new THREE.ConeGeometry(1.5, 6.8, 14, 1, true),
+          new THREE.MeshBasicMaterial({ color: '#ffcf87', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+        );
+        beam.rotation.x = -Math.PI / 2;
+        beam.position.set(x, 1.25, 5.4);
+        beam.visible = false;
+        this.headCones.push(beam);
+        this.root.add(beam);
+      }
+      if (this.isLocal) {
+        const pl = new THREE.PointLight('#ffcf87', 0, 20, 1.4);
+        pl.position.set(0, 1.6, 5.0);
+        this.headPointLight = pl;
+        this.root.add(pl);
+      }
+      return;
+    }
+
+    // 🚀 HOVERING PURPLE NEON CYBER SPORTS CAR!
+    if (id === 'cyber_car') {
+      const cyberMat = new THREE.MeshStandardMaterial({ color: '#6d28d9', roughness: 0.22, metalness: 0.45 });
+      const neonGlow = new THREE.MeshStandardMaterial({ color: '#f472b6', emissive: '#ec4899', emissiveIntensity: 1.2 });
+      const cyanThruster = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
+
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.56, 4.4), cyberMat);
+      body.position.set(0, 0.82, 0);
+      body.castShadow = true;
+      this.root.add(body);
+
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(2.32, 0.12, 4.45), neonGlow);
+      trim.position.set(0, 0.72, 0);
+      this.root.add(trim);
+
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.58, 2.0), glassMat);
+      canopy.position.set(0, 1.32, -0.15);
+      this.root.add(canopy);
+
+      // Glowing Hover Pads instead of Wheels!
+      for (const hx of [-0.95, 0.95]) {
+        for (const hz of [-1.35, 1.35]) {
+          const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.45, 0.12, 14), cyanThruster);
+          pad.position.set(hx, 0.45, hz);
+          this.root.add(pad);
+        }
+      }
+      for (const x of [-0.75, 0.75]) {
+        const beam = new THREE.Mesh(
+          new THREE.ConeGeometry(1.35, 6.2, 14, 1, true),
+          new THREE.MeshBasicMaterial({ color: '#e879f9', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+        );
+        beam.rotation.x = -Math.PI / 2;
+        beam.position.set(x, 0.82, 5.2);
+        beam.visible = false;
+        this.headCones.push(beam);
+        this.root.add(beam);
+      }
+      return;
+    }
+
     // Car dimensions (Brookhaven clean blocky-modern vehicles!)
     const isSport = id === 'sport';
     const isPolice = id === 'police';

@@ -29,7 +29,7 @@ import {
   SCHOOL_POS,
   TOWN_CENTER
 } from './world';
-import { VEHICLE_CATALOG } from '../data/catalog';
+import { AI_DIRECTOR_CHALLENGES, VEHICLE_CATALOG } from '../data/catalog';
 import { HouseSystem } from './houseEditor';
 import { PARKOUR_ORIGIN, ParkourSystem } from './parkour';
 import { MultiplayerClient, type RemotePlayerSnapshot } from '../net/multiplayer';
@@ -72,6 +72,8 @@ export interface GameStateSnapshot {
   playerCount: number;
   parkourTime: number;
   parkourFinished: boolean;
+  parkourTheme: 'rainbow' | 'lava';
+  photoMode: boolean;
   buildY: number;
   unlockedIds: string[];
 }
@@ -110,6 +112,7 @@ export class PikoGame {
   // Balcony-to-Pool Water Slide Ride State!
   private slideActive = false;
   private slideT = 0;
+  public photoMode = false;
 
   private remotePlayers = new Map<string, RemoteEntity>();
   private particles: Particle[] = [];
@@ -161,7 +164,7 @@ export class PikoGame {
 
     this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.1, 300);
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
@@ -844,12 +847,84 @@ export class PikoGame {
     this.emitState();
   }
 
+  public applyAiChallenge(idx: number) {
+    const ch = AI_DIRECTOR_CHALLENGES[idx % AI_DIRECTOR_CHALLENGES.length];
+    this.avatarConfig = {
+      ...this.avatarConfig,
+      ...ch.outfit,
+      umbrellaMode: false
+    };
+    this.playerAvatar.rebuild(this.avatarConfig);
+    this.saveProfile();
+    this.net.sendAvatar(this.avatarConfig);
+    this.setVehicle(ch.vehicle, true);
+    this.addStars(ch.reward);
+    sound.victory();
+    this.playerAvatar.playEmote('backflip', 1.2);
+    this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2, 0)), '#c084fc', 34, true);
+    this.notify(`🤖 AI Direktör Kombini Uygulandı! (+${ch.reward} ⭐)`);
+    this.emitState();
+  }
+
+  public toggleUmbrellaTransform() {
+    const next = !this.avatarConfig.umbrellaMode;
+    this.avatarConfig = { ...this.avatarConfig, umbrellaMode: next };
+    if (next && this.currentVehicle !== 'none') this.setVehicle('none', true);
+    this.playerAvatar.rebuild(this.avatarConfig);
+    this.net.sendAvatar(this.avatarConfig);
+    sound.trampoline();
+    this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.4, 0)), '#ff5d9e', 20, true);
+    this.notify(next ? '🌂 Şaka Modu: Yürüyen Şemsiyeye dönüştün!' : '✨ Normal haline geri döndün!');
+    this.emitState();
+  }
+
+  public setPhotoMode(enabled: boolean) {
+    this.photoMode = enabled;
+    if (enabled) {
+      this.camDist = 6.2;
+      this.camPitch = 0.25;
+      this.notify('📸 Fotoğraf Stüdyosu! Poz ver ve fotoğrafını indir!');
+    } else {
+      this.camDist = 12.5;
+      this.camPitch = 0.42;
+    }
+    this.emitState();
+  }
+
+  public capturePhoto() {
+    sound.cameraShutter();
+    this.renderer.render(this.scene, this.camera);
+    try {
+      const dataUrl = this.renderer.domElement.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = `PikoHaven_Foto_${Date.now()}.png`;
+      a.click();
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.2, 0)), '#ffffff', 16);
+      this.notify('📸 Harika poz! Fotoğraf kaydedildi!');
+    } catch {
+      this.notify('📸 Flaş patladı!');
+    }
+  }
+
+  public switchParkourTheme(theme: 'rainbow' | 'lava') {
+    if (theme === 'lava') {
+      this.parkour.loadLavaPreset();
+      this.setMode('parkour_play');
+      this.notify('🌋 Galakxy Neon Lav Parkuru başladı! Lava düşmeden bitişe ulaş!');
+    } else {
+      this.parkour.resetToStarter();
+      this.setMode('parkour_play');
+      this.notify('🌈 Gökkuşağı Bulut Parkuru yüklendi!');
+    }
+  }
+
   public triggerEmote(emote: EmoteType) {
-    this.playerAvatar.playEmote(emote, 2.6);
+    this.playerAvatar.playEmote(emote, emote === 'backflip' ? 1.2 : 2.6);
     this.net.sendEmote(emote);
     sound.chatPop();
-    if (emote === 'heart' || emote === 'cheer') {
-      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.0, 0)), '#ff5d9e', 16);
+    if (emote === 'heart' || emote === 'cheer' || emote === 'backflip') {
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.0, 0)), '#ff5d9e', 16, emote === 'backflip');
     }
   }
 
@@ -903,6 +978,8 @@ export class PikoGame {
       playerCount: this.net.playerCount,
       parkourTime: this.parkour.elapsedSec,
       parkourFinished: this.parkour.finished,
+      parkourTheme: this.parkour.activeTheme,
+      photoMode: this.photoMode,
       buildY: this.parkour.buildY,
       unlockedIds: Array.from(this.unlockedIds)
     });

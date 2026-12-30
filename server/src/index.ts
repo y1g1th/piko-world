@@ -19,7 +19,7 @@ const SAFE_PHRASE_MAP: Record<string, string> = {
   yay_win: '🎉 Başardım! Yaşasın!'
 };
 
-const ALLOWED_EMOTES = new Set(['none', 'wave', 'dance', 'cheer', 'heart']);
+const ALLOWED_EMOTES = new Set(['none', 'wave', 'dance', 'cheer', 'heart', 'backflip']);
 
 class PlayerState extends Schema {
   @type('string') sessionId = '';

@@ -27,3 +27,27 @@ export const STARTER_PARKOUR: ParkourData = {
     { id: 'b16', type: 'finish', pos: [0, 9.7, -44], color: '#FF5D9E' }
   ]
 };
+
+// Inspired by Nehir's PK XD Neon Lava Floor Parkour Challenge!
+export const LAVA_PARKOUR: ParkourData = {
+  schemaVersion: 1,
+  title: '🌋 Galakxy Neon Lav Parkuru',
+  blocks: [
+    { id: 'l1', type: 'platform', pos: [0, 0, 0], color: '#84CC16' },
+    { id: 'l2', type: 'platform', pos: [0, 0.8, -4], color: '#A3E635' },
+    { id: 'l3', type: 'platform', pos: [-3, 1.6, -8], color: '#EC4899' },
+    { id: 'l4', type: 'star', pos: [-3, 3.0, -8], color: '#FFD23F' },
+    { id: 'l5', type: 'platform', pos: [3, 2.2, -12], color: '#22D3EE' },
+    { id: 'l6', type: 'trampoline', pos: [0, 2.2, -16], color: '#A855F7' },
+    { id: 'l7', type: 'platform', pos: [0, 6.0, -21], color: '#84CC16' },
+    { id: 'l8', type: 'checkpoint', pos: [0, 6.7, -21], color: '#38BDF8' },
+    { id: 'l9', type: 'moving', pos: [0, 6.2, -26], color: '#F43F5E' },
+    { id: 'l10', type: 'star', pos: [0, 7.6, -26], color: '#FFD23F' },
+    { id: 'l11', type: 'platform', pos: [-4, 6.8, -31], color: '#C084FC' },
+    { id: 'l12', type: 'platform', pos: [4, 7.4, -35], color: '#FACC15' },
+    { id: 'l13', type: 'trampoline', pos: [0, 7.4, -39], color: '#4CD97B' },
+    { id: 'l14', type: 'moving', pos: [0, 11.0, -45], color: '#EC4899' },
+    { id: 'l15', type: 'platform', pos: [0, 11.2, -50], color: '#A855F7' },
+    { id: 'l16', type: 'finish', pos: [0, 12.0, -50], color: '#FF5D9E' }
+  ]
+};

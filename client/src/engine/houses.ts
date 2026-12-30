@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
-export type VillaStyleId = 'modern' | 'craftsman' | 'mansion';
+export type VillaStyleId = 'modern' | 'galakxy' | 'craftsman' | 'mansion';
 
 export const VILLA_STYLE_CATALOG: { id: VillaStyleId; label: string; icon: string; url: string }[] = [
-  { id: 'modern', label: 'Modern Lüks Villa (2 Katlı)', icon: '🏢', url: '/models/brookhaven_modern_villa.glb' },
-  { id: 'craftsman', label: 'Amerikan Banliyö Evi', icon: '🏡', url: '/models/brookhaven_suburban_craftsman.glb' },
-  { id: 'mansion', label: 'Teraslı Malikâne', icon: '🏛️', url: '/models/brookhaven_luxury_mansion.glb' }
+  { id: 'modern', label: 'Modern Villa (2K)', icon: '🏢', url: '/models/brookhaven_modern_villa.glb' },
+  { id: 'galakxy', label: 'Galakxy Kromi (2K)', icon: '💜', url: '/models/brookhaven_galakxy_villa.glb' },
+  { id: 'craftsman', label: 'Banliyö Evi', icon: '🏡', url: '/models/brookhaven_suburban_craftsman.glb' },
+  { id: 'mansion', label: 'Malikâne', icon: '🏛️', url: '/models/brookhaven_luxury_mansion.glb' }
 ];
 
 export interface VillaStation {
@@ -257,7 +258,7 @@ export class BlenderHouseManager {
   private loadSavedStyle(): VillaStyleId {
     try {
       const saved = localStorage.getItem(STYLE_STORAGE_KEY);
-      if (saved === 'modern' || saved === 'craftsman' || saved === 'mansion') return saved;
+      if (saved === 'modern' || saved === 'galakxy' || saved === 'craftsman' || saved === 'mansion') return saved;
     } catch {
       // ignore
     }
@@ -280,7 +281,7 @@ export class BlenderHouseManager {
     this.mountPlayerVilla(this.currentPlayerStyle);
     this.mountNeighbor('craftsman', new THREE.Vector3(-48, 0.02, -28), 0);
     this.mountNeighbor('mansion', new THREE.Vector3(-48, 0.02, 28), Math.PI);
-    this.mountNeighbor('modern', new THREE.Vector3(50, 0.02, -16), -Math.PI / 2);
+    this.mountNeighbor('galakxy', new THREE.Vector3(50, 0.02, -16), -Math.PI / 2);
   }
 
   private prepareTemplate(root: THREE.Group) {
@@ -415,9 +416,13 @@ export class BlenderHouseManager {
     this.neighborInstances.push(inst);
   }
 
+  private isTwoStoryInteractive(): boolean {
+    return this.currentPlayerStyle === 'modern' || this.currentPlayerStyle === 'galakxy';
+  }
+
   // --- MULTI-STORY SURFACE HEIGHT SOLVER (Ground Floor + Walkable Staircase + 2F + Balcony + Pool!) ---
   public getSurfaceHeight(wx: number, wy: number, wz: number): number | null {
-    if (this.currentPlayerStyle !== 'modern') {
+    if (!this.isTwoStoryInteractive()) {
       const loc = this.worldToLocal(wx, wy, wz);
       if (Math.abs(loc.bx) <= 7.5 && Math.abs(loc.by) <= 5.6) return 0.42;
       return null;
@@ -468,7 +473,7 @@ export class BlenderHouseManager {
 
   // --- FLOOR-FILTERED AXIS-SEPARATED AABB WALL & OPENABLE DOOR COLLISION ---
   public resolveCollisions(pos: THREE.Vector3, radius: number) {
-    if (this.currentPlayerStyle !== 'modern') return;
+    if (!this.isTwoStoryInteractive()) return;
 
     const loc = this.worldToLocal(pos.x, pos.y, pos.z);
     // Quick bounding cull if player is far from villa
@@ -478,7 +483,7 @@ export class BlenderHouseManager {
 
     for (const w of this.walls) {
       if (w.floor !== 0 && w.floor !== activeFloor) continue;
-      if (w.doorId === 'front' && this.frontDoorOpenT > 0.65) continue;
+      if (w.doorId === 'front' && this.frontDoorOpenT > 0.35) continue;
       if (w.doorId === 'secret' && this.secretOpenT > 0.7) continue;
       // Allow jumping over 2F balcony railing if high enough
       if (activeFloor === 2 && loc.bz > 4.85 && w.minY > 7.5) continue;
@@ -506,7 +511,7 @@ export class BlenderHouseManager {
   }
 
   public getNearestStation(playerPos: THREE.Vector3): VillaStation | null {
-    if (this.currentPlayerStyle !== 'modern') return null;
+    if (!this.isTwoStoryInteractive()) return null;
     const loc = this.worldToLocal(playerPos.x, playerPos.y, playerPos.z);
     const curFloor: 1 | 2 = loc.bz >= 2.5 ? 2 : 1;
 
@@ -535,7 +540,7 @@ export class BlenderHouseManager {
     for (const n of this.playerInstance.topRoofNodes) n.visible = showTopRoof;
 
     // Show interactive beacons only on the currently viewed floor (hidden when outside!)
-    const showModernStations = this.currentPlayerStyle === 'modern' && !forceEditCutaway;
+    const showModernStations = this.isTwoStoryInteractive() && !forceEditCutaway;
     for (const st of this.stations) {
       if (!st.ringMesh) continue;
       if (!showModernStations) {
@@ -626,11 +631,12 @@ export class BlenderHouseManager {
     if (this.viewFloor === 1 && loc.bz >= 2.65) this.viewFloor = 2;
     else if (this.viewFloor === 2 && loc.bz <= 2.35) this.viewFloor = 1;
 
-    if (this.isInsideVilla && this.currentPlayerStyle === 'modern') {
+    if (this.isInsideVilla && this.isTwoStoryInteractive()) {
+      const prefix = this.currentPlayerStyle === 'galakxy' ? '💜 Kromi Evi' : '🏠 Villam';
       if (this.viewFloor === 2) {
-        this.activeFloorLabel = loc.bx > 2.2 && loc.by < 3.0 ? '🕵️ Gizli Ajan Kasa Odası (2. Kat)' : '🏢 Villam — 2. Kat & Balkon';
+        this.activeFloorLabel = loc.bx > 2.2 && loc.by < 3.0 ? '🕵️ Gizli Ajan Kasa Odası (2. Kat)' : `${prefix} — 2. Kat & Balkon`;
       } else {
-        this.activeFloorLabel = '🏠 Villam — 1. Kat (Salon & Mutfak)';
+        this.activeFloorLabel = `${prefix} — 1. Kat`;
       }
     } else {
       this.activeFloorLabel = '';
@@ -654,10 +660,10 @@ export class BlenderHouseManager {
       this.villaLight.intensity += (0 - this.villaLight.intensity) * Math.min(1, dt * 8);
     }
 
-    // 4. Auto-Swing Front Double Doors when player approaches (< 3.4m)
+    // 4. Auto-Swing Front Double Doors early & snappily when player approaches (< 4.6m)
     const frontDoorDist = Math.hypot(loc.bx, loc.by + 5.4);
-    const wantOpen = frontDoorDist < 3.4 && loc.bz < 2.2 ? 1 : 0;
-    this.frontDoorOpenT += (wantOpen - this.frontDoorOpenT) * Math.min(1, dt * 7);
+    const wantOpen = frontDoorDist < 4.6 && loc.bz < 2.2 ? 1 : 0;
+    this.frontDoorOpenT += (wantOpen - this.frontDoorOpenT) * Math.min(1, dt * 10);
 
     if (this.playerInstance) {
       const inst = this.playerInstance;

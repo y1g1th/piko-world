@@ -1508,7 +1508,7 @@ export class PlazaWorld {
         bg1: '#fffbeb',
         bg2: '#ecfdf5',
         border: '#d97706',
-        title: '🏡 BANLİYÖ EVİ',
+        title: '🏡 COQUETTE BANLİYÖ',
         sub: 'BENİM VİLLAM 🌸',
         fg: '#451a03',
         subFg: '#047857'
@@ -1517,7 +1517,7 @@ export class PlazaWorld {
         bg1: '#fdfcf8',
         bg2: '#f5ebd6',
         border: '#ca8a04',
-        title: '🏛️ KLASİK MALİKÂNE',
+        title: '🏛️ KRALİYET MALİKÂNESİ',
         sub: 'BENİM VİLLAM ✨',
         fg: '#1e293b',
         subFg: '#92400e'

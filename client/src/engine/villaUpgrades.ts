@@ -690,13 +690,13 @@ function enhanceGalakxyVilla(root: THREE.Group, isPlayerVilla: boolean, handles:
     addSph(root, `F1_KromiScallop_${i}`, sx, -5.65, 3.46, 0.24, i % 2 === 0 ? mLilac : mCotton, [1.2, 0.35, 0.7]);
   }
 
-  // Glowing "💜 KROMİ VİLLA ✨" Neon Marquee Sign with 3D Jester Ears!
+  // Glowing "💜 KROMİ VİLLA ✨" Neon Marquee Sign cleanly in front of rooftop jester pearl!
   const signG = buildNeonCanvasSign(
     root,
     'TopRoofCutaway_KromiSign',
     0,
-    -5.85,
-    8.45,
+    -6.45,
+    8.55,
     4.6,
     1.22,
     0,

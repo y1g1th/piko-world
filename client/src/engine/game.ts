@@ -254,15 +254,15 @@ export class PikoGame {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 0.86;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.container.appendChild(this.renderer.domElement);
 
-    // One-time startup HDR Sky + Sun + Studio Softbox PMREM IBL (makes gold, glass & water gleam at 0ms/frame!)
+    // One-time startup HDR Sky + Sun + Studio Softbox PMREM IBL (balanced so gold gleams without washing out matte surfaces!)
     this.envRenderTarget = this.createProceduralSkyEnvMap();
     this.scene.environment = this.envRenderTarget.texture;
-    this.scene.environmentIntensity = 0.92;
+    this.scene.environmentIntensity = 0.52;
 
     this.atmosphere = new AtmosphereSystem(this.scene);
     this.scene.add(this.weather.group);
@@ -300,9 +300,9 @@ export class PikoGame {
     const domeGeo = new THREE.SphereGeometry(20, 20, 14);
     const posAttr = domeGeo.attributes.position;
     const colors = new Float32Array(posAttr.count * 3);
-    const zenith = new THREE.Color('#3b98ff');
-    const horizon = new THREE.Color('#eef7ff');
-    const ground = new THREE.Color('#c8bfa8');
+    const zenith = new THREE.Color('#2577d6');
+    const horizon = new THREE.Color('#b6daf5');
+    const ground = new THREE.Color('#6f6a5c');
     const tmp = new THREE.Color();
 
     for (let i = 0; i < posAttr.count; i++) {
@@ -329,11 +329,11 @@ export class PikoGame {
       disposables.push(geo, mat);
     };
 
-    addLightCard('#fff3cf', 5.8, 7.5, 7.5, [10, 12, 7]);
-    addLightCard('#ffffff', 2.4, 14, 5, [0, 16, -2]);
-    addLightCard('#9cd6ff', 2.8, 12, 6, [-12, 8, -8]);
-    addLightCard('#ffe3b3', 2.1, 14, 3.2, [11, 2.5, -10]);
-    addLightCard('#ffe9c2', 1.9, 12, 3.0, [-10, 2.2, 11]);
+    addLightCard('#fff1c4', 3.6, 7.0, 7.0, [10, 12, 7]);
+    addLightCard('#e8f4ff', 1.45, 14, 5, [0, 16, -2]);
+    addLightCard('#7ec0f5', 1.65, 12, 6, [-12, 8, -8]);
+    addLightCard('#ffd99e', 1.35, 14, 3.0, [11, 2.5, -10]);
+    addLightCard('#ffe0ad', 1.25, 12, 2.8, [-10, 2.2, 11]);
 
     const envRT = pmrem.fromScene(envScene, 0.04);
     for (const d of disposables) d.dispose();

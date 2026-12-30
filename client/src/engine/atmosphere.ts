@@ -85,10 +85,10 @@ export class AtmosphereSystem {
   private readonly shadowHalfSize = 46;
   private readonly shadowDist = 78;
 
-  private readonly cDayZenith = new THREE.Color('#2880e8');
-  private readonly cDayMid = new THREE.Color('#6dc2ff');
-  private readonly cDayHorizon = new THREE.Color('#fff1d9');
-  private readonly cDayGround = new THREE.Color('#b6dcf0');
+  private readonly cDayZenith = new THREE.Color('#1f6fd4');
+  private readonly cDayMid = new THREE.Color('#5cb4f5');
+  private readonly cDayHorizon = new THREE.Color('#cde9ff');
+  private readonly cDayGround = new THREE.Color('#8ec1de');
 
   private readonly cSunsetZenith = new THREE.Color('#353978');
   private readonly cSunsetMid = new THREE.Color('#d67486');
@@ -108,13 +108,13 @@ export class AtmosphereSystem {
   private readonly cGlowSunset = new THREE.Color('#ff9248');
   private readonly cGlowNight = new THREE.Color('#7ca8ff');
 
-  private readonly cHemiSkyDay = new THREE.Color('#80ccff');
-  private readonly cHemiSkySunset = new THREE.Color('#c88bb8');
-  private readonly cHemiSkyNight = new THREE.Color('#3e5f9e');
+  private readonly cHemiSkyDay = new THREE.Color('#78c4f8');
+  private readonly cHemiSkySunset = new THREE.Color('#c07eab');
+  private readonly cHemiSkyNight = new THREE.Color('#35528a');
 
-  private readonly cHemiGndDay = new THREE.Color('#8ea36b');
-  private readonly cHemiGndSunset = new THREE.Color('#6e515c');
-  private readonly cHemiGndNight = new THREE.Color('#232b47');
+  private readonly cHemiGndDay = new THREE.Color('#5a6e43');
+  private readonly cHemiGndSunset = new THREE.Color('#563e49');
+  private readonly cHemiGndNight = new THREE.Color('#1c233b');
 
   private readonly cFlashWhite = new THREE.Color('#f8fafc');
   private readonly fogColor = new THREE.Color('#d6f0ff');
@@ -126,10 +126,10 @@ export class AtmosphereSystem {
   private readonly tmpTarget = new THREE.Vector3();
 
   constructor(private scene: THREE.Scene) {
-    this.hemiLight = new THREE.HemisphereLight('#80ccff', '#8ea36b', 0.95);
+    this.hemiLight = new THREE.HemisphereLight('#78c4f8', '#5a6e43', 0.58);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight('#fff3d9', 1.72);
+    this.sunLight = new THREE.DirectionalLight('#fff3d9', 1.28);
     this.sunLight.position.set(35, 55, 25);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
@@ -313,11 +313,11 @@ export class AtmosphereSystem {
       this.tmpLightDir.set(sunX * 65, Math.max(14, sunY * 65), 25).normalize();
       const warm = THREE.MathUtils.clamp(1 - sunY * 1.4, 0, 1);
       this.sunLight.color.copy(this.cSunDay).lerp(this.cSunSunset, warm);
-      this.sunLight.intensity = THREE.MathUtils.lerp(1.75, 1.15, warm) * sunMul;
+      this.sunLight.intensity = THREE.MathUtils.lerp(1.28, 0.92, warm) * sunMul;
     } else {
       this.tmpLightDir.set(-sunX * 55, Math.max(20, -sunY * 60), -25).normalize();
       this.sunLight.color.copy(this.cMoonNight);
-      this.sunLight.intensity = 0.62 * sunMul;
+      this.sunLight.intensity = 0.52 * sunMul;
     }
 
     this.tmpRight.crossVectors(this.worldUp, this.tmpLightDir).normalize();
@@ -339,12 +339,12 @@ export class AtmosphereSystem {
     this.blend3(this.hemiLight.color, this.cHemiSkyDay, this.cHemiSkySunset, this.cHemiSkyNight, nf);
     this.blend3(this.hemiLight.groundColor, this.cHemiGndDay, this.cHemiGndSunset, this.cHemiGndNight, nf);
     this.hemiLight.intensity =
-      THREE.MathUtils.lerp(0.95, 0.68, nf) + (weatherMod ? weatherMod.lightningFlash * 1.05 : 0);
+      THREE.MathUtils.lerp(0.58, 0.46, nf) + (weatherMod ? weatherMod.lightningFlash * 0.9 : 0);
 
     const outdoorEnv =
-      nf < 0.5 ? THREE.MathUtils.lerp(0.92, 0.72, nf * 2) : THREE.MathUtils.lerp(0.72, 0.36, (nf - 0.5) * 2);
+      nf < 0.5 ? THREE.MathUtils.lerp(0.52, 0.42, nf * 2) : THREE.MathUtils.lerp(0.42, 0.24, (nf - 0.5) * 2);
     const weatherEnv = outdoorEnv * THREE.MathUtils.lerp(1.0, 0.78, weatherMod ? weatherMod.tintAmount : 0);
-    this.scene.environmentIntensity = insideInterior ? Math.max(0.58, weatherEnv) : weatherEnv;
+    this.scene.environmentIntensity = insideInterior ? Math.max(0.38, weatherEnv) : weatherEnv;
 
     this.starsMat.opacity = THREE.MathUtils.clamp((nf - 0.45) * 1.8, 0, 0.95);
     this.starsPoints.rotation.y += dt * 0.008;

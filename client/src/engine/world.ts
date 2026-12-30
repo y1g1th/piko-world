@@ -40,7 +40,7 @@ interface TrafficLightRef {
 export const TOWN_CENTER = new THREE.Vector3(0, 0, 0);
 export const HOME_CENTER = new THREE.Vector3(-32, 0, 0);
 export const PORTAL_CENTER = new THREE.Vector3(31, 0, 0);
-export const PET_PARK_CENTER = new THREE.Vector3(31, 0, 18);
+export const PET_PARK_CENTER = new THREE.Vector3(43, 0, 0);
 export const HOSPITAL_POS = new THREE.Vector3(-28, 0, -28);
 export const POLICE_POS = new THREE.Vector3(28, 0, -28);
 export const SCHOOL_POS = new THREE.Vector3(0, 0, -32);
@@ -475,20 +475,33 @@ export class PlazaWorld {
     sign.position.set(PORTAL_CENTER.x - 3.6, 2.2, PORTAL_CENTER.z + 4.4);
     this.group.add(sign);
 
-    // Pet Park Pad nearby
+    // Pet Park Pad cleanly on the East open grass lawn (completely clear of roads!)
     const petPad = new THREE.Mesh(
       new THREE.CylinderGeometry(4.4, 4.6, 0.18, 24),
       new THREE.MeshStandardMaterial({ color: '#bbf7d0', roughness: 0.75 })
     );
     petPad.position.set(PET_PARK_CENTER.x, 0.09, PET_PARK_CENTER.z);
+    petPad.receiveShadow = true;
     this.group.add(petPad);
+
+    const petSign = this.createSignMesh('🐾 PATİ PARKI', '#10b981');
+    petSign.position.set(PET_PARK_CENTER.x, 2.0, PET_PARK_CENTER.z - 4.2);
+    this.group.add(petSign);
+
+    const hoop = new THREE.Mesh(
+      new THREE.TorusGeometry(1.15, 0.12, 10, 22),
+      new THREE.MeshStandardMaterial({ color: '#fbbf24', roughness: 0.35 })
+    );
+    hoop.position.set(PET_PARK_CENTER.x + 2.2, 1.35, PET_PARK_CENTER.z);
+    hoop.rotation.y = Math.PI / 2;
+    this.group.add(hoop);
 
     const egg = new THREE.Mesh(
       new THREE.SphereGeometry(0.82, 16, 16),
       new THREE.MeshStandardMaterial({ color: '#fbcfe8', roughness: 0.35 })
     );
     egg.scale.set(0.85, 1.2, 0.85);
-    egg.position.set(PET_PARK_CENTER.x, 1.2, PET_PARK_CENTER.z);
+    egg.position.set(PET_PARK_CENTER.x - 1.4, 1.2, PET_PARK_CENTER.z - 0.6);
     this.group.add(egg);
   }
 

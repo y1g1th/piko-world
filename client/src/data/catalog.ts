@@ -159,4 +159,28 @@ export const COLOR_SWATCHES = [
   '#FFFFFF'
 ];
 
+export const CLOTHING_SWATCHES = [
+  '#312A48',
+  '#C084FC',
+  '#FF6B9D',
+  '#4D96FF',
+  '#4CD97B',
+  '#FFD23F',
+  '#9B6BFF',
+  '#FF8C42',
+  '#1E1B2E',
+  '#FFFFFF'
+];
+
+export const PET_COLOR_SWATCHES = [
+  '#FFB84C',
+  '#E0A362',
+  '#FFF0F5',
+  '#7C3AED',
+  '#FF6B9D',
+  '#4D96FF',
+  '#4CD97B',
+  '#FFFFFF'
+];
+
 export const SKIN_SWATCHES = ['#FFE0C8', '#FFD5B4', '#F1B88E', '#C98A5B', '#8D5524'];

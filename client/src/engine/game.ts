@@ -76,6 +76,8 @@ export interface GameStateSnapshot {
   photoMode: boolean;
   buildY: number;
   unlockedIds: string[];
+  claimedAiIndices: number[];
+  chatHistory: { sender: string; text: string }[];
 }
 
 const SAVE_KEY = 'piko_world_profile_v1';
@@ -113,6 +115,8 @@ export class PikoGame {
   private slideActive = false;
   private slideT = 0;
   public photoMode = false;
+  public claimedAiChallenges = new Set<number>();
+  public chatHistory: { sender: string; text: string }[] = [];
 
   private remotePlayers = new Map<string, RemoteEntity>();
   private particles: Particle[] = [];
@@ -292,6 +296,7 @@ export class PikoGame {
     if (data.chatText && data.chatTimestamp && data.chatTimestamp !== ent.lastChatTs) {
       ent.lastChatTs = data.chatTimestamp;
       ent.avatar.showChat(data.chatText);
+      this.pushChatHistory(data.name || 'Arkadaş', data.chatText);
     }
     if (data.avatarJson && data.avatarJson !== ent.lastAvatarJson) {
       ent.lastAvatarJson = data.avatarJson;
@@ -435,6 +440,7 @@ export class PikoGame {
   }
 
   public setMode(newMode: GameMode) {
+    const prevMode = this.mode;
     this.mode = newMode;
     this.house.setEditMode(newMode === 'house_edit');
     this.parkour.setBuildMode(newMode === 'parkour_build');
@@ -442,26 +448,37 @@ export class PikoGame {
     if (newMode === 'plaza') {
       if (this.playerPos.y > 20) {
         this.playerPos.set(22, 0.16, 0);
+        this.playerRotY = -Math.PI / 2;
+        this.camYaw = Math.PI / 2;
+      } else if (prevMode === 'house_edit') {
+        this.playerPos.set(-23.5, 0.16, 0);
+        this.playerRotY = -Math.PI / 2;
+        this.camYaw = Math.PI / 2;
       }
       this.playerVelY = 0;
       this.camDist = 12;
       this.camPitch = 0.4;
-      this.notify('🏙️ Brookhaven Kasaba Meydanındasın!');
+      this.notify(
+        prevMode === 'house_edit'
+          ? '✅ Villa düzeni kaydedildi! İçeri girip keşfedebilirsin!'
+          : '🏙️ Brookhaven Kasaba Meydanındasın!'
+      );
     } else if (newMode === 'house_edit') {
       this.setVehicle('none', true);
       this.playerPos.set(HOME_CENTER.x + 8.5, 0.22, HOME_CENTER.z);
       this.camYaw = Math.PI / 2;
-      this.camPitch = 0.85;
-      this.camDist = 16.5;
+      this.camPitch = 1.05;
+      this.camDist = 17.5;
       this.notify('🏠 Lüks Villa Tasarımcısı! Üstten ev stilini seç veya mobilya yerleştir (R: Döndür).');
     } else if (newMode === 'parkour_play') {
       this.setVehicle('none', true);
       this.parkour.startRun();
       this.playerPos.copy(this.parkour.spawnPos);
+      this.playerRotY = Math.PI;
       this.playerVelY = 0;
       this.camYaw = 0;
-      this.camPitch = 0.4;
-      this.camDist = 11;
+      this.camPitch = 0.48;
+      this.camDist = 10.5;
       this.notify('🌈 Gökyüzü Parkuru başladı! Yıldızları topla ve bitiş kemerine ulaş!');
     } else if (newMode === 'parkour_build') {
       this.setVehicle('none', true);
@@ -526,11 +543,15 @@ export class PikoGame {
   }
 
   public equipItem(item: HeldItemId) {
+    if (item !== 'none' && (this.mode === 'house_edit' || this.mode === 'parkour_build')) {
+      this.setMode('plaza');
+    }
     const isFlash = item === 'flashlight';
     this.avatarConfig = {
       ...this.avatarConfig,
       heldItem: item,
-      flashlightOn: isFlash ? true : false
+      flashlightOn: isFlash ? true : false,
+      umbrellaMode: item !== 'none' ? false : this.avatarConfig.umbrellaMode
     };
     if (item === 'skateboard' && this.currentVehicle !== 'none') {
       this.setVehicle('none', true);
@@ -541,6 +562,8 @@ export class PikoGame {
     sound.click();
     if (item !== 'none') {
       this.notify(`🎒 Eşya alındı! Kullanmak için [F] tuşuna veya aşağıdaki butona bas!`);
+    } else {
+      this.notify('✋ Elindeki eşyayı çantaya koydun.');
     }
     this.emitState();
   }
@@ -548,6 +571,10 @@ export class PikoGame {
   public useHeldItem() {
     const item = this.avatarConfig.heldItem || 'none';
     if (item === 'none') return;
+    if (this.currentVehicle !== 'none') {
+      this.notify('🚗 Eşyayı kullanmak için önce araçtan in!');
+      return;
+    }
 
     if (item === 'flashlight') {
       const next = !this.avatarConfig.flashlightOn;
@@ -761,20 +788,27 @@ export class PikoGame {
       return;
     }
     if (this.mode !== 'plaza') this.setMode('plaza');
+    if (this.currentVehicle !== 'none' && ['house', 'hospital', 'police', 'pizza', 'petpark'].includes(place)) {
+      this.setVehicle('none', true);
+    }
 
-    const map: Record<string, { pos: THREE.Vector3; msg: string }> = {
-      square: { pos: new THREE.Vector3(TOWN_CENTER.x, 0.16, 11), msg: '⛲ Kasaba Meydanına ışınlandın!' },
-      house: { pos: new THREE.Vector3(-24.5, 0.16, 0), msg: '🏠 2 Katlı Lüks Villanın kapısındasın — içeri yürü ve üst kata çık!' },
-      hospital: { pos: new THREE.Vector3(HOSPITAL_POS.x, 0.16, HOSPITAL_POS.z + 8.5), msg: '🏥 Hastane kapısındasın — içeri yürü!' },
-      police: { pos: new THREE.Vector3(POLICE_POS.x, 0.16, POLICE_POS.z + 8.5), msg: '🚓 Polis Merkezi kapısındasın — içeri yürü!' },
-      school: { pos: new THREE.Vector3(SCHOOL_POS.x, 0.16, SCHOOL_POS.z + 13), msg: '🏫 Piko Okulu önündesin!' },
-      pizza: { pos: new THREE.Vector3(PIZZA_POS.x, 0.16, PIZZA_POS.z - 8.5), msg: '🍕 Pizza & Kafe kapısındasın — içeri yürü!' },
-      bank: { pos: new THREE.Vector3(BANK_POS.x, 0.16, BANK_POS.z - 10), msg: '🏦 Şehir Bankası önündesin!' },
-      petpark: { pos: new THREE.Vector3(PET_PARK_CENTER.x, 0.16, PET_PARK_CENTER.z - 5), msg: '🐾 Pati Parkındasın!' }
+    const map: Record<string, { pos: THREE.Vector3; rotY: number; camYaw: number; msg: string }> = {
+      square: { pos: new THREE.Vector3(TOWN_CENTER.x, 0.16, 11), rotY: Math.PI, camYaw: 0, msg: '⛲ Kasaba Meydanına ışınlandın!' },
+      house: { pos: new THREE.Vector3(-23.2, 0.16, 0), rotY: -Math.PI / 2, camYaw: Math.PI / 2, msg: '🏠 2 Katlı Lüks Villanın kapısındasın — içeri yürü ve üst kata çık!' },
+      hospital: { pos: new THREE.Vector3(HOSPITAL_POS.x, 0.16, HOSPITAL_POS.z + 8.5), rotY: Math.PI, camYaw: 0, msg: '🏥 Hastane kapısındasın — içeri yürü!' },
+      police: { pos: new THREE.Vector3(POLICE_POS.x, 0.16, POLICE_POS.z + 8.5), rotY: Math.PI, camYaw: 0, msg: '🚓 Polis Merkezi kapısındasın — içeri yürü!' },
+      school: { pos: new THREE.Vector3(SCHOOL_POS.x, 0.16, SCHOOL_POS.z + 13), rotY: Math.PI, camYaw: 0, msg: '🏫 Piko Okulu önündesin!' },
+      pizza: { pos: new THREE.Vector3(PIZZA_POS.x, 0.16, PIZZA_POS.z - 8.5), rotY: 0, camYaw: Math.PI, msg: '🍕 Pizza & Kafe kapısındasın — içeri yürü!' },
+      bank: { pos: new THREE.Vector3(BANK_POS.x, 0.16, BANK_POS.z - 10), rotY: 0, camYaw: Math.PI, msg: '🏦 Şehir Bankası önündesin!' },
+      petpark: { pos: new THREE.Vector3(PET_PARK_CENTER.x - 2.6, 0.16, PET_PARK_CENTER.z + 3.2), rotY: 2.35, camYaw: -0.7, msg: '🐾 Pati Parkındasın! Evcil hayvanınla oyna!' }
     };
     const target = map[place];
     if (target) {
       this.playerPos.copy(target.pos);
+      this.playerRotY = target.rotY;
+      this.camYaw = target.camYaw;
+      this.camPitch = 0.4;
+      this.camDist = 12;
       this.playerVelY = 0;
       this.notify(target.msg);
     }
@@ -861,7 +895,8 @@ export class PikoGame {
   }
 
   public applyAiChallenge(idx: number) {
-    const ch = AI_DIRECTOR_CHALLENGES[idx % AI_DIRECTOR_CHALLENGES.length];
+    const normIdx = idx % AI_DIRECTOR_CHALLENGES.length;
+    const ch = AI_DIRECTOR_CHALLENGES[normIdx];
     this.avatarConfig = {
       ...this.avatarConfig,
       ...ch.outfit,
@@ -871,11 +906,19 @@ export class PikoGame {
     this.saveProfile();
     this.net.sendAvatar(this.avatarConfig);
     this.setVehicle(ch.vehicle, true);
-    this.addStars(ch.reward);
+    const firstTime = !this.claimedAiChallenges.has(normIdx);
+    if (firstTime) {
+      this.claimedAiChallenges.add(normIdx);
+      this.addStars(ch.reward);
+    }
     sound.victory();
     this.playerAvatar.playEmote('backflip', 1.2);
     this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2, 0)), '#c084fc', 34, true);
-    this.notify(`🤖 AI Direktör Kombini Uygulandı! (+${ch.reward} ⭐)`);
+    this.notify(
+      firstTime
+        ? `🤖 AI Direktör Kombini Uygulandı! (+${ch.reward} ⭐)`
+        : '🤖 AI Direktör Kombini tekrar kuşanıldı!'
+    );
     this.emitState();
   }
 
@@ -894,14 +937,21 @@ export class PikoGame {
   public setPhotoMode(enabled: boolean) {
     this.photoMode = enabled;
     if (enabled) {
-      this.camDist = 6.2;
-      this.camPitch = 0.25;
+      // Automatically swing camera to face the character's FRONT (smiling face + pet)!
+      this.camYaw = this.playerRotY;
+      this.camDist = 5.4;
+      this.camPitch = 0.22;
       this.notify('📸 Fotoğraf Stüdyosu! Poz ver ve fotoğrafını indir!');
     } else {
       this.camDist = 12.5;
       this.camPitch = 0.42;
     }
     this.emitState();
+  }
+
+  public flipPhotoCamera() {
+    this.camYaw += Math.PI;
+    sound.click();
   }
 
   public capturePhoto() {
@@ -944,9 +994,16 @@ export class PikoGame {
   public sendSafeChat(phraseId: string) {
     const found = SAFE_CHAT_PHRASES.find((p) => p.id === phraseId);
     if (!found) return;
-    this.playerAvatar.showChat(`${found.emoji} ${found.text}`);
+    const text = `${found.emoji} ${found.text}`;
+    this.playerAvatar.showChat(text);
+    this.pushChatHistory(this.avatarConfig.name || 'Ben', text);
     this.net.sendSafeChat(phraseId);
     sound.chatPop();
+  }
+
+  private pushChatHistory(sender: string, text: string) {
+    this.chatHistory = [...this.chatHistory.slice(-3), { sender, text }];
+    this.emitState();
   }
 
   public spawnBurst(origin: THREE.Vector3, colorHex: string, count = 18, rainbow = false) {
@@ -994,7 +1051,9 @@ export class PikoGame {
       parkourTheme: this.parkour.activeTheme,
       photoMode: this.photoMode,
       buildY: this.parkour.buildY,
-      unlockedIds: Array.from(this.unlockedIds)
+      unlockedIds: Array.from(this.unlockedIds),
+      claimedAiIndices: Array.from(this.claimedAiChallenges),
+      chatHistory: this.chatHistory
     });
   }
 
@@ -1171,11 +1230,16 @@ export class PikoGame {
           this.playerPos.copy(this.parkour.checkpointPos);
           this.playerVelY = 0;
           this.grounded = false;
-          this.notify('☁️ Buluttan düştün, kontrol noktasına ışınlandın!');
+          this.notify(
+            this.parkour.activeTheme === 'lava'
+              ? '🌋 Lav\'a değdin! Kontrol noktasına ışınlandın!'
+              : '☁️ Buluttan düştün, kontrol noktasına ışınlandın!'
+          );
         }
       });
 
       if (res.groundY !== null) {
+        this.playerPos.x += res.carryDeltaX;
         this.playerPos.y = res.groundY;
         this.playerVelY = 0;
         this.grounded = true;
@@ -1186,9 +1250,7 @@ export class PikoGame {
 
     const inCar = this.currentVehicle !== 'none' && this.currentVehicle !== 'scooter';
     this.playerAvatar.root.position.copy(this.playerPos);
-    if (this.currentVehicle === 'scooter') {
-      this.playerAvatar.root.position.y += 0.25;
-    }
+    this.playerAvatar.root.position.y += this.playerVehicle.getDriverSeatY();
     this.playerAvatar.root.rotation.y = this.playerRotY;
     this.playerAvatar.update(dt, isMoving, !this.grounded, inCar);
 
@@ -1285,6 +1347,7 @@ export class PikoGame {
       const rInCar = ent.vehicleId !== 'none' && ent.vehicleId !== 'scooter';
       ent.avatar.update(dt, ent.isMoving, ent.isJumping, rInCar);
       ent.vehicle.root.position.copy(ent.avatar.root.position);
+      ent.avatar.root.position.y += ent.vehicle.getDriverSeatY();
       ent.vehicle.root.rotation.y = ent.targetRotY;
       ent.vehicle.setNightFactor(nf);
       ent.vehicle.update(dt, ent.isMoving);

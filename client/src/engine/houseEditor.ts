@@ -159,7 +159,7 @@ export class HouseSystem {
   public getTrampolinePositions(): THREE.Vector3[] {
     return this.data.items
       .filter((i) => i.assetId === 'trampoline')
-      .map((i) => new THREE.Vector3(HOME_CENTER.x + i.pos[0], 0.25, HOME_CENTER.z + i.pos[2]));
+      .map((i) => new THREE.Vector3(HOME_CENTER.x - 1.5 + i.pos[0], 0.46 + i.pos[1], HOME_CENTER.z + 1.2 + i.pos[2]));
   }
 
   private renderAllItems() {

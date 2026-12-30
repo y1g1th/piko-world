@@ -10,6 +10,7 @@ interface RuntimeBlock {
   mesh: THREE.Group;
   basePos: THREE.Vector3;
   currentPos: THREE.Vector3;
+  deltaX: number;
   collected?: boolean;
 }
 
@@ -148,6 +149,7 @@ export class ParkourSystem {
   public setBuildMode(enabled: boolean) {
     this.gridHelper.visible = enabled;
     this.ghostGroup.visible = enabled && !this.deleteMode;
+    this.lavaFloor.visible = !enabled && this.activeTheme === 'lava';
     this.updateBuildHeight(this.buildY);
   }
 
@@ -268,6 +270,7 @@ export class ParkourSystem {
         mesh,
         basePos,
         currentPos: basePos.clone(),
+        deltaX: 0,
         collected: false
       });
     }
@@ -281,8 +284,10 @@ export class ParkourSystem {
 
     for (const b of this.runtimeBlocks) {
       if (b.data.type === 'moving') {
+        const prevX = b.currentPos.x;
         const offsetX = Math.sin(this.animTime * 1.8 + b.basePos.z * 0.25) * 3.2;
         b.currentPos.set(b.basePos.x + offsetX, b.basePos.y, b.basePos.z);
+        b.deltaX = b.currentPos.x - prevX;
         b.mesh.position.copy(b.currentPos);
       } else if (b.data.type === 'star' && !b.collected) {
         b.mesh.rotation.y += dt * 2.8;
@@ -303,7 +308,7 @@ export class ParkourSystem {
     }
   ): { groundY: number | null; carryDeltaX: number } {
     let groundY: number | null = null;
-    const carryDeltaX = 0;
+    let carryDeltaX = 0;
 
     for (const b of this.runtimeBlocks) {
       const dx = Math.abs(playerPos.x - b.currentPos.x);
@@ -315,6 +320,7 @@ export class ParkourSystem {
         if (dx < half && dz < half && playerPos.y >= topY - 0.85 && playerPos.y <= topY + 0.5 && velY <= 0.5) {
           if (groundY === null || topY > groundY) {
             groundY = topY;
+            carryDeltaX = b.data.type === 'moving' ? b.deltaX : 0;
           }
           if (b.data.type === 'trampoline' && playerPos.y <= topY + 0.2) {
             callbacks.onTrampoline();
@@ -342,8 +348,9 @@ export class ParkourSystem {
       }
     }
 
-    // Fell below parkour sky floor
-    if (playerPos.y < PARKOUR_ORIGIN.y - 10) {
+    // Fell below parkour sky floor or touched the glowing Neon Lava surface!
+    const fallLimitY = this.activeTheme === 'lava' ? PARKOUR_ORIGIN.y - 3.3 : PARKOUR_ORIGIN.y - 10;
+    if (playerPos.y < fallLimitY) {
       callbacks.onFall();
     }
 

@@ -3,6 +3,7 @@ import type { VehicleId } from '../../../shared/types';
 
 export class VehicleMesh {
   public readonly root = new THREE.Group();
+  private bodyGroup = new THREE.Group();
   private wheels: THREE.Mesh[] = [];
   private redLight: THREE.Mesh | null = null;
   private blueLight: THREE.Mesh | null = null;
@@ -14,11 +15,33 @@ export class VehicleMesh {
 
   constructor(isLocal = false) {
     this.isLocal = isLocal;
+    this.root.add(this.bodyGroup);
+  }
+
+  /** Vertical offset for the seated/standing chibi player so they never clip through chassis or roofs */
+  public getDriverSeatY(): number {
+    switch (this.currentId) {
+      case 'monster_truck':
+        return 1.38;
+      case 'cyber_car':
+        return 0.62;
+      case 'sport':
+        return 0.42;
+      case 'suv':
+        return 0.52;
+      case 'police':
+        return 0.52;
+      case 'scooter':
+        return 0.24;
+      default:
+        return 0;
+    }
   }
 
   public setVehicle(id: VehicleId) {
     this.currentId = id;
-    this.root.clear();
+    this.bodyGroup.clear();
+    this.bodyGroup.position.set(0, 0, 0);
     this.wheels = [];
     this.redLight = null;
     this.blueLight = null;
@@ -32,12 +55,13 @@ export class VehicleMesh {
     const glassMat = new THREE.MeshStandardMaterial({
       color: '#7cc6fe',
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.62,
       roughness: 0.12,
       metalness: 0.2
     });
     const headLightMat = new THREE.MeshBasicMaterial({ color: '#fff8c4' });
     const tailLightMat = new THREE.MeshBasicMaterial({ color: '#ff3b5c' });
+    const seatMat = new THREE.MeshStandardMaterial({ color: '#27304d', roughness: 0.7 });
 
     const addWheel = (x: number, y: number, z: number, radius = 0.36) => {
       const w = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 0.26, 16), wheelMat);
@@ -46,8 +70,27 @@ export class VehicleMesh {
       w.castShadow = true;
       const hub = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.55, radius * 0.55, 0.28, 12), hubMat);
       w.add(hub);
-      this.root.add(w);
+      this.bodyGroup.add(w);
       this.wheels.push(w);
+    };
+
+    const addHeadCone = (x: number, y: number, z: number, color = '#fff4cc', r = 1.35, len = 6.2) => {
+      const beam = new THREE.Mesh(
+        new THREE.ConeGeometry(r, len, 14, 1, true),
+        new THREE.MeshBasicMaterial({
+          color,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide
+        })
+      );
+      beam.rotation.x = -Math.PI / 2;
+      beam.position.set(x, y, z);
+      beam.visible = false;
+      this.headCones.push(beam);
+      this.bodyGroup.add(beam);
     };
 
     if (id === 'scooter') {
@@ -56,54 +99,91 @@ export class VehicleMesh {
       const deck = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.1, 1.35), deckMat);
       deck.position.set(0, 0.22, 0);
       deck.castShadow = true;
-      this.root.add(deck);
+      this.bodyGroup.add(deck);
 
       const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.15, 10), stemMat);
       stem.position.set(0, 0.78, 0.55);
       stem.rotation.x = -0.15;
-      this.root.add(stem);
+      this.bodyGroup.add(stem);
 
       const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.72, 10), stemMat);
       bar.rotation.z = Math.PI / 2;
       bar.position.set(0, 1.32, 0.46);
-      this.root.add(bar);
+      this.bodyGroup.add(bar);
+
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), headLightMat);
+      lamp.position.set(0, 1.24, 0.56);
+      this.bodyGroup.add(lamp);
+      addHeadCone(0, 1.1, 3.0, '#fff4cc', 0.9, 4.4);
 
       addWheel(0, 0.18, 0.56, 0.18);
       addWheel(0, 0.18, -0.56, 0.18);
       return;
     }
 
-    // 🚚 SPIKY ORANGE-NEON MONSTER TRUCK (Inspired by Nehir's PK XD video!)
+    // 🚚 OPEN-CAB SPIKY ORANGE-NEON MONSTER TRUCK (Chibi sits proudly visible inside roll-cage!)
     if (id === 'monster_truck') {
       const matteBlk = new THREE.MeshStandardMaterial({ color: '#14161e', roughness: 0.42, metalness: 0.25 });
       const neonOrange = new THREE.MeshStandardMaterial({ color: '#ff7a00', emissive: '#ff6200', emissiveIntensity: 0.85, roughness: 0.25 });
       const spikeMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.75, roughness: 0.25 });
 
-      const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.95, 4.4), matteBlk);
-      chassis.position.set(0, 1.25, 0);
-      chassis.castShadow = true;
-      this.root.add(chassis);
+      // Lower chassis + front hood + rear bed (leaves central cockpit open for chibi player!)
+      const baseFloor = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.42, 4.45), matteBlk);
+      baseFloor.position.set(0, 1.15, 0);
+      baseFloor.castShadow = true;
+      this.bodyGroup.add(baseFloor);
 
-      const hoodTrim = new THREE.Mesh(new THREE.BoxGeometry(2.56, 0.16, 4.45), neonOrange);
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.62, 1.42), matteBlk);
+      hood.position.set(0, 1.62, 1.48);
+      hood.castShadow = true;
+      this.bodyGroup.add(hood);
+
+      const rearDeck = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.56, 1.25), matteBlk);
+      rearDeck.position.set(0, 1.58, -1.55);
+      rearDeck.castShadow = true;
+      this.bodyGroup.add(rearDeck);
+
+      // Side doors flanking open cockpit
+      for (const sx of [-1.14, 1.14]) {
+        const door = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.58, 1.68), matteBlk);
+        door.position.set(sx, 1.58, 0.0);
+        this.bodyGroup.add(door);
+      }
+
+      const seatBack = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.72, 0.18), seatMat);
+      seatBack.position.set(0, 1.88, -0.78);
+      this.bodyGroup.add(seatBack);
+
+      const hoodTrim = new THREE.Mesh(new THREE.BoxGeometry(2.56, 0.14, 4.5), neonOrange);
       hoodTrim.position.set(0, 1.12, 0);
-      this.root.add(hoodTrim);
+      this.bodyGroup.add(hoodTrim);
 
-      const cab = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.88, 2.0), matteBlk);
-      cab.position.set(0, 2.05, -0.2);
-      cab.castShadow = true;
-      this.root.add(cab);
+      // Slanted windshield & tall neon orange roll-cage pillars (NO solid box burying the player!)
+      const ws = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.72, 0.12), glassMat);
+      ws.position.set(0, 2.22, 0.85);
+      ws.rotation.x = -0.32;
+      this.bodyGroup.add(ws);
 
-      const ws = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.65, 0.14), glassMat);
-      ws.position.set(0, 2.05, 0.82);
-      ws.rotation.x = -0.25;
-      this.root.add(ws);
+      for (const rx of [-1.05, 1.05]) {
+        const postB = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.55, 8), neonOrange);
+        postB.position.set(rx, 2.58, -0.82);
+        this.bodyGroup.add(postB);
+        const topRail = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.65, 8), neonOrange);
+        topRail.rotation.x = Math.PI / 2;
+        topRail.position.set(rx, 3.32, 0.0);
+        this.bodyGroup.add(topRail);
+      }
+      const rearCross = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.15, 8), neonOrange);
+      rearCross.rotation.z = Math.PI / 2;
+      rearCross.position.set(0, 3.32, -0.82);
+      this.bodyGroup.add(rearCross);
 
       // Metallic Bumper Spikes!
       for (const sx of [-0.95, -0.35, 0.35, 0.95]) {
         const spike = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.55, 6), spikeMat);
         spike.rotation.x = Math.PI / 2;
-        spike.position.set(sx, 1.15, 2.42);
-        this.root.add(spike);
+        spike.position.set(sx, 1.25, 2.46);
+        this.bodyGroup.add(spike);
       }
 
       // Giant Oversized Monster Wheels with Glowing Orange Neon Rims!
@@ -116,7 +196,7 @@ export class VehicleMesh {
         rim.rotation.y = Math.PI / 2;
         rim.position.x = wx > 0 ? 0.28 : -0.28;
         w.add(rim);
-        this.root.add(w);
+        this.bodyGroup.add(w);
         this.wheels.push(w);
       };
       addMonsterWheel(-1.45, 1.45);
@@ -125,178 +205,191 @@ export class VehicleMesh {
       addMonsterWheel(1.45, -1.45);
 
       for (const x of [-0.82, 0.82]) {
-        const beam = new THREE.Mesh(
-          new THREE.ConeGeometry(1.5, 6.8, 14, 1, true),
-          new THREE.MeshBasicMaterial({ color: '#ffcf87', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
-        );
-        beam.rotation.x = -Math.PI / 2;
-        beam.position.set(x, 1.25, 5.4);
-        beam.visible = false;
-        this.headCones.push(beam);
-        this.root.add(beam);
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.08), headLightMat);
+        hl.position.set(x, 1.62, 2.22);
+        this.bodyGroup.add(hl);
+        addHeadCone(x, 1.35, 5.4, '#ffcf87', 1.5, 6.8);
       }
       if (this.isLocal) {
         const pl = new THREE.PointLight('#ffcf87', 0, 20, 1.4);
         pl.position.set(0, 1.6, 5.0);
         this.headPointLight = pl;
-        this.root.add(pl);
+        this.bodyGroup.add(pl);
       }
       return;
     }
 
-    // 🚀 HOVERING PURPLE NEON CYBER SPORTS CAR!
+    // 🚀 HOVERING PURPLE NEON CYBER CONVERTIBLE (Open futuristic cockpit — zero head clipping!)
     if (id === 'cyber_car') {
       const cyberMat = new THREE.MeshStandardMaterial({ color: '#6d28d9', roughness: 0.22, metalness: 0.45 });
       const neonGlow = new THREE.MeshStandardMaterial({ color: '#f472b6', emissive: '#ec4899', emissiveIntensity: 1.2 });
       const cyanThruster = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
 
-      const body = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.56, 4.4), cyberMat);
-      body.position.set(0, 0.82, 0);
-      body.castShadow = true;
-      this.root.add(body);
+      // Sleek hull with open cockpit recess
+      const lowerDeck = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.36, 4.45), cyberMat);
+      lowerDeck.position.set(0, 0.72, 0);
+      lowerDeck.castShadow = true;
+      this.bodyGroup.add(lowerDeck);
 
-      const trim = new THREE.Mesh(new THREE.BoxGeometry(2.32, 0.12, 4.45), neonGlow);
-      trim.position.set(0, 0.72, 0);
-      this.root.add(trim);
+      const frontNose = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.36, 1.55), cyberMat);
+      frontNose.position.set(0, 1.0, 1.42);
+      frontNose.castShadow = true;
+      this.bodyGroup.add(frontNose);
 
-      const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.58, 2.0), glassMat);
-      canopy.position.set(0, 1.32, -0.15);
-      this.root.add(canopy);
+      const rearDeck = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.42, 1.35), cyberMat);
+      rearDeck.position.set(0, 1.04, -1.52);
+      rearDeck.castShadow = true;
+      this.bodyGroup.add(rearDeck);
 
-      // Glowing Hover Pads instead of Wheels!
+      for (const sx of [-1.02, 1.02]) {
+        const sidePod = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.42, 1.65), cyberMat);
+        sidePod.position.set(sx, 1.02, 0.0);
+        this.bodyGroup.add(sidePod);
+      }
+
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(2.34, 0.12, 4.5), neonGlow);
+      trim.position.set(0, 0.68, 0);
+      this.bodyGroup.add(trim);
+
+      // Swept futuristic windshield (no roof!) + glowing rear wing
+      const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.65, 0.12), glassMat);
+      windshield.position.set(0, 1.42, 0.78);
+      windshield.rotation.x = -0.55;
+      this.bodyGroup.add(windshield);
+
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.1, 0.4), neonGlow);
+      wing.position.set(0, 1.48, -2.02);
+      this.bodyGroup.add(wing);
+
+      // Glowing Hover Thruster Pads!
       for (const hx of [-0.95, 0.95]) {
         for (const hz of [-1.35, 1.35]) {
           const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.45, 0.12, 14), cyanThruster);
-          pad.position.set(hx, 0.45, hz);
-          this.root.add(pad);
+          pad.position.set(hx, 0.42, hz);
+          this.bodyGroup.add(pad);
         }
       }
       for (const x of [-0.75, 0.75]) {
-        const beam = new THREE.Mesh(
-          new THREE.ConeGeometry(1.35, 6.2, 14, 1, true),
-          new THREE.MeshBasicMaterial({ color: '#e879f9', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
-        );
-        beam.rotation.x = -Math.PI / 2;
-        beam.position.set(x, 0.82, 5.2);
-        beam.visible = false;
-        this.headCones.push(beam);
-        this.root.add(beam);
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.16, 0.08), cyanThruster);
+        hl.position.set(x, 0.96, 2.22);
+        this.bodyGroup.add(hl);
+        addHeadCone(x, 0.85, 5.2, '#e879f9', 1.35, 6.2);
+      }
+      if (this.isLocal) {
+        const pl = new THREE.PointLight('#e879f9', 0, 18, 1.5);
+        pl.position.set(0, 1.2, 4.8);
+        this.headPointLight = pl;
+        this.bodyGroup.add(pl);
       }
       return;
     }
 
-    // Car dimensions (Brookhaven clean blocky-modern vehicles!)
+    // Car dimensions (Brookhaven clean modern vehicles with generous chibi headroom!)
     const isSport = id === 'sport';
     const isPolice = id === 'police';
     const bodyColor = isSport ? '#ff4757' : isPolice ? '#1e293b' : '#3b82f6';
     const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.32, metalness: 0.15 });
     const whiteMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.35 });
 
-    const chassisH = isSport ? 0.58 : 0.72;
-    const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.15, chassisH, 4.1), bodyMat);
-    chassis.position.set(0, 0.58, 0);
+    const chassisH = isSport ? 0.56 : 0.68;
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.15, chassisH, 4.15), bodyMat);
+    chassis.position.set(0, 0.56, 0);
     chassis.castShadow = true;
     chassis.receiveShadow = true;
-    this.root.add(chassis);
+    this.bodyGroup.add(chassis);
 
     // Police white doors stripe
     if (isPolice) {
       const midBand = new THREE.Mesh(new THREE.BoxGeometry(2.19, chassisH + 0.02, 1.75), whiteMat);
-      midBand.position.set(0, 0.58, -0.05);
-      this.root.add(midBand);
+      midBand.position.set(0, 0.56, -0.05);
+      this.bodyGroup.add(midBand);
     }
 
-    // Cabin / Windshield (open interior vibe so player avatar is visible!)
-    const cabinH = isSport ? 0.68 : 0.85;
-    const cabinLen = isSport ? 1.85 : 2.35;
-    const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.88, cabinH, 0.16), glassMat);
-    windshield.position.set(0, 0.92 + cabinH * 0.35, 0.82);
-    windshield.rotation.x = -0.35;
-    this.root.add(windshield);
-
-    const roof = new THREE.Mesh(
-      new THREE.BoxGeometry(1.9, 0.14, cabinLen),
-      isPolice ? whiteMat : bodyMat
-    );
-    roof.position.set(0, 1.0 + cabinH, -0.15);
-    roof.castShadow = true;
-    this.root.add(roof);
-
-    // Pillars
-    for (const x of [-0.88, 0.88]) {
-      for (const z of [0.68, -1.05]) {
-        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.12, cabinH, 0.14), isPolice ? whiteMat : bodyMat);
-        pillar.position.set(x, 0.95 + cabinH * 0.5, z);
-        this.root.add(pillar);
-      }
-    }
-
-    // Sport Spoiler
     if (isSport) {
-      const wing = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.1, 0.42), bodyMat);
-      wing.position.set(0, 1.15, -1.85);
-      this.root.add(wing);
+      // Sleek Convertible Sport Roadster (no roof clipping chibi space-buns or hats!)
+      const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.68, 0.14), glassMat);
+      windshield.position.set(0, 1.15, 0.88);
+      windshield.rotation.x = -0.45;
+      this.bodyGroup.add(windshield);
+
+      const seatBack = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.68, 0.18), seatMat);
+      seatBack.position.set(0, 1.12, -0.78);
+      this.bodyGroup.add(seatBack);
+
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.1, 0.44), bodyMat);
+      wing.position.set(0, 1.18, -1.86);
+      this.bodyGroup.add(wing);
       for (const x of [-0.75, 0.75]) {
-        const strut = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.35, 0.2), bodyMat);
-        strut.position.set(x, 0.96, -1.85);
-        this.root.add(strut);
+        const strut = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.36, 0.2), bodyMat);
+        strut.position.set(x, 0.98, -1.86);
+        this.bodyGroup.add(strut);
       }
-    }
+    } else {
+      // Tall spacious SUV / Police cabin so full chibi avatar + hats sit comfortably inside!
+      const cabinH = 1.48;
+      const cabinLen = 2.4;
+      const roofY = 0.92 + cabinH;
 
-    // Police Rooftop Flashing Siren Bar
-    if (isPolice) {
-      const barBase = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.12, 0.32), bodyMat);
-      barBase.position.set(0, 1.0 + cabinH + 0.12, -0.05);
-      this.root.add(barBase);
+      const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.88, cabinH * 0.82, 0.14), glassMat);
+      windshield.position.set(0, 0.92 + cabinH * 0.45, 0.88);
+      windshield.rotation.x = -0.22;
+      this.bodyGroup.add(windshield);
 
-      this.redLight = new THREE.Mesh(
-        new THREE.BoxGeometry(0.5, 0.18, 0.28),
-        new THREE.MeshBasicMaterial({ color: '#ff2a4b' })
+      const roof = new THREE.Mesh(
+        new THREE.BoxGeometry(1.94, 0.14, cabinLen),
+        isPolice ? whiteMat : bodyMat
       );
-      this.redLight.position.set(-0.32, 1.0 + cabinH + 0.22, -0.05);
-      this.root.add(this.redLight);
+      roof.position.set(0, roofY, -0.15);
+      roof.castShadow = true;
+      this.bodyGroup.add(roof);
 
-      this.blueLight = new THREE.Mesh(
-        new THREE.BoxGeometry(0.5, 0.18, 0.28),
-        new THREE.MeshBasicMaterial({ color: '#2b8cff' })
-      );
-      this.blueLight.position.set(0.32, 1.0 + cabinH + 0.22, -0.05);
-      this.root.add(this.blueLight);
+      for (const x of [-0.88, 0.88]) {
+        for (const z of [0.76, -1.12]) {
+          const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.12, cabinH, 0.14), isPolice ? whiteMat : bodyMat);
+          pillar.position.set(x, 0.9 + cabinH * 0.5, z);
+          this.bodyGroup.add(pillar);
+        }
+      }
+
+      // Police Rooftop Flashing Siren Bar
+      if (isPolice) {
+        const barBase = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.12, 0.32), bodyMat);
+        barBase.position.set(0, roofY + 0.12, -0.05);
+        this.bodyGroup.add(barBase);
+
+        this.redLight = new THREE.Mesh(
+          new THREE.BoxGeometry(0.5, 0.18, 0.28),
+          new THREE.MeshBasicMaterial({ color: '#ff2a4b' })
+        );
+        this.redLight.position.set(-0.32, roofY + 0.22, -0.05);
+        this.bodyGroup.add(this.redLight);
+
+        this.blueLight = new THREE.Mesh(
+          new THREE.BoxGeometry(0.5, 0.18, 0.28),
+          new THREE.MeshBasicMaterial({ color: '#2b8cff' })
+        );
+        this.blueLight.position.set(0.32, roofY + 0.22, -0.05);
+        this.bodyGroup.add(this.blueLight);
+      }
     }
 
     // Headlights, Taillights & Volumetric Night Headlight Cones!
     for (const x of [-0.72, 0.72]) {
       const hl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.2, 0.08), headLightMat);
-      hl.position.set(x, 0.66, 2.06);
-      this.root.add(hl);
-
-      const beam = new THREE.Mesh(
-        new THREE.ConeGeometry(1.35, 6.2, 14, 1, true),
-        new THREE.MeshBasicMaterial({
-          color: '#fff4cc',
-          transparent: true,
-          opacity: 0,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          side: THREE.DoubleSide
-        })
-      );
-      beam.rotation.x = -Math.PI / 2;
-      beam.position.set(x, 0.62, 5.15);
-      beam.visible = false;
-      this.headCones.push(beam);
-      this.root.add(beam);
+      hl.position.set(x, 0.64, 2.08);
+      this.bodyGroup.add(hl);
+      addHeadCone(x, 0.62, 5.15);
 
       const tl = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.2, 0.08), tailLightMat);
-      tl.position.set(x, 0.66, -2.06);
-      this.root.add(tl);
+      tl.position.set(x, 0.64, -2.08);
+      this.bodyGroup.add(tl);
     }
 
     if (this.isLocal) {
       const pl = new THREE.PointLight('#fff4d6', 0, 18, 1.5);
       pl.position.set(0, 1.2, 4.8);
       this.headPointLight = pl;
-      this.root.add(pl);
+      this.bodyGroup.add(pl);
     }
 
     // 4 Wheels
@@ -323,6 +416,12 @@ export class VehicleMesh {
       for (const w of this.wheels) {
         w.rotation.x += dt * 12;
       }
+    }
+    if (this.currentId === 'cyber_car') {
+      // Smooth sci-fi hover float!
+      this.bodyGroup.position.y = Math.sin(this.animTime * 3.8) * 0.1;
+    } else {
+      this.bodyGroup.position.y = 0;
     }
     if (this.redLight && this.blueLight) {
       const flash = Math.floor(this.animTime * 7) % 2 === 0;

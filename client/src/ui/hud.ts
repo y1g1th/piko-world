@@ -1,11 +1,13 @@
 import {
   AI_DIRECTOR_CHALLENGES,
   BACK_CATALOG,
+  CLOTHING_SWATCHES,
   COLOR_SWATCHES,
   FURNITURE_CATALOG,
   HAT_CATALOG,
   PARKOUR_BLOCK_CATALOG,
   PET_CATALOG,
+  PET_COLOR_SWATCHES,
   RP_ITEM_CATALOG,
   SKIN_SWATCHES,
   VEHICLE_CATALOG
@@ -64,16 +66,40 @@ export class HudController {
 
   public updateState(snap: GameStateSnapshot) {
     this.state = snap;
+    // Do not wipe DOM while the user is actively typing in an input/textarea
+    const active = document.activeElement as HTMLElement | null;
+    if (active && this.root.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
+      return;
+    }
     this.render();
   }
 
   public showToast(msg: string) {
     this.toastMsg = msg;
     window.clearTimeout(this.toastTimer);
-    this.render();
+    const active = document.activeElement as HTMLElement | null;
+    if (active && this.root.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
+      const banner = this.root.querySelector('.center-banner');
+      if (banner) {
+        let el = banner.querySelector('.toast') as HTMLElement | null;
+        if (!el) {
+          el = document.createElement('div');
+          el.className = 'toast';
+          banner.appendChild(el);
+        }
+        el.textContent = msg;
+      }
+    } else {
+      this.render();
+    }
     this.toastTimer = window.setTimeout(() => {
       this.toastMsg = '';
-      this.render();
+      const act = document.activeElement as HTMLElement | null;
+      if (act && this.root.contains(act) && (act.tagName === 'INPUT' || act.tagName === 'TEXTAREA')) {
+        this.root.querySelector('.toast')?.remove();
+      } else {
+        this.render();
+      }
     }, 3400);
   }
 
@@ -89,10 +115,12 @@ export class HudController {
         <div class="center-banner">
           ${this.toastMsg ? `<div class="toast">${this.toastMsg}</div>` : ''}
         </div>
-        <div class="driving-dock" style="bottom:22px">
-          <button class="btn-toy btn-purple" style="padding:7px 12px;font-size:13px" data-emote="backflip">🤸 Takla</button>
-          <button class="btn-toy btn-pink" style="padding:7px 12px;font-size:13px" data-emote="dance">💃 Dans</button>
-          <button class="btn-toy btn-yellow" style="padding:7px 12px;font-size:13px" data-emote="wave">👋 Selam</button>
+        <div class="driving-dock" style="bottom:22px;flex-wrap:wrap;justify-content:center">
+          <button class="btn-toy btn-purple" style="padding:7px 11px;font-size:13px" data-emote="backflip">🤸 Takla</button>
+          <button class="btn-toy btn-pink" style="padding:7px 11px;font-size:13px" data-emote="dance">💃 Dans</button>
+          <button class="btn-toy btn-yellow" style="padding:7px 11px;font-size:13px" data-emote="wave">👋 Selam</button>
+          <button class="btn-toy btn-orange" style="padding:7px 11px;font-size:13px" data-emote="heart">❤️ Kalp</button>
+          <button class="btn-toy btn-blue" style="padding:7px 11px;font-size:13px" id="btn-flip-photo-cam">🔄 Kamera</button>
           <button class="btn-toy btn-green" style="padding:7px 14px;font-size:14px" id="btn-snap-photo">📸 Fotoğraf Çek!</button>
           <button class="btn-toy btn-white" style="padding:7px 12px;font-size:13px" id="btn-exit-photo">✕ Çık</button>
         </div>
@@ -164,17 +192,17 @@ export class HudController {
       ${this.chatOpen ? this.renderSafeChatPanel(s) : ''}
       ${this.modal !== 'none' ? this.renderModal(s) : ''}
 
-      <div class="controls-hint">
-        ${
-          s.mode === 'house_edit'
-            ? '<b>Sol Tık:</b> Eşya Koy • <b>Shift+Tık:</b> Sil • <b>R:</b> Döndür • <b>Sağ Tık:</b> Kamera'
-            : s.mode === 'parkour_build'
-              ? '<b>Sol Tık:</b> Blok Koy • <b>Shift+Tık:</b> Sil • <b>Q/E:</b> Yükseklik • <b>Sağ Tık:</b> Kamera'
-              : s.vehicle !== 'none'
-                ? '<b>WASD:</b> Sür • <b>H:</b> Korna'
-                : '<b>WASD:</b> Yürü • <b>Boşluk:</b> Zıpla • <b>E:</b> Etkileşim • <b>F:</b> Eşya'
-        }
-      </div>
+      ${
+        s.mode !== 'house_edit' && s.mode !== 'parkour_build'
+          ? `<div class="controls-hint">
+              ${
+                s.vehicle !== 'none'
+                  ? '<b>WASD:</b> Sür • <b>H:</b> Korna'
+                  : '<b>WASD:</b> Yürü • <b>Boşluk:</b> Zıpla • <b>E:</b> Etkileşim • <b>F:</b> Eşya'
+              }
+            </div>`
+          : ''
+      }
 
       ${
         s.nearestStation && s.mode === 'plaza'
@@ -193,15 +221,21 @@ export class HudController {
           <button class="btn-toy btn-yellow" style="padding:6px 12px;font-size:13px" id="btn-horn">📯 Korna (H)</button>
           <button class="btn-toy btn-pink" style="padding:6px 12px;font-size:13px" id="btn-exit-car">🚶 İn</button>
         </div>`
-          : activeItemMeta && activeItemMeta.id !== 'none' && (s.mode === 'plaza' || s.mode === 'parkour_play')
+          : s.avatar.umbrellaMode && (s.mode === 'plaza' || s.mode === 'parkour_play')
             ? `
+        <div class="driving-dock">
+          <span>🌂 Şemsiye Şakası Aktif!</span>
+          <button class="btn-toy btn-purple" style="padding:6px 12px;font-size:13px" id="btn-exit-umbrella">✨ Normal Ol</button>
+        </div>`
+            : activeItemMeta && activeItemMeta.id !== 'none' && (s.mode === 'plaza' || s.mode === 'parkour_play')
+              ? `
         <div class="driving-dock item-dock">
           <button class="btn-toy btn-green" style="padding:7px 14px;font-size:14px" id="btn-use-item">
             ${activeItemMeta.icon} ${activeItemMeta.actionLabel} (F)
           </button>
           <button class="btn-toy btn-white" style="padding:6px 11px;font-size:13px" id="btn-drop-item">✋ Bırak</button>
         </div>`
-            : ''
+              : ''
       }
 
       ${
@@ -225,17 +259,19 @@ export class HudController {
           <span>${s.parkourTheme === 'lava' ? '🌋 Galakxy Lav Parkuru' : '🌈 Gökyüzü Parkuru'}</span>
           <span>⏱️ <b id="parkour-timer-val">${s.parkourTime.toFixed(1)} sn</b></span>
           <button class="btn-toy btn-orange" style="padding:5px 11px;font-size:12.5px" id="btn-switch-lava">${s.parkourTheme === 'lava' ? '🌈 Bulut' : '🌋 Lav Parkuru'}</button>
-          <button class="btn-toy btn-yellow" style="padding:5px 12px;font-size:12.5px" id="btn-toggle-build">🧱 İnşa Et</button>
-          <button class="btn-toy btn-white" style="padding:5px 11px;font-size:12.5px" id="btn-restart-run">🔄 Baştan</button>
+          <button class="btn-toy btn-yellow" style="padding:5px 11px;font-size:12.5px" id="btn-toggle-build">🧱 İnşa Et</button>
+          <button class="btn-toy btn-white" style="padding:5px 10px;font-size:12.5px" id="btn-restart-run">🔄 Baştan</button>
+          <button class="btn-toy btn-pink" style="padding:5px 11px;font-size:12.5px" id="btn-exit-parkour">🏙️ Kasabaya Dön</button>
         </div>
       `;
     }
     if (s.mode === 'parkour_build') {
       return `
-        <div class="mode-chip">
-          <span>🧱 5 Dk Parkur Atölyesi (Yükseklik: ${s.buildY}m)</span>
-          <button class="btn-toy btn-green" style="padding:5px 14px;font-size:13px" id="btn-toggle-play">▶️ Oyna & Test Et</button>
-          <button class="btn-toy btn-blue" style="padding:5px 12px;font-size:13px" id="btn-share-parkour">🔗 Paylaş</button>
+        <div class="mode-chip" style="flex-wrap:wrap;justify-content:center">
+          <span>🧱 Parkur Atölyesi (${s.buildY}m)</span>
+          <button class="btn-toy btn-green" style="padding:5px 12px;font-size:12.5px" id="btn-toggle-play">▶️ Oyna & Test Et</button>
+          <button class="btn-toy btn-blue" style="padding:5px 11px;font-size:12.5px" id="btn-share-parkour">🔗 Paylaş</button>
+          <button class="btn-toy btn-pink" style="padding:5px 11px;font-size:12.5px" id="btn-exit-parkour">🏙️ Kasabaya Dön</button>
         </div>
       `;
     }
@@ -275,6 +311,7 @@ export class HudController {
           <button class="catalog-chip ${this.houseDelete ? 'selected' : ''}" id="btn-house-delete">🗑️ Sil Modu</button>
           <button class="catalog-chip" id="btn-house-reset">✨ Başlangıç Evi</button>
         </div>
+        <div class="editor-mini-hint">Sol Tık: Eşya Koy • Shift+Tık: Sil • R: Döndür • Sağ Tık: Kamera</div>
       </div>
     `;
   }
@@ -301,6 +338,7 @@ export class HudController {
           <button class="catalog-chip ${this.blockDelete ? 'selected' : ''}" id="btn-block-delete">🗑️ Sil Modu</button>
           <button class="catalog-chip" id="btn-parkour-reset">✨ Hazır Parkur</button>
         </div>
+        <div class="editor-mini-hint">Sol Tık: Blok Koy • Shift+Tık: Sil • Q/E: Yükseklik • Sağ Tık: Kamera</div>
       </div>
     `;
   }
@@ -310,7 +348,8 @@ export class HudController {
       { id: 'wave', icon: '👋', label: 'Selam' },
       { id: 'dance', icon: '💃', label: 'Dans' },
       { id: 'backflip', icon: '🤸', label: 'Takla' },
-      { id: 'heart', icon: '❤️', label: 'Kalp' }
+      { id: 'heart', icon: '❤️', label: 'Kalp' },
+      { id: 'cheer', icon: '🎉', label: 'Kutla' }
     ];
 
     const phrases = SAFE_CHAT_PHRASES.filter((p) => p.contexts.includes(s.mode));
@@ -322,6 +361,18 @@ export class HudController {
           <button class="close-btn" id="btn-close-chat">✕</button>
         </div>
         <div class="safety-note">🛡️ Çocuk Güvenli Mod: Sadece pozitif ve güvenli ifadeler paylaşılır!</div>
+        ${
+          s.chatHistory.length > 0
+            ? `<div class="chat-history-box">
+                ${s.chatHistory
+                  .map(
+                    (m) =>
+                      `<div class="chat-history-item"><b>${this.escapeHtml(m.sender)}:</b> ${this.escapeHtml(m.text)}</div>`
+                  )
+                  .join('')}
+              </div>`
+            : ''
+        }
         <div class="emote-grid">
           ${emotes
             .map(
@@ -342,7 +393,9 @@ export class HudController {
 
   private renderModal(s: GameStateSnapshot): string {
     if (this.modal === 'phone') {
-      const ch = AI_DIRECTOR_CHALLENGES[this.aiChallengeIdx % AI_DIRECTOR_CHALLENGES.length];
+      const normIdx = this.aiChallengeIdx % AI_DIRECTOR_CHALLENGES.length;
+      const ch = AI_DIRECTOR_CHALLENGES[normIdx];
+      const claimed = s.claimedAiIndices.includes(normIdx);
       return `
         <div class="modal-backdrop" id="modal-backdrop">
           <div class="modal-card">
@@ -354,7 +407,7 @@ export class HudController {
               <div style="font-weight:800;font-size:15px;margin-bottom:4px">🤖 AI Günümü Yönetiyor: ${ch.title}</div>
               <div style="font-size:13px;line-height:1.45;margin-bottom:10px">"${ch.quote}"</div>
               <div class="editor-row" style="justify-content:flex-start">
-                <button class="btn-toy btn-purple" style="padding:7px 13px;font-size:13px" id="btn-apply-ai">✨ Kombini Uygula (+${ch.reward} ⭐)</button>
+                <button class="btn-toy btn-purple" style="padding:7px 13px;font-size:13px" id="btn-apply-ai">${claimed ? '✅ Ödül Alındı • Kombini Giy' : `✨ Kombini Uygula (+${ch.reward} ⭐)`}</button>
                 <button class="btn-toy btn-white" style="padding:7px 12px;font-size:13px" id="btn-next-ai">🎲 Yeni Görev</button>
               </div>
             </div>
@@ -416,15 +469,15 @@ export class HudController {
 
     if (this.modal === 'map') {
       const places = [
-        { id: 'square', icon: '⛲', label: 'Kasaba Meydanı' },
-        { id: 'house', icon: '🏠', label: 'Benim Villam' },
-        { id: 'hospital', icon: '🏥', label: 'Hastane' },
-        { id: 'police', icon: '🚓', label: 'Polis Merkezi' },
-        { id: 'school', icon: '🏫', label: 'Piko Okulu' },
-        { id: 'pizza', icon: '🍕', label: 'Pizza & Kafe' },
-        { id: 'bank', icon: '🏦', label: 'Şehir Bankası' },
-        { id: 'petpark', icon: '🐾', label: 'Pati Parkı' },
-        { id: 'parkour', icon: '🌈', label: 'Gökyüzü Parkuru' }
+        { id: 'square', icon: '⛲', label: 'Kasaba Meydanı', tag: 'Müzikli Havuz' },
+        { id: 'house', icon: '🏠', label: 'Benim Villam', tag: '2 Katlı • Gizli Oda!' },
+        { id: 'hospital', icon: '🏥', label: 'Hastane', tag: 'İçine Girilebilir!' },
+        { id: 'police', icon: '🚓', label: 'Polis Merkezi', tag: 'İçine Girilebilir!' },
+        { id: 'pizza', icon: '🍕', label: 'Pizza & Kafe', tag: 'İçine Girilebilir!' },
+        { id: 'petpark', icon: '🐾', label: 'Pati Parkı', tag: 'Yeşil Park Alanı' },
+        { id: 'parkour', icon: '🌈', label: 'Gökyüzü Parkuru', tag: 'Bulut & Lav!' },
+        { id: 'school', icon: '🏫', label: 'Piko Okulu', tag: 'Kasaba Merkezi' },
+        { id: 'bank', icon: '🏦', label: 'Şehir Bankası', tag: 'Kasaba Merkezi' }
       ];
       return `
         <div class="modal-backdrop" id="modal-backdrop">
@@ -437,7 +490,7 @@ export class HudController {
               ${places
                 .map(
                   (p) => `<button class="option-card" data-place="${p.id}">
-                    <span class="icon">${p.icon}</span>${p.label}
+                    <span class="icon">${p.icon}</span>${p.label}<br><small style="color:#64748b;font-size:10.5px">${p.tag}</small>
                   </button>`
                 )
                 .join('')}
@@ -473,17 +526,22 @@ export class HudController {
 
             <label class="section-label">Saç Rengi</label>
             <div class="editor-row" style="justify-content:flex-start">
-              ${['#C8A2FF', '#F472B6', '#5C3D2E', '#1E1E24', '#FFD23F', '#38BDF8', '#FFFFFF'].map((c) => `<div class="swatch ${s.avatar.hairColor === c ? 'selected' : ''}" style="background:${c}" data-haircolor="${c}"></div>`).join('')}
+              ${['#C8A2FF', '#F472B6', '#5C3D2E', '#1E1E24', '#FFD23F', '#38BDF8', '#FFFFFF'].map((c) => `<div class="swatch ${(s.avatar.hairColor || '').toLowerCase() === c.toLowerCase() ? 'selected' : ''}" style="background:${c}" data-haircolor="${c}"></div>`).join('')}
             </div>
 
             <label class="section-label">Ten Rengi</label>
             <div class="editor-row" style="justify-content:flex-start">
-              ${SKIN_SWATCHES.map((c) => `<div class="swatch ${s.avatar.skinColor === c ? 'selected' : ''}" style="background:${c}" data-skin="${c}"></div>`).join('')}
+              ${SKIN_SWATCHES.map((c) => `<div class="swatch ${(s.avatar.skinColor || '').toLowerCase() === c.toLowerCase() ? 'selected' : ''}" style="background:${c}" data-skin="${c}"></div>`).join('')}
             </div>
 
             <label class="section-label">Tişört Rengi</label>
             <div class="editor-row" style="justify-content:flex-start">
-              ${COLOR_SWATCHES.map((c) => `<div class="swatch ${s.avatar.shirtColor === c ? 'selected' : ''}" style="background:${c}" data-shirt="${c}"></div>`).join('')}
+              ${CLOTHING_SWATCHES.map((c) => `<div class="swatch ${(s.avatar.shirtColor || '').toLowerCase() === c.toLowerCase() ? 'selected' : ''}" style="background:${c}" data-shirt="${c}"></div>`).join('')}
+            </div>
+
+            <label class="section-label">Pantolon / Etek & Ayakkabı Rengi</label>
+            <div class="editor-row" style="justify-content:flex-start">
+              ${CLOTHING_SWATCHES.map((c) => `<div class="swatch ${(s.avatar.pantsColor || '').toLowerCase() === c.toLowerCase() ? 'selected' : ''}" style="background:${c}" data-pants="${c}"></div>`).join('')}
             </div>
 
             <label class="section-label">Şapka / Aksesuar</label>
@@ -541,7 +599,7 @@ export class HudController {
 
             <label class="section-label">Tüy / Renk</label>
             <div class="editor-row" style="justify-content:flex-start">
-              ${COLOR_SWATCHES.map((c) => `<div class="swatch ${s.pet.color === c ? 'selected' : ''}" style="background:${c}" data-pet-color="${c}"></div>`).join('')}
+              ${PET_COLOR_SWATCHES.map((c) => `<div class="swatch ${(s.pet.color || '').toLowerCase() === c.toLowerCase() ? 'selected' : ''}" style="background:${c}" data-pet-color="${c}"></div>`).join('')}
             </div>
           </div>
         </div>
@@ -611,8 +669,10 @@ export class HudController {
       this.modal = 'none';
       this.game.setPhotoMode(true);
     });
+    q('btn-flip-photo-cam')?.addEventListener('click', () => this.game.flipPhotoCamera());
     q('btn-snap-photo')?.addEventListener('click', () => this.game.capturePhoto());
     q('btn-exit-photo')?.addEventListener('click', () => this.game.setPhotoMode(false));
+    q('btn-exit-umbrella')?.addEventListener('click', () => this.game.toggleUmbrellaTransform());
     q('app-lava-parkour')?.addEventListener('click', () => {
       this.modal = 'none';
       this.game.switchParkourTheme('lava');
@@ -706,22 +766,26 @@ export class HudController {
     q('nav-house')?.addEventListener('click', () => {
       this.modal = 'none';
       this.chatOpen = false;
-      this.game.setMode('house_edit');
+      this.game.setMode(this.state?.mode === 'house_edit' ? 'plaza' : 'house_edit');
     });
     q('nav-parkour')?.addEventListener('click', () => {
       this.modal = 'none';
       this.chatOpen = false;
-      this.game.setMode('parkour_play');
+      const inParkour = this.state?.mode === 'parkour_play' || this.state?.mode === 'parkour_build';
+      this.game.setMode(inParkour ? 'plaza' : 'parkour_play');
     });
     q('nav-wardrobe')?.addEventListener('click', () => {
+      this.chatOpen = false;
       this.modal = this.modal === 'wardrobe' ? 'none' : 'wardrobe';
       this.render();
     });
     q('nav-pet')?.addEventListener('click', () => {
+      this.chatOpen = false;
       this.modal = this.modal === 'pet' ? 'none' : 'pet';
       this.render();
     });
     q('nav-chat')?.addEventListener('click', () => {
+      this.modal = 'none';
       this.chatOpen = !this.chatOpen;
       this.render();
     });
@@ -749,6 +813,7 @@ export class HudController {
     });
     q('btn-toggle-play')?.addEventListener('click', () => this.game.setMode('parkour_play'));
     q('btn-restart-run')?.addEventListener('click', () => this.game.setMode('parkour_play'));
+    q('btn-exit-parkour')?.addEventListener('click', () => this.game.setMode('plaza'));
     q('btn-done-house')?.addEventListener('click', () => this.game.setMode('plaza'));
     this.root.querySelectorAll('[data-villa-style]').forEach((el) => {
       el.addEventListener('click', () => {
@@ -852,6 +917,9 @@ export class HudController {
     });
     this.root.querySelectorAll('[data-shirt]').forEach((el) => {
       el.addEventListener('click', () => this.game.updateAvatar({ shirtColor: (el as HTMLElement).dataset.shirt! }));
+    });
+    this.root.querySelectorAll('[data-pants]').forEach((el) => {
+      el.addEventListener('click', () => this.game.updateAvatar({ pantsColor: (el as HTMLElement).dataset.pants! }));
     });
     this.root.querySelectorAll('[data-hat]').forEach((el) => {
       el.addEventListener('click', () => {

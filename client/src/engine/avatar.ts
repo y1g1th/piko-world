@@ -517,11 +517,11 @@ export class AvatarMesh {
 
     // Sitting inside a Brookhaven Vehicle
     if (inCar) {
-      this.pelvisNode.position.y = 0.76;
-      if (this.legLNode) this.legLNode.rotation.x = -1.3;
-      if (this.legRNode) this.legRNode.rotation.x = -1.3;
-      if (this.armLNode) { this.armLNode.rotation.x = -1.0; this.armLNode.rotation.z = 0.15; }
-      if (this.armRNode) { this.armRNode.rotation.x = -1.0; this.armRNode.rotation.z = -0.15; }
+      this.pelvisNode.position.y = 0.56;
+      if (this.legLNode) this.legLNode.rotation.x = -1.35;
+      if (this.legRNode) this.legRNode.rotation.x = -1.35;
+      if (this.armLNode) { this.armLNode.rotation.x = -1.05; this.armLNode.rotation.z = 0.15; }
+      if (this.armRNode) { this.armRNode.rotation.x = -1.05; this.armRNode.rotation.z = -0.15; }
       return;
     }
 

@@ -245,6 +245,12 @@ class SoundEngine {
       this.playTone(n, 0.18, 'sine', 0.11, n * 1.06, i * 0.055);
     });
   }
+
+  turboBoost() {
+    this.playTone(180, 0.36, 'sawtooth', 0.09, 640, 0);
+    this.playTone(260, 0.32, 'triangle', 0.11, 880, 0.05);
+    this.playTone(1046.5, 0.18, 'sine', 0.1, 1318.5, 0.14);
+  }
 }
 
 export const sound = new SoundEngine();

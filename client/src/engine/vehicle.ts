@@ -10,6 +10,9 @@ export class VehicleMesh {
   private headCones: THREE.Mesh[] = [];
   private headPointLight: THREE.PointLight | null = null;
   private limoCrownGroup: THREE.Group | null = null;
+  private paintMaterials: THREE.MeshStandardMaterial[] = [];
+  private defaultPaintHex = '#3b82f6';
+  private customColor: string | null = null;
   private isLocal: boolean;
   private animTime = 0;
   public currentId: VehicleId = 'none';
@@ -41,11 +44,41 @@ export class VehicleMesh {
     }
   }
 
-  public setVehicle(id: VehicleId) {
+  public getExhaustLocalOffset(): THREE.Vector3 {
+    switch (this.currentId) {
+      case 'scooter':
+        return new THREE.Vector3(0, 0.22, -0.7);
+      case 'gold_limo':
+        return new THREE.Vector3(0, 0.48, -3.7);
+      case 'monster_truck':
+        return new THREE.Vector3(0, 1.12, -2.35);
+      case 'cyber_car':
+        return new THREE.Vector3(0, 0.72, -2.35);
+      default:
+        return new THREE.Vector3(0, 0.46, -2.2);
+    }
+  }
+
+  public setColor(hex: string | null) {
+    this.customColor = hex || null;
+    const targetHex = this.customColor || this.defaultPaintHex;
+    for (const mat of this.paintMaterials) {
+      mat.color.set(targetHex);
+      if (this.currentId === 'gold_limo') {
+        mat.emissiveIntensity = this.customColor ? 0.04 : 0.14;
+      }
+    }
+  }
+
+  public setVehicle(id: VehicleId, color?: string | null) {
     this.currentId = id;
+    if (color !== undefined) {
+      this.customColor = color || null;
+    }
     this.bodyGroup.clear();
     this.bodyGroup.position.set(0, 0, 0);
     this.wheels = [];
+    this.paintMaterials = [];
     this.redLight = null;
     this.blueLight = null;
     this.headCones = [];
@@ -98,7 +131,9 @@ export class VehicleMesh {
     };
 
     if (id === 'scooter') {
-      const deckMat = new THREE.MeshStandardMaterial({ color: '#ffd23f', roughness: 0.35 });
+      this.defaultPaintHex = '#ffd23f';
+      const deckMat = new THREE.MeshStandardMaterial({ color: this.customColor || this.defaultPaintHex, roughness: 0.35 });
+      this.paintMaterials.push(deckMat);
       const stemMat = new THREE.MeshStandardMaterial({ color: '#2b3348', roughness: 0.4 });
       const deck = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.1, 1.35), deckMat);
       deck.position.set(0, 0.22, 0);
@@ -127,7 +162,9 @@ export class VehicleMesh {
 
     // 🚚 OPEN-CAB SPIKY ORANGE-NEON MONSTER TRUCK (Chibi sits proudly visible inside roll-cage!)
     if (id === 'monster_truck') {
-      const matteBlk = new THREE.MeshStandardMaterial({ color: '#14161e', roughness: 0.42, metalness: 0.25 });
+      this.defaultPaintHex = '#14161e';
+      const matteBlk = new THREE.MeshStandardMaterial({ color: this.customColor || this.defaultPaintHex, roughness: 0.42, metalness: 0.25 });
+      this.paintMaterials.push(matteBlk);
       const neonOrange = new THREE.MeshStandardMaterial({ color: '#ff7a00', emissive: '#ff6200', emissiveIntensity: 0.85, roughness: 0.25 });
       const spikeMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.75, roughness: 0.25 });
 
@@ -225,7 +262,9 @@ export class VehicleMesh {
 
     // 🚀 HOVERING PURPLE NEON CYBER CONVERTIBLE (Open futuristic cockpit — zero head clipping!)
     if (id === 'cyber_car') {
-      const cyberMat = new THREE.MeshStandardMaterial({ color: '#6d28d9', roughness: 0.22, metalness: 0.45 });
+      this.defaultPaintHex = '#6d28d9';
+      const cyberMat = new THREE.MeshStandardMaterial({ color: this.customColor || this.defaultPaintHex, roughness: 0.22, metalness: 0.45 });
+      this.paintMaterials.push(cyberMat);
       const neonGlow = new THREE.MeshStandardMaterial({ color: '#f472b6', emissive: '#ec4899', emissiveIntensity: 1.2 });
       const cyanThruster = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
 
@@ -290,13 +329,15 @@ export class VehicleMesh {
 
     // 👑 6-WHEEL GOLDEN VIP STRETCH LIMOUSINE (Open VIP sunroof cockpit — zero head clipping!)
     if (id === 'gold_limo') {
+      this.defaultPaintHex = '#facc15';
       const goldMat = new THREE.MeshStandardMaterial({
-        color: '#facc15',
+        color: this.customColor || this.defaultPaintHex,
         metalness: 0.78,
         roughness: 0.18,
         emissive: '#b45309',
-        emissiveIntensity: 0.14
+        emissiveIntensity: this.customColor ? 0.04 : 0.14
       });
+      this.paintMaterials.push(goldMat);
       const chromeMat = new THREE.MeshStandardMaterial({ color: '#fef08a', metalness: 0.85, roughness: 0.15 });
       const tintedGlass = new THREE.MeshStandardMaterial({
         color: '#1e1b4b',
@@ -420,7 +461,9 @@ export class VehicleMesh {
     const isSport = id === 'sport';
     const isPolice = id === 'police';
     const bodyColor = isSport ? '#ff4757' : isPolice ? '#1e293b' : '#3b82f6';
-    const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.32, metalness: 0.15 });
+    this.defaultPaintHex = bodyColor;
+    const bodyMat = new THREE.MeshStandardMaterial({ color: this.customColor || bodyColor, roughness: 0.32, metalness: 0.15 });
+    this.paintMaterials.push(bodyMat);
     const whiteMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.35 });
 
     const chassisH = isSport ? 0.56 : 0.68;
@@ -542,11 +585,12 @@ export class VehicleMesh {
     }
   }
 
-  public update(dt: number, isMoving: boolean) {
+  public update(dt: number, isMoving: boolean, turbo = false) {
     this.animTime += dt;
-    if (isMoving) {
+    if (isMoving || turbo) {
+      const spin = turbo ? 24 : 12;
       for (const w of this.wheels) {
-        w.rotation.x += dt * 12;
+        w.rotation.x += dt * spin;
       }
     }
     if (this.currentId === 'cyber_car') {

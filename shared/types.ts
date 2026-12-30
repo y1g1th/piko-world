@@ -21,6 +21,8 @@ export type HeldItemId =
   | 'money_bag'
   | 'cctv_tablet';
 export type PetSpecies = 'cat' | 'dog' | 'dragon' | 'bunny';
+export type PetHatId = 'none' | 'crown' | 'bow' | 'shades';
+export type PetTrickId = 'jump' | 'spin' | 'find_star';
 export type EmoteType = 'none' | 'wave' | 'dance' | 'cheer' | 'heart' | 'backflip';
 
 export type AvatarAgeId = 'baby' | 'kid' | 'teen' | 'adult';
@@ -65,6 +67,7 @@ export interface AvatarConfig {
   hat: HatId;
   back: BackId;
   vehicle?: VehicleId;
+  vehicleColor?: string;
   heldItem?: HeldItemId;
   flashlightOn?: boolean;
   age?: AvatarAgeId;
@@ -77,6 +80,7 @@ export interface PetConfig {
   species: PetSpecies;
   name: string;
   color: string;
+  hat?: PetHatId;
   joy: number; // 0 - 100
   stage: 1 | 2 | 3; // 1: Bebek, 2: Genç, 3: Parlak Yıldız
 }
@@ -171,6 +175,7 @@ export const DEFAULT_PET: PetConfig = {
   species: 'cat',
   name: 'Mırmır',
   color: '#FFB84C',
+  hat: 'none',
   joy: 35,
   stage: 1
 };

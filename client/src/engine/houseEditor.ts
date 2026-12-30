@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import type { FurnitureId, HouseData, HouseItem } from '../../../shared/types';
 import { HOME_CENTER } from './world';
-import { STARTER_HOUSE } from '../data/presets';
+import { PARTY_HOUSE, STARTER_HOUSE } from '../data/presets';
 
 const STORAGE_KEY = 'piko_world_house_v2';
 
 export class HouseSystem {
+  public static readonly MAX_ITEMS = 60;
   public readonly group = new THREE.Group();
   public data: HouseData;
   private itemMeshes = new Map<string, THREE.Group>();
+  private undoStack: HouseItem[][] = [];
 
   // Editor helpers
   private gridHelper: THREE.GridHelper;
@@ -67,8 +69,38 @@ export class HouseSystem {
     }
   }
 
+  public get itemCount(): number {
+    return this.data.items.length;
+  }
+
+  public get canUndo(): boolean {
+    return this.undoStack.length > 0;
+  }
+
+  private pushUndo() {
+    this.undoStack.push(structuredClone(this.data.items));
+    if (this.undoStack.length > 25) this.undoStack.shift();
+  }
+
+  public undo(): boolean {
+    const prev = this.undoStack.pop();
+    if (!prev) return false;
+    this.data.items = prev;
+    this.save();
+    this.renderAllItems();
+    return true;
+  }
+
   public resetToStarter() {
+    this.pushUndo();
     this.data = structuredClone(STARTER_HOUSE);
+    this.save();
+    this.renderAllItems();
+  }
+
+  public loadPartyPreset() {
+    this.pushUndo();
+    this.data = structuredClone(PARTY_HOUSE);
     this.save();
     this.renderAllItems();
   }
@@ -116,7 +148,7 @@ export class HouseSystem {
     }
   }
 
-  public handleClick(raycaster: THREE.Raycaster, forceDelete: boolean): 'placed' | 'deleted' | 'none' {
+  public handleClick(raycaster: THREE.Raycaster, forceDelete: boolean): 'placed' | 'deleted' | 'limit' | 'none' {
     if (forceDelete || this.deleteMode) {
       const targets = Array.from(this.itemMeshes.values());
       const hits = raycaster.intersectObjects(targets, true);
@@ -126,6 +158,7 @@ export class HouseSystem {
           obj = obj.parent;
         }
         if (obj?.userData.houseItemId) {
+          this.pushUndo();
           const id = obj.userData.houseItemId as string;
           this.data.items = this.data.items.filter((i) => i.id !== id);
           this.save();
@@ -137,7 +170,9 @@ export class HouseSystem {
     }
 
     const hits = raycaster.intersectObject(this.editPlane);
-    if (hits.length > 0 && this.data.items.length < 60) {
+    if (hits.length > 0) {
+      if (this.data.items.length >= HouseSystem.MAX_ITEMS) return 'limit';
+      this.pushUndo();
       const p = hits[0].point;
       const localX = Math.max(-4.2, Math.min(4.2, Math.round((p.x - (HOME_CENTER.x - 1.5)) * 2) / 2));
       const localZ = Math.max(-4.2, Math.min(4.2, Math.round((p.z - (HOME_CENTER.z + 1.2)) * 2) / 2));

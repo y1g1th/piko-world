@@ -5,6 +5,24 @@ export const STARTER_HOUSE: HouseData = {
   items: []
 };
 
+export const PARTY_HOUSE: HouseData = {
+  schemaVersion: 1,
+  items: [
+    { id: 'party_rug', assetId: 'rug', pos: [0, 0, 0], rotY: 0, color: '#FF6B9D' },
+    { id: 'party_sofa1', assetId: 'sofa', pos: [0, 0, -3.0], rotY: 0, color: '#9B6BFF' },
+    { id: 'party_sofa2', assetId: 'sofa', pos: [-3.0, 0, 0], rotY: Math.PI / 2, color: '#4D96FF' },
+    { id: 'party_table', assetId: 'table', pos: [0, 0, -1.0], rotY: 0, color: '#FFD23F' },
+    { id: 'party_tramp1', assetId: 'trampoline', pos: [2.5, 0, 1.5], rotY: 0, color: '#4CD97B' },
+    { id: 'party_tramp2', assetId: 'trampoline', pos: [2.5, 0, -1.5], rotY: 0, color: '#FF6B9D' },
+    { id: 'party_dj', assetId: 'chair', pos: [0, 0, 3.0], rotY: Math.PI, color: '#FF8C42' },
+    { id: 'party_star1', assetId: 'star_lamp', pos: [-3.5, 0, -3.5], rotY: 0, color: '#FFD23F' },
+    { id: 'party_star2', assetId: 'star_lamp', pos: [3.5, 0, -3.5], rotY: 0, color: '#48CAE4' },
+    { id: 'party_lamp1', assetId: 'lamp', pos: [-3.5, 0, 3.0], rotY: 0, color: '#FF6B9D' },
+    { id: 'party_lamp2', assetId: 'lamp', pos: [3.5, 0, 3.0], rotY: 0, color: '#9B6BFF' },
+    { id: 'party_plant', assetId: 'plant', pos: [-3.5, 0, -1.5], rotY: 0, color: '#4CD97B' }
+  ]
+};
+
 export const STARTER_PARKOUR: ParkourData = {
   schemaVersion: 1,
   title: 'Gökkuşağı Bulut Parkuru',

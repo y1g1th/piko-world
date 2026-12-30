@@ -3,6 +3,7 @@ import type { ParkourBlock, ParkourBlockType, ParkourData } from '../../../share
 import { LAVA_PARKOUR, STARTER_PARKOUR } from '../data/presets';
 
 const STORAGE_KEY = 'piko_world_parkour_v1';
+const BEST_STORAGE_KEY = 'piko_world_parkour_best_v1';
 export const PARKOUR_ORIGIN = new THREE.Vector3(0, 48, 0);
 
 interface RuntimeBlock {
@@ -15,9 +16,12 @@ interface RuntimeBlock {
 }
 
 export class ParkourSystem {
+  public static readonly MAX_BLOCKS = 120;
   public readonly group = new THREE.Group();
   public data: ParkourData;
   private runtimeBlocks: RuntimeBlock[] = [];
+  private undoStack: ParkourBlock[][] = [];
+  public bestTimes: Partial<Record<'rainbow' | 'lava', number>> = {};
 
   // Play state
   public spawnPos = new THREE.Vector3(0, 49.4, 0);
@@ -41,6 +45,7 @@ export class ParkourSystem {
 
   constructor() {
     this.data = this.load();
+    this.bestTimes = this.loadBestTimes();
 
     this.gridHelper = new THREE.GridHelper(64, 32, '#ffd23f', '#ffffff');
     this.gridHelper.position.set(PARKOUR_ORIGIN.x, PARKOUR_ORIGIN.y + 0.05, PARKOUR_ORIGIN.z - 22);
@@ -109,7 +114,68 @@ export class ParkourSystem {
     }
   }
 
+  private loadBestTimes(): Partial<Record<'rainbow' | 'lava', number>> {
+    try {
+      const raw = localStorage.getItem(BEST_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const out: Partial<Record<'rainbow' | 'lava', number>> = {};
+        if (typeof parsed?.rainbow === 'number' && Number.isFinite(parsed.rainbow) && parsed.rainbow > 0) {
+          out.rainbow = parsed.rainbow;
+        }
+        if (typeof parsed?.lava === 'number' && Number.isFinite(parsed.lava) && parsed.lava > 0) {
+          out.lava = parsed.lava;
+        }
+        return out;
+      }
+    } catch {
+      // ignore
+    }
+    return {};
+  }
+
+  public get currentBestSec(): number | null {
+    return this.bestTimes[this.activeTheme] ?? null;
+  }
+
+  public recordFinishTime(timeSec: number): { isNewRecord: boolean; bestSec: number } {
+    const prev = this.bestTimes[this.activeTheme];
+    const isNewRecord = prev === undefined || timeSec < prev;
+    if (isNewRecord) {
+      this.bestTimes[this.activeTheme] = Number(timeSec.toFixed(2));
+      try {
+        localStorage.setItem(BEST_STORAGE_KEY, JSON.stringify(this.bestTimes));
+      } catch {
+        // ignore
+      }
+    }
+    return { isNewRecord, bestSec: this.bestTimes[this.activeTheme] ?? timeSec };
+  }
+
+  public get blockCount(): number {
+    return this.data.blocks.length;
+  }
+
+  public get canUndo(): boolean {
+    return this.undoStack.length > 0;
+  }
+
+  private pushUndo() {
+    this.undoStack.push(structuredClone(this.data.blocks));
+    if (this.undoStack.length > 25) this.undoStack.shift();
+  }
+
+  public undo(): boolean {
+    const prev = this.undoStack.pop();
+    if (!prev) return false;
+    this.data.blocks = prev;
+    this.save();
+    this.rebuildCourse();
+    return true;
+  }
+
   public resetToStarter() {
+    this.pushUndo();
     this.activeTheme = 'rainbow';
     this.lavaFloor.visible = false;
     this.data = structuredClone(STARTER_PARKOUR);
@@ -118,6 +184,7 @@ export class ParkourSystem {
   }
 
   public loadLavaPreset() {
+    this.pushUndo();
     this.activeTheme = 'lava';
     this.lavaFloor.visible = true;
     this.data = structuredClone(LAVA_PARKOUR);
@@ -135,6 +202,7 @@ export class ParkourSystem {
       const json = decodeURIComponent(escape(atob(code.trim())));
       const parsed = JSON.parse(json) as ParkourData;
       if (parsed && parsed.schemaVersion === 1 && Array.isArray(parsed.blocks) && parsed.blocks.length > 0 && parsed.blocks.length <= 120) {
+        this.pushUndo();
         this.data = parsed;
         this.save();
         this.rebuildCourse();
@@ -188,7 +256,7 @@ export class ParkourSystem {
     }
   }
 
-  public handleBuildClick(raycaster: THREE.Raycaster, forceDelete: boolean): 'placed' | 'deleted' | 'none' {
+  public handleBuildClick(raycaster: THREE.Raycaster, forceDelete: boolean): 'placed' | 'deleted' | 'limit' | 'none' {
     if (forceDelete || this.deleteMode) {
       const targets = this.runtimeBlocks.map((b) => b.mesh);
       const hits = raycaster.intersectObjects(targets, true);
@@ -198,6 +266,7 @@ export class ParkourSystem {
           obj = obj.parent;
         }
         if (obj?.userData.parkourBlockId && this.data.blocks.length > 1) {
+          this.pushUndo();
           const id = obj.userData.parkourBlockId as string;
           this.data.blocks = this.data.blocks.filter((b) => b.id !== id);
           this.save();
@@ -209,7 +278,9 @@ export class ParkourSystem {
     }
 
     const hits = raycaster.intersectObject(this.buildPlane);
-    if (hits.length > 0 && this.data.blocks.length < 120) {
+    if (hits.length > 0) {
+      if (this.data.blocks.length >= ParkourSystem.MAX_BLOCKS) return 'limit';
+      this.pushUndo();
       const p = hits[0].point;
       const gx = Math.round((p.x - PARKOUR_ORIGIN.x) / 2) * 2;
       const gz = Math.round((p.z - PARKOUR_ORIGIN.z) / 2) * 2;

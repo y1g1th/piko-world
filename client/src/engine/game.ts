@@ -11,6 +11,7 @@ import {
   type GameMode,
   type HeldItemId,
   type PetConfig,
+  type PetTrickId,
   type RpRoleId,
   type TeleportPlaceId,
   type VehicleId,
@@ -39,8 +40,12 @@ import {
 import {
   AI_DIRECTOR_CHALLENGES,
   AVATAR_AGE_CATALOG,
+  BACK_CATALOG,
+  CLOTHING_SWATCHES,
+  HAT_CATALOG,
   RP_ROLE_CATALOG,
   RP_STORY_SCENARIOS,
+  SKIN_SWATCHES,
   VEHICLE_CATALOG,
   type RpStoryScenario,
   type StoryTrigger
@@ -122,7 +127,11 @@ export interface GameStateSnapshot {
   avatar: AvatarConfig;
   pet: PetConfig;
   vehicle: VehicleId;
+  turboActive: boolean;
+  turboReady: boolean;
   villaStyle: VillaStyleId;
+  houseItemCount: number;
+  houseCanUndo: boolean;
   heldItem: HeldItemId;
   flashlightOn: boolean;
   timePreset: TimePreset;
@@ -143,8 +152,11 @@ export interface GameStateSnapshot {
   online: boolean;
   playerCount: number;
   parkourTime: number;
+  parkourBestTime: number | null;
   parkourFinished: boolean;
   parkourTheme: 'rainbow' | 'lava';
+  parkourBlockCount: number;
+  parkourCanUndo: boolean;
   photoMode: boolean;
   buildY: number;
   unlockedIds: string[];
@@ -185,6 +197,11 @@ export class PikoGame {
   public playerPet: PetCompanion;
   public playerVehicle = new VehicleMesh(true);
   public currentVehicle: VehicleId = 'none';
+  public turboUntil = 0;
+  public turboCooldownUntil = 0;
+  private turboFlameTimer = 0;
+  private lastTurboPhase: 'ready' | 'active' | 'cooldown' = 'ready';
+  private lastPetStarFindAt = 0;
   public speedBoostUntil = 0;
   public jumpBoostUntil = 0;
   private nearestStation: { id: string; icon: string; label: string; kind: 'town' | 'villa' } | null = null;
@@ -404,7 +421,7 @@ export class PikoGame {
 
     const vehicle = new VehicleMesh();
     const vId = (cfg.vehicle || 'none') as VehicleId;
-    vehicle.setVehicle(vId);
+    vehicle.setVehicle(vId, cfg.vehicleColor || null);
     vehicle.root.position.set(data.x, data.y, data.z);
     this.scene.add(vehicle.root);
 
@@ -447,7 +464,9 @@ export class PikoGame {
         const vId = (parsed.vehicle || 'none') as VehicleId;
         if (vId !== ent.vehicleId) {
           ent.vehicleId = vId;
-          ent.vehicle.setVehicle(vId);
+          ent.vehicle.setVehicle(vId, parsed.vehicleColor || null);
+        } else {
+          ent.vehicle.setColor(parsed.vehicleColor || null);
         }
       } catch {
         // ignore
@@ -493,10 +512,25 @@ export class PikoGame {
         return;
       }
 
+      if ((e.ctrlKey || e.metaKey) && k === 'KeyZ') {
+        if (this.mode === 'house_edit') {
+          e.preventDefault();
+          this.undoHouse();
+          return;
+        }
+        if (this.mode === 'parkour_build') {
+          e.preventDefault();
+          this.undoParkour();
+          return;
+        }
+      }
+
       if (k === 'Space' && (this.mode === 'plaza' || this.mode === 'parkour_play')) {
         this.triggerJump();
       } else if (k === 'KeyH' && this.currentVehicle !== 'none') {
         this.honkHorn();
+      } else if (k === 'KeyT' && this.currentVehicle !== 'none') {
+        this.triggerTurboBoost();
       } else if (k === 'KeyE' && this.mode === 'plaza') {
         this.interactNearestStation();
       } else if (k === 'KeyF' && (this.mode === 'plaza' || this.mode === 'parkour_play')) {
@@ -530,12 +564,26 @@ export class PikoGame {
           this.raycaster.setFromCamera(this.pointer, this.camera);
           if (this.mode === 'house_edit') {
             const res = this.house.handleClick(this.raycaster, e.shiftKey);
-            if (res === 'placed') sound.placeBlock();
-            if (res === 'deleted') sound.deleteBlock();
+            if (res === 'placed') {
+              sound.placeBlock();
+              this.emitState();
+            } else if (res === 'deleted') {
+              sound.deleteBlock();
+              this.emitState();
+            } else if (res === 'limit') {
+              this.notify('🏠 Maksimum 60 eşya limitine ulaştın!');
+            }
           } else {
             const res = this.parkour.handleBuildClick(this.raycaster, e.shiftKey);
-            if (res === 'placed') sound.placeBlock();
-            if (res === 'deleted') sound.deleteBlock();
+            if (res === 'placed') {
+              sound.placeBlock();
+              this.emitState();
+            } else if (res === 'deleted') {
+              sound.deleteBlock();
+              this.emitState();
+            } else if (res === 'limit') {
+              this.notify('🧱 Maksimum 120 blok limitine ulaştın!');
+            }
           }
           return;
         }
@@ -646,7 +694,7 @@ export class PikoGame {
       this.setMode('plaza');
     }
     this.currentVehicle = v;
-    this.playerVehicle.setVehicle(v);
+    this.playerVehicle.setVehicle(v, this.avatarConfig.vehicleColor || null);
     this.avatarConfig = { ...this.avatarConfig, vehicle: v };
     this.net.sendAvatar(this.avatarConfig);
     if (!silent) {
@@ -655,15 +703,88 @@ export class PikoGame {
       } else {
         const meta = VEHICLE_CATALOG.find((x) => x.id === v);
         sound.horn();
-        this.notify(`${meta?.icon || '🚗'} ${meta?.label || 'Araç'} çağırıldı! Korna için H tuşuna bas!`);
+        this.notify(`${meta?.icon || '🚗'} ${meta?.label || 'Araç'} çağırıldı! Turbo için [T], korna için [H] bas!`);
       }
     }
+    this.emitState();
+  }
+
+  public setVehicleColor(hex: string | null) {
+    const clean = hex || undefined;
+    this.avatarConfig = { ...this.avatarConfig, vehicleColor: clean };
+    this.playerVehicle.setColor(hex || null);
+    this.saveProfile();
+    this.net.sendAvatar(this.avatarConfig);
+    sound.click();
+    if (this.currentVehicle !== 'none') {
+      this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.4, 0)), hex || '#ffd23f', 12);
+    }
+    this.notify(hex ? '🎨 Araç boyası canlı olarak güncellendi!' : '🎨 Araç orijinal rengine döndü!');
+    this.emitState();
+  }
+
+  public triggerTurboBoost() {
+    if (this.mode !== 'plaza' || this.currentVehicle === 'none') return;
+    const now = performance.now();
+    if (now < this.turboCooldownUntil) {
+      const rem = Math.ceil((this.turboCooldownUntil - now) / 1000);
+      this.notify(`🔥 Turbo doluyor (${rem} sn)...`);
+      return;
+    }
+    this.turboUntil = now + 3500;
+    this.turboCooldownUntil = now + 7000;
+    sound.turboBoost();
+    const exhaust = this.playerVehicle
+      .getExhaustLocalOffset()
+      .applyAxisAngle(new THREE.Vector3(0, 1, 0), this.playerRotY)
+      .add(this.playerPos);
+    const burstCol = this.currentVehicle === 'cyber_car' ? '#38bdf8' : '#ff6b00';
+    this.spawnBurst(exhaust, burstCol, 16, this.currentVehicle === 'gold_limo');
+    this.notify('🚀 TURBO BOOST! Tam gaz!');
     this.emitState();
   }
 
   public honkHorn() {
     sound.horn();
     this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.2, 0)), '#ffd23f', 8);
+  }
+
+  public undoHouse() {
+    if (this.house.undo()) {
+      sound.deleteBlock();
+      this.notify('↩️ Son villa değişikliği geri alındı!');
+      this.emitState();
+    }
+  }
+
+  public loadHousePartyPreset() {
+    this.house.loadPartyPreset();
+    sound.victory();
+    this.spawnBurst(HOME_CENTER.clone().add(new THREE.Vector3(0, 2.4, 0)), '#ff5d9e', 28, true);
+    this.notify('🎉 Parti Odası kuruldu! (İstersen ↩️ Geri Al ile geri dönebilirsin)');
+    this.emitState();
+  }
+
+  public resetHouse() {
+    this.house.resetToStarter();
+    sound.placeBlock();
+    this.notify('🏠 Başlangıç evi geri yüklendi!');
+    this.emitState();
+  }
+
+  public undoParkour() {
+    if (this.parkour.undo()) {
+      sound.deleteBlock();
+      this.notify('↩️ Son parkur bloğu geri alındı!');
+      this.emitState();
+    }
+  }
+
+  public resetParkour() {
+    this.parkour.resetToStarter();
+    sound.placeBlock();
+    this.notify('🌈 Hazır Gökkuşağı Parkuru yüklendi!');
+    this.emitState();
   }
 
   public setVillaStyle(style: VillaStyleId) {
@@ -1091,6 +1212,115 @@ export class PikoGame {
     this.teleportToPlace('petpark');
   }
 
+  public getMapPlaceMetrics(): Record<TeleportPlaceId | 'parkour', { distMeters: number; isHere: boolean }> {
+    const coords: Record<TeleportPlaceId | 'parkour', THREE.Vector3> = {
+      square: TOWN_CENTER,
+      house: HOME_CENTER,
+      school: SCHOOL_POS,
+      bank: BANK_POS,
+      hospital: HOSPITAL_POS,
+      police: POLICE_POS,
+      pizza: PIZZA_POS,
+      petpark: PET_PARK_CENTER,
+      parkour: PORTAL_CENTER
+    };
+
+    const inParkour = this.mode === 'parkour_play' || this.mode === 'parkour_build';
+    let activeKey: TeleportPlaceId | 'parkour' | null = null;
+    if (inParkour) {
+      activeKey = 'parkour';
+    } else if (this.mode === 'house_edit' || this.world.houses.isInsideVilla) {
+      activeKey = 'house';
+    } else if (this.world.interiors.activeBuildingId) {
+      const bid = this.world.interiors.activeBuildingId;
+      activeKey = bid === 'market' ? 'bank' : (bid as TeleportPlaceId);
+    }
+
+    const out = {} as Record<TeleportPlaceId | 'parkour', { distMeters: number; isHere: boolean }>;
+    let nearestKey: TeleportPlaceId | 'parkour' | null = null;
+    let nearestDist = Infinity;
+
+    for (const key of Object.keys(coords) as (TeleportPlaceId | 'parkour')[]) {
+      const pos = coords[key];
+      const d = inParkour ? (key === 'parkour' ? 0 : -1) : Math.round(Math.hypot(this.playerPos.x - pos.x, this.playerPos.z - pos.z));
+      out[key] = { distMeters: d, isHere: false };
+      if (!inParkour && d < nearestDist) {
+        nearestDist = d;
+        nearestKey = key;
+      }
+    }
+
+    if (!activeKey && nearestKey && nearestDist <= 16) {
+      activeKey = nearestKey;
+    }
+    if (activeKey && out[activeKey]) {
+      out[activeKey].isHere = true;
+    }
+    return out;
+  }
+
+  public randomizeAvatar() {
+    const pick = <T>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
+    const hairPalette = ['#C8A2FF', '#F472B6', '#5C3D2E', '#1E1E24', '#FFD23F', '#38BDF8', '#FFFFFF'];
+    const unlockedHats = HAT_CATALOG.filter((h) => h.cost === 0 || this.unlockedIds.has(h.id));
+    const unlockedBacks = BACK_CATALOG.filter((b) => b.cost === 0 || this.unlockedIds.has(b.id));
+    const shirt = pick(CLOTHING_SWATCHES);
+    const pantsPool = CLOTHING_SWATCHES.filter((c) => c !== shirt);
+    const pants = pick(pantsPool.length > 0 ? pantsPool : CLOTHING_SWATCHES);
+    const faces: FaceEmotionId[] = ['normal', 'happy', 'star', 'heart'];
+
+    this.updateAvatar({
+      skinColor: pick(SKIN_SWATCHES),
+      shirtColor: shirt,
+      pantsColor: pants,
+      hairColor: pick(hairPalette),
+      hairStyle: Math.random() < 0.55 ? 'space_buns' : 'short',
+      glasses: Math.random() < 0.35,
+      bubblegum: Math.random() < 0.3,
+      hat: pick(unlockedHats).id,
+      back: pick(unlockedBacks).id,
+      faceEmotion: pick(faces),
+      umbrellaMode: false
+    });
+    sound.magicSparkle();
+    this.playerAvatar.playEmote('cheer', 1.6);
+    this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.8, 0)), '#ffd23f', 24, true);
+    this.notify('🎲 Sürpriz kombin hazır!');
+  }
+
+  public commandPetTrick(trick: PetTrickId) {
+    this.playerPet.performTrick(trick);
+    this.needs.apply({ happiness: 6 });
+    const name = this.petConfig.name || 'Petin';
+    const petTop = this.playerPet.root.position.clone().add(new THREE.Vector3(0, 0.9, 0));
+
+    if (trick === 'jump') {
+      sound.jump();
+      this.spawnBurst(petTop, '#4cd97b', 14);
+      this.notify(`🦘 ${name} süper bir zıplayış yaptı!`);
+    } else if (trick === 'spin') {
+      sound.trampoline();
+      this.spawnBurst(petTop, '#ff5d9e', 18, true);
+      this.notify(`🌀 ${name} harika bir takla attı!`);
+    } else if (trick === 'find_star') {
+      const now = performance.now();
+      const cooldownMs = 15000;
+      if (now - this.lastPetStarFindAt >= cooldownMs) {
+        this.lastPetStarFindAt = now;
+        this.addStars(5);
+        sound.star();
+        this.spawnBurst(petTop, '#ffd23f', 22, true);
+        this.notify(`⭐ ${name} gizli bir yıldız buldu! (+5 ⭐)`);
+      } else {
+        const rem = Math.ceil((cooldownMs - (now - this.lastPetStarFindAt)) / 1000);
+        sound.petHappy();
+        this.spawnBurst(petTop, '#fde047', 10);
+        this.notify(`⭐ ${name} etrafı kokladı! (${rem} sn sonra yeni yıldız)`);
+      }
+    }
+    this.emitState();
+  }
+
   public changeBuildHeight(delta: number) {
     this.parkour.updateBuildHeight(this.parkour.buildY + delta);
     this.emitState();
@@ -1339,6 +1569,24 @@ export class PikoGame {
     this.emitState();
   }
 
+  public clearRole() {
+    this.updateAvatar({ roleId: 'none', roleTitle: '' });
+    sound.click();
+    this.notify('🎭 Rol temizlendi — serbest moddasın!');
+  }
+
+  public speakRoleLine(index: number) {
+    const role = RP_ROLE_CATALOG.find((r) => r.id === this.avatarConfig.roleId);
+    if (!role) return;
+    const line = role.quickLines[index];
+    if (!line) return;
+    this.playerAvatar.showChat(line);
+    this.pushChatHistory(this.avatarConfig.name || 'Ben', line);
+    this.needs.apply({ happiness: 5 });
+    sound.chatPop();
+    this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 1.9, 0)), role.badgeColor, 10);
+  }
+
   public startStory(scenarioId: RpStoryScenario['id']) {
     const sc = RP_STORY_SCENARIOS.find((s) => s.id === scenarioId);
     if (!sc) return;
@@ -1445,13 +1693,18 @@ export class PikoGame {
   }
 
   public emitState() {
+    const now = performance.now();
     this.onStateChange?.({
       mode: this.mode,
       stars: this.stars,
       avatar: { ...this.avatarConfig },
       pet: { ...this.petConfig },
       vehicle: this.currentVehicle,
+      turboActive: this.currentVehicle !== 'none' && now < this.turboUntil,
+      turboReady: now >= this.turboCooldownUntil,
       villaStyle: this.world.houses.currentPlayerStyle,
+      houseItemCount: this.house.itemCount,
+      houseCanUndo: this.house.canUndo,
       heldItem: this.avatarConfig.heldItem || 'none',
       flashlightOn: Boolean(this.avatarConfig.flashlightOn),
       timePreset: this.atmosphere.getCurrentPreset(),
@@ -1460,7 +1713,7 @@ export class PikoGame {
       needs: this.needs.getSnapshot(),
       cctvFeed: this.cctvFeed,
       frontDoorLocked: this.world.houses.frontDoorLocked,
-      doorbellRinging: performance.now() < this.world.houses.doorbellRingingUntil,
+      doorbellRinging: now < this.world.houses.doorbellRingingUntil,
       activeStory: this.activeStory ? { ...this.activeStory } : null,
       completedStoryIds: Array.from(this.completedStoryIds),
       activeBuildingName: this.world.interiors.activeBuildingName || this.world.houses.activeFloorLabel,
@@ -1470,8 +1723,11 @@ export class PikoGame {
       online: this.net.connected,
       playerCount: this.net.playerCount,
       parkourTime: this.parkour.elapsedSec,
+      parkourBestTime: this.parkour.currentBestSec,
       parkourFinished: this.parkour.finished,
       parkourTheme: this.parkour.activeTheme,
+      parkourBlockCount: this.parkour.blockCount,
+      parkourCanUndo: this.parkour.canUndo,
       photoMode: this.photoMode,
       buildY: this.parkour.buildY,
       unlockedIds: Array.from(this.unlockedIds),
@@ -1532,6 +1788,9 @@ export class PikoGame {
       let speed = this.mode === 'plaza' && vMeta ? vMeta.speed : 8.6;
       if (this.currentVehicle === 'none' && this.avatarConfig.heldItem === 'skateboard') {
         speed = 13.4;
+      }
+      if (this.currentVehicle !== 'none' && performance.now() < this.turboUntil) {
+        speed *= 1.55;
       }
       if (performance.now() < this.speedBoostUntil) {
         speed *= 1.25;
@@ -1645,11 +1904,16 @@ export class PikoGame {
           this.notify('⭐ Parkur Yıldızı! (+5 ⭐)');
         },
         onFinish: (timeSec) => {
+          const rec = this.parkour.recordFinishTime(timeSec);
           sound.victory();
           this.addStars(25);
           this.playerAvatar.playEmote('cheer', 3.5);
-          this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.2, 0)), '#ff5d9e', 45, true);
-          this.notify(`🏆 Tebrikler! Parkuru ${timeSec.toFixed(1)} sn'de bitirdin! (+25 ⭐)`);
+          this.spawnBurst(this.playerPos.clone().add(new THREE.Vector3(0, 2.2, 0)), '#ff5d9e', rec.isNewRecord ? 56 : 42, true);
+          this.notify(
+            rec.isNewRecord
+              ? `🏆 YENİ REKOR! ${timeSec.toFixed(1)} sn! (+25 ⭐)`
+              : `🏆 Bitti: ${timeSec.toFixed(1)} sn (En İyi: ${rec.bestSec.toFixed(1)} sn) (+25 ⭐)`
+          );
           this.emitState();
         },
         onFall: () => {
@@ -1675,6 +1939,7 @@ export class PikoGame {
     }
 
     const inCar = this.currentVehicle !== 'none' && this.currentVehicle !== 'scooter';
+    const isTurbo = this.currentVehicle !== 'none' && performance.now() < this.turboUntil;
     this.playerAvatar.root.position.copy(this.playerPos);
     this.playerAvatar.root.position.y += this.playerVehicle.getDriverSeatY();
     this.playerAvatar.root.rotation.y = this.playerRotY;
@@ -1682,7 +1947,42 @@ export class PikoGame {
 
     this.playerVehicle.root.position.copy(this.playerPos);
     this.playerVehicle.root.rotation.y = this.playerRotY;
-    this.playerVehicle.update(dt, isMoving);
+    this.playerVehicle.update(dt, isMoving, isTurbo);
+
+    if (isTurbo) {
+      this.turboFlameTimer += dt;
+      if (this.turboFlameTimer >= 0.045) {
+        this.turboFlameTimer = 0;
+        const exhaust = this.playerVehicle
+          .getExhaustLocalOffset()
+          .applyAxisAngle(new THREE.Vector3(0, 1, 0), this.playerRotY)
+          .add(this.playerPos);
+        const flameColors =
+          this.currentVehicle === 'cyber_car'
+            ? ['#38bdf8', '#e879f9']
+            : this.currentVehicle === 'gold_limo'
+              ? ['#ffd23f', '#ff5d9e']
+              : ['#ff5500', '#ffd23f'];
+        for (let i = 0; i < 2; i++) {
+          const mesh = new THREE.Mesh(
+            new THREE.BoxGeometry(0.16, 0.16, 0.16),
+            new THREE.MeshBasicMaterial({ color: flameColors[i % flameColors.length] })
+          );
+          mesh.position.copy(exhaust);
+          mesh.position.x += (Math.random() - 0.5) * 0.35;
+          this.scene.add(mesh);
+          this.particles.push({
+            mesh,
+            vel: new THREE.Vector3(
+              -Math.sin(this.playerRotY) * (4.5 + Math.random() * 2),
+              1.2 + Math.random() * 1.4,
+              -Math.cos(this.playerRotY) * (4.5 + Math.random() * 2)
+            ),
+            life: 0.36
+          });
+        }
+      }
+    }
 
     this.playerPet.update(dt, this.playerPos);
 
@@ -1802,12 +2102,26 @@ export class PikoGame {
     const stId = this.nearestStation ? this.nearestStation.id : '';
     const bName = this.world.interiors.activeBuildingName || this.world.houses.activeFloorLabel;
     const curPreset = this.atmosphere.getCurrentPreset();
-    const bellActive = performance.now() < this.world.houses.doorbellRingingUntil;
-    if (stId !== this.lastStationId || bName !== this.lastBuildingName || curPreset !== this.lastPresetSent || bellActive !== this.lastDoorbellState) {
+    const nowMs = performance.now();
+    const bellActive = nowMs < this.world.houses.doorbellRingingUntil;
+    const turboPhase: 'ready' | 'active' | 'cooldown' =
+      this.currentVehicle !== 'none' && nowMs < this.turboUntil
+        ? 'active'
+        : nowMs < this.turboCooldownUntil
+          ? 'cooldown'
+          : 'ready';
+    if (
+      stId !== this.lastStationId ||
+      bName !== this.lastBuildingName ||
+      curPreset !== this.lastPresetSent ||
+      bellActive !== this.lastDoorbellState ||
+      turboPhase !== this.lastTurboPhase
+    ) {
       this.lastStationId = stId;
       this.lastBuildingName = bName;
       this.lastPresetSent = curPreset;
       this.lastDoorbellState = bellActive;
+      this.lastTurboPhase = turboPhase;
       this.emitState();
     }
 

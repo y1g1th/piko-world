@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { PetConfig, PetSpecies } from '../../../shared/types';
+import type { PetConfig, PetHatId, PetSpecies, PetTrickId } from '../../../shared/types';
+
+const PET_HAT_ANCHORS: Record<PetSpecies, { top: [number, number, number]; eyes: [number, number, number]; scale: number }> = {
+  cat: { top: [0, 0.94, 0.22], eyes: [0, 0.72, 0.44], scale: 1.0 },
+  dog: { top: [0, 0.94, 0.24], eyes: [0, 0.72, 0.46], scale: 1.02 },
+  bunny: { top: [0, 0.96, 0.2], eyes: [0, 0.73, 0.43], scale: 0.95 },
+  dragon: { top: [0, 0.98, 0.24], eyes: [0, 0.75, 0.46], scale: 1.02 }
+};
 
 // Singleton GLB cache so local player + multiplayer friends share Blender-sculpted pet geometry
 let sharedPetsTemplate: THREE.Group | null = null;
@@ -50,6 +57,10 @@ export class PetCompanion {
   private bunnyEarRBaseRotZ = 0;
 
   private halo: THREE.Mesh | null = null;
+  private hatGroup: THREE.Group | null = null;
+  private activeTrick: PetTrickId | null = null;
+  private trickTimer = 0;
+  private trickDuration = 0;
   private animTime = Math.random() * 6;
   private hopBoost = 0;
   private glbReady = false;
@@ -169,6 +180,83 @@ export class PetCompanion {
       this.halo = halo;
       this.visual.add(halo);
     }
+
+    // Cute Pet Mini-Hat (Crown / Pink Bow / Shades)
+    if (this.hatGroup) {
+      this.visual.remove(this.hatGroup);
+      this.hatGroup = null;
+    }
+    const hatId: PetHatId = this.config.hat || 'none';
+    const builtHat = this.buildPetHat(hatId);
+    if (builtHat) {
+      const anchor = PET_HAT_ANCHORS[activeSpecies];
+      const pos = hatId === 'shades' ? anchor.eyes : anchor.top;
+      builtHat.position.set(pos[0], pos[1], pos[2]);
+      builtHat.scale.setScalar(anchor.scale);
+      this.hatGroup = builtHat;
+      this.visual.add(builtHat);
+    }
+  }
+
+  private buildPetHat(hat: PetHatId): THREE.Group | null {
+    if (hat === 'none') return null;
+    const g = new THREE.Group();
+    if (hat === 'crown') {
+      const goldMat = new THREE.MeshStandardMaterial({ color: '#ffd23f', metalness: 0.65, roughness: 0.22 });
+      const gemMat = new THREE.MeshStandardMaterial({ color: '#ff5d9e', emissive: '#ff5d9e', emissiveIntensity: 0.35, roughness: 0.2 });
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.125, 0.09, 14), goldMat);
+      ring.position.y = 0.045;
+      ring.castShadow = true;
+      g.add(ring);
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.12, 6), goldMat);
+        tip.position.set(Math.cos(a) * 0.11, 0.13, Math.sin(a) * 0.11);
+        g.add(tip);
+      }
+      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.036, 0), gemMat);
+      gem.position.set(0, 0.07, 0.135);
+      g.add(gem);
+    } else if (hat === 'bow') {
+      const bowMat = new THREE.MeshStandardMaterial({ color: '#ff5d9e', roughness: 0.35 });
+      const knotMat = new THREE.MeshStandardMaterial({ color: '#ff85b3', roughness: 0.3 });
+      for (const sx of [-1, 1]) {
+        const wing = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), bowMat);
+        wing.scale.set(1.25, 0.82, 0.58);
+        wing.position.set(sx * 0.115, 0.05, 0);
+        wing.rotation.z = sx * -0.22;
+        wing.castShadow = true;
+        g.add(wing);
+      }
+      const knot = new THREE.Mesh(new THREE.SphereGeometry(0.058, 10, 10), knotMat);
+      knot.position.set(0, 0.05, 0.02);
+      g.add(knot);
+    } else if (hat === 'shades') {
+      const lensMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.12, metalness: 0.65 });
+      const frameMat = new THREE.MeshStandardMaterial({ color: '#ffd23f', metalness: 0.7, roughness: 0.25 });
+      for (const sx of [-1, 1]) {
+        const lens = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.082, 0.032), lensMat);
+        lens.position.set(sx * 0.095, 0, 0);
+        g.add(lens);
+        const rim = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.095, 0.022), frameMat);
+        rim.position.set(sx * 0.095, 0, -0.008);
+        g.add(rim);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.024, 0.24), frameMat);
+        arm.position.set(sx * 0.165, 0.015, -0.12);
+        g.add(arm);
+      }
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.024, 0.026), frameMat);
+      bridge.position.set(0, 0.012, 0);
+      g.add(bridge);
+    }
+    return g;
+  }
+
+  public performTrick(trick: PetTrickId) {
+    this.activeTrick = trick;
+    this.trickDuration = trick === 'jump' ? 0.95 : trick === 'spin' ? 1.1 : 1.35;
+    this.trickTimer = this.trickDuration;
+    this.hopBoost = trick === 'jump' ? 0.45 : 0.25;
   }
 
   public celebrateHop() {
@@ -238,14 +326,44 @@ export class PetCompanion {
       this.bunnyEarR.rotation.z = this.bunnyEarRBaseRotZ - earBob;
     }
 
-    // Subtle squash-and-stretch on hop
+    // Subtle squash-and-stretch on hop + playful tricks!
     const baseScale = this.config.stage === 1 ? 0.92 : this.config.stage === 2 ? 1.08 : 1.24;
-    if (this.hopBoost > 0.01) {
+    if (this.activeTrick && this.trickTimer > 0) {
+      this.trickTimer = Math.max(0, this.trickTimer - dt);
+      const p = 1 - this.trickTimer / this.trickDuration;
+      if (this.activeTrick === 'jump') {
+        const arc = Math.sin(p * Math.PI);
+        this.visual.position.y += arc * 1.35;
+        this.visual.rotation.set(Math.sin(p * Math.PI * 2) * 0.25, 0, 0);
+        const st = 1 + arc * 0.22;
+        const sq = 1 / Math.sqrt(st);
+        this.visual.scale.set(baseScale * sq, baseScale * st, baseScale * sq);
+      } else if (this.activeTrick === 'spin') {
+        this.visual.position.y += Math.sin(p * Math.PI) * 0.95;
+        this.visual.rotation.set(Math.sin(p * Math.PI) * Math.PI * 2, p * Math.PI * 4, 0);
+        this.visual.scale.setScalar(baseScale);
+      } else if (this.activeTrick === 'find_star') {
+        if (p < 0.55) {
+          this.visual.rotation.set(0.42, Math.sin(t * 28) * 0.35, 0);
+        } else {
+          const p2 = (p - 0.55) / 0.45;
+          this.visual.position.y += Math.sin(p2 * Math.PI) * 0.9;
+          this.visual.rotation.set(0, p2 * Math.PI * 2, 0);
+        }
+        this.visual.scale.setScalar(baseScale);
+      }
+      if (this.trickTimer <= 0) {
+        this.activeTrick = null;
+        this.visual.rotation.set(0, 0, 0);
+      }
+    } else if (this.hopBoost > 0.01) {
+      this.visual.rotation.set(0, 0, 0);
       const stretch = 1 + this.hopBoost * 0.24;
       const squash = 1 / Math.sqrt(stretch);
       this.visual.scale.set(baseScale * squash, baseScale * stretch, baseScale * squash);
       this.hopBoost = Math.max(0, this.hopBoost - dt * 1.9);
     } else {
+      this.visual.rotation.set(0, 0, 0);
       this.visual.scale.setScalar(baseScale);
     }
 

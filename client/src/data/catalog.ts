@@ -8,6 +8,7 @@ import type {
   HatId,
   HeldItemId,
   ParkourBlockType,
+  PetHatId,
   PetSpecies,
   RpRoleId,
   TeleportPlaceId,
@@ -83,23 +84,50 @@ export const WEATHER_CATALOG: { id: WeatherId; label: string; icon: string }[] =
   { id: 'tornado', label: 'Tornado!', icon: '🌪️' }
 ];
 
-export const RP_ITEM_CATALOG: { id: HeldItemId; label: string; icon: string; actionLabel: string }[] = [
-  { id: 'none', label: 'Boş El', icon: '✋', actionLabel: '' },
-  { id: 'stroller', label: 'Bebek Arabası', icon: '🛒', actionLabel: 'Pusetle Gezdir!' },
-  { id: 'baby', label: 'Kundaklı Bebek', icon: '👶', actionLabel: 'Bebeği Salla!' },
-  { id: 'food_tray', label: 'Fast-Food Tepsi', icon: '🍔', actionLabel: 'Servis Yap & Ye!' },
-  { id: 'wand', label: 'Prenses Asası', icon: '🪄', actionLabel: 'Sihir Yap!' },
-  { id: 'syringe', label: 'Doktor İğnesi', icon: '💉', actionLabel: 'Aşı & İyileştir!' },
-  { id: 'money_bag', label: 'Altın Çuvalı', icon: '💰', actionLabel: 'Altın Saç!' },
-  { id: 'cctv_tablet', label: 'CCTV Tableti', icon: '📹', actionLabel: 'Kameraları Aç!' },
-  { id: 'flashlight', label: 'El Feneri', icon: '🔦', actionLabel: 'Işığı Aç/Kapa' },
-  { id: 'pizza', label: 'Pizza Kutusu', icon: '🍕', actionLabel: 'Dilim Ye & Paylaş' },
-  { id: 'skateboard', label: 'Kaykay', icon: '🛹', actionLabel: '360° Ollie!' },
-  { id: 'guitar', label: 'Gitar', icon: '🎸', actionLabel: 'Müzik Çal!' },
-  { id: 'medkit', label: 'İlk Yardım', icon: '🩺', actionLabel: 'İyileştir!' },
-  { id: 'whistle', label: 'Polis Düdüğü', icon: '🚨', actionLabel: 'Düdük Çal!' },
-  { id: 'icecream', label: 'Dondurma', icon: '🍦', actionLabel: 'Yala & Hızlan!' },
-  { id: 'diamond', label: 'Gizli Elmas', icon: '💎', actionLabel: 'Parıltı Saç!' }
+export type RpItemCategory = 'all' | 'family' | 'job' | 'magic' | 'classic';
+
+export const RP_ITEM_CATEGORIES: { id: RpItemCategory; label: string; icon: string }[] = [
+  { id: 'all', label: 'Tümü', icon: '🎒' },
+  { id: 'family', label: 'Aile', icon: '🍼' },
+  { id: 'job', label: 'Meslek', icon: '🩺' },
+  { id: 'magic', label: 'Sihir', icon: '✨' },
+  { id: 'classic', label: 'Klasik', icon: '🍕' }
+];
+
+export const RP_ITEM_CATALOG: {
+  id: HeldItemId;
+  label: string;
+  icon: string;
+  actionLabel: string;
+  category: Exclude<RpItemCategory, 'all'>;
+}[] = [
+  { id: 'none', label: 'Boş El', icon: '✋', actionLabel: '', category: 'classic' },
+  { id: 'stroller', label: 'Bebek Arabası', icon: '🛒', actionLabel: 'Pusetle Gezdir!', category: 'family' },
+  { id: 'baby', label: 'Kundaklı Bebek', icon: '👶', actionLabel: 'Bebeği Salla!', category: 'family' },
+  { id: 'food_tray', label: 'Fast-Food Tepsi', icon: '🍔', actionLabel: 'Servis Yap & Ye!', category: 'family' },
+  { id: 'wand', label: 'Prenses Asası', icon: '🪄', actionLabel: 'Sihir Yap!', category: 'magic' },
+  { id: 'syringe', label: 'Doktor İğnesi', icon: '💉', actionLabel: 'Aşı & İyileştir!', category: 'job' },
+  { id: 'money_bag', label: 'Altın Çuvalı', icon: '💰', actionLabel: 'Altın Saç!', category: 'magic' },
+  { id: 'cctv_tablet', label: 'CCTV Tableti', icon: '📹', actionLabel: 'Kameraları Aç!', category: 'job' },
+  { id: 'flashlight', label: 'El Feneri', icon: '🔦', actionLabel: 'Işığı Aç/Kapa', category: 'classic' },
+  { id: 'pizza', label: 'Pizza Kutusu', icon: '🍕', actionLabel: 'Dilim Ye & Paylaş', category: 'classic' },
+  { id: 'skateboard', label: 'Kaykay', icon: '🛹', actionLabel: '360° Ollie!', category: 'classic' },
+  { id: 'guitar', label: 'Gitar', icon: '🎸', actionLabel: 'Müzik Çal!', category: 'classic' },
+  { id: 'medkit', label: 'İlk Yardım', icon: '🩺', actionLabel: 'İyileştir!', category: 'job' },
+  { id: 'whistle', label: 'Polis Düdüğü', icon: '🚨', actionLabel: 'Düdük Çal!', category: 'job' },
+  { id: 'icecream', label: 'Dondurma', icon: '🍦', actionLabel: 'Yala & Hızlan!', category: 'family' },
+  { id: 'diamond', label: 'Gizli Elmas', icon: '💎', actionLabel: 'Parıltı Saç!', category: 'magic' }
+];
+
+export const VEHICLE_PAINT_SWATCHES: { hex: string; label: string }[] = [
+  { hex: '#FF4757', label: 'Kırmızı' },
+  { hex: '#3B82F6', label: 'Mavi' },
+  { hex: '#FACC15', label: 'Altın' },
+  { hex: '#FF6B9D', label: 'Pembe' },
+  { hex: '#9B6BFF', label: 'Mor' },
+  { hex: '#10B981', label: 'Zümrüt' },
+  { hex: '#1E293B', label: 'Gece Siyahı' },
+  { hex: '#F8FAFC', label: 'İnci Beyazı' }
 ];
 
 export const VEHICLE_CATALOG: { id: VehicleId; label: string; icon: string; speed: number; cost: number; color: string }[] = [
@@ -128,6 +156,7 @@ export interface RpRolePreset {
   heldItem: HeldItemId;
   vehicle: VehicleId;
   recommendedPlace: TeleportPlaceId;
+  quickLines: [string, string, string];
 }
 
 export const RP_ROLE_CATALOG: RpRolePreset[] = [
@@ -142,7 +171,8 @@ export const RP_ROLE_CATALOG: RpRolePreset[] = [
     outfit: { shirtColor: '#FF6B9D', pantsColor: '#FFFFFF', hairColor: '#FFD23F', hairStyle: 'space_buns', hat: 'crown', back: 'wings', glasses: false, bubblegum: false },
     heldItem: 'wand',
     vehicle: 'gold_limo',
-    recommendedPlace: 'house'
+    recommendedPlace: 'house',
+    quickLines: ['👑 Herkese ışıltılı ve mutlu günler!', '🪄 Sihirli dilek zamanı, ne dilersin?', '✨ Sarayımda çay partisi başlıyor!']
   },
   {
     id: 'evil_princess',
@@ -155,7 +185,8 @@ export const RP_ROLE_CATALOG: RpRolePreset[] = [
     outfit: { shirtColor: '#1E1B2E', pantsColor: '#C084FC', hairColor: '#C8A2FF', hairStyle: 'space_buns', hat: 'jester_ears', back: 'bat_wings', glasses: true, bubblegum: true },
     heldItem: 'wand',
     vehicle: 'monster_truck',
-    recommendedPlace: 'house'
+    recommendedPlace: 'house',
+    quickLines: ['😈 Bu kasabanın kurallarını ben yazarım!', '🦇 Sürpriz şaka zamanı, hazır olun!', '💜 Kromi evime izinsiz girilmez!']
   },
   {
     id: 'rich_family',
@@ -168,7 +199,8 @@ export const RP_ROLE_CATALOG: RpRolePreset[] = [
     outfit: { shirtColor: '#FFFFFF', pantsColor: '#FFD23F', hairColor: '#5C3D2E', hairStyle: 'space_buns', hat: 'crown', back: 'none', glasses: true, bubblegum: false },
     heldItem: 'money_bag',
     vehicle: 'gold_limo',
-    recommendedPlace: 'house'
+    recommendedPlace: 'house',
+    quickLines: ['💎 Altın VIP Limuzinimiz hazır mı?', '💰 Herkese benden dondurma ve donut!', '👑 Altın Malikânemize hoş geldiniz!']
   },
   {
     id: 'mom',
@@ -181,7 +213,8 @@ export const RP_ROLE_CATALOG: RpRolePreset[] = [
     outfit: { shirtColor: '#FF6B9D', pantsColor: '#FFFFFF', hairColor: '#5C3D2E', hairStyle: 'space_buns', hat: 'none', back: 'none', glasses: false, bubblegum: false },
     heldItem: 'stroller',
     vehicle: 'suv',
-    recommendedPlace: 'hospital'
+    recommendedPlace: 'hospital',
+    quickLines: ['🍼 Minik bebeğim uyudu, sessiz olalım!', '🛒 Haydi parkta pusetle gezelim!', '❤️ Ailem için mis gibi yemek hazırladım!']
   },
   {
     id: 'dad',
@@ -194,7 +227,8 @@ export const RP_ROLE_CATALOG: RpRolePreset[] = [
     outfit: { shirtColor: '#4D96FF', pantsColor: '#1E1B2E', hairColor: '#5C3D2E', hairStyle: 'short', hat: 'cap', back: 'none', glasses: true, bubblegum: false },
     heldItem: 'baby',
     vehicle: 'suv',
-    recommendedPlace: 'house'
+    recommendedPlace: 'house',
+    quickLines: ['🚙 Herkes SUV’ye binsin, pikniğe gidiyoruz!', '👶 Babacım geldi, kim oyun oynamak ister?', '🍕 Akşama herkese sıcak pizza ısmarlıyorum!']
   },
   {
     id: 'naughty_student',
@@ -207,7 +241,8 @@ export const RP_ROLE_CATALOG: RpRolePreset[] = [
     outfit: { shirtColor: '#FF8C42', pantsColor: '#1E1B2E', hairColor: '#5C3D2E', hairStyle: 'short', hat: 'reversed_cap', back: 'backpack', glasses: false, bubblegum: true },
     heldItem: 'skateboard',
     vehicle: 'scooter',
-    recommendedPlace: 'school'
+    recommendedPlace: 'school',
+    quickLines: ['😜 Teneffüs zili ne zaman çalacak ya?!', '🛹 Kaykayla okul bahçesinde rekor kıracağım!', '🤡 Şşşt, küçük bir şaka hazırladım!']
   },
   {
     id: 'teacher',
@@ -220,7 +255,8 @@ export const RP_ROLE_CATALOG: RpRolePreset[] = [
     outfit: { shirtColor: '#4CD97B', pantsColor: '#1E1B2E', hairColor: '#5C3D2E', hairStyle: 'space_buns', hat: 'none', back: 'none', glasses: true, bubblegum: false },
     heldItem: 'whistle',
     vehicle: 'suv',
-    recommendedPlace: 'school'
+    recommendedPlace: 'school',
+    quickLines: ['👩‍🏫 Günaydın sınıf, herkes yerine geçsin!', '📚 Akıllı tahtada harika bir dersimiz var!', '🌟 Bugün çok usluydunuz, herkese yıldız!']
   },
   {
     id: 'police',
@@ -233,7 +269,8 @@ export const RP_ROLE_CATALOG: RpRolePreset[] = [
     outfit: { shirtColor: '#4D96FF', pantsColor: '#1E1B2E', hairColor: '#1E1E24', hairStyle: 'short', hat: 'cap', back: 'none', glasses: true, bubblegum: false },
     heldItem: 'cctv_tablet',
     vehicle: 'police',
-    recommendedPlace: 'police'
+    recommendedPlace: 'police',
+    quickLines: ['🚓 Dur! PikoHaven Polis kontrolü!', '📹 Canlı kameralardan her yeri izliyorum!', '🚨 Merak etmeyin, kasabamız güvende!']
   },
   {
     id: 'thief',
@@ -246,7 +283,8 @@ export const RP_ROLE_CATALOG: RpRolePreset[] = [
     outfit: { shirtColor: '#1E1B2E', pantsColor: '#312A48', hairColor: '#1E1E24', hairStyle: 'short', hat: 'reversed_cap', back: 'backpack', glasses: true, bubblegum: false },
     heldItem: 'money_bag',
     vehicle: 'scooter',
-    recommendedPlace: 'bank'
+    recommendedPlace: 'bank',
+    quickLines: ['🥷 Şşşt! Güvenlik kameralarına görünmeyeyim!', '💰 Gizli kitaplığın yerini buldum galiba!', '💨 Beni asla yakalayamazsınız!']
   },
   {
     id: 'doctor_nurse',
@@ -259,7 +297,8 @@ export const RP_ROLE_CATALOG: RpRolePreset[] = [
     outfit: { shirtColor: '#FFFFFF', pantsColor: '#4D96FF', hairColor: '#5C3D2E', hairStyle: 'space_buns', hat: 'none', back: 'none', glasses: true, bubblegum: false },
     heldItem: 'syringe',
     vehicle: 'suv',
-    recommendedPlace: 'hospital'
+    recommendedPlace: 'hospital',
+    quickLines: ['🩺 Merhaba! Hemen muayene edelim!', '💉 Hiç acımayacak, süper enerji aşısı!', '💚 Harikasın, turp gibi sağlıklısın!']
   },
   {
     id: 'baker_grocer',
@@ -272,7 +311,8 @@ export const RP_ROLE_CATALOG: RpRolePreset[] = [
     outfit: { shirtColor: '#FF8C42', pantsColor: '#FFFFFF', hairColor: '#5C3D2E', hairStyle: 'short', hat: 'cap', back: 'none', glasses: false, bubblegum: false },
     heldItem: 'food_tray',
     vehicle: 'scooter',
-    recommendedPlace: 'bank'
+    recommendedPlace: 'bank',
+    quickLines: ['🍩 Fırından taze pembe donutlar çıktı!', '🛒 Mini Marketimize hoş geldiniz!', '🍔 Sıcak burger menünüz hemen hazır!']
   }
 ];
 
@@ -482,6 +522,13 @@ export const PET_CATALOG: PetCatalogItem[] = [
   { id: 'dog', label: 'Köpek', icon: '🐶', cost: 0, defaultColor: '#E0A362' },
   { id: 'bunny', label: 'Tavşan', icon: '🐰', cost: 0, defaultColor: '#FFF0F5' },
   { id: 'dragon', label: 'Ejderha', icon: '🐉', cost: 0, defaultColor: '#7C3AED' }
+];
+
+export const PET_HAT_CATALOG: CatalogItem<PetHatId>[] = [
+  { id: 'none', label: 'Yok', icon: '➖', cost: 0 },
+  { id: 'crown', label: 'Mini Taç', icon: '👑', cost: 0 },
+  { id: 'bow', label: 'Pembe Fiyonk', icon: '🎀', cost: 0 },
+  { id: 'shades', label: 'Gözlük', icon: '🕶️', cost: 0 }
 ];
 
 export const FURNITURE_CATALOG: CatalogItem<FurnitureId>[] = [

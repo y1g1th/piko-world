@@ -10,12 +10,16 @@ import {
   PARKOUR_BLOCK_CATALOG,
   PET_CATALOG,
   PET_COLOR_SWATCHES,
+  PET_HAT_CATALOG,
   RP_ITEM_CATALOG,
+  RP_ITEM_CATEGORIES,
   RP_ROLE_CATALOG,
   RP_STORY_SCENARIOS,
   SKIN_SWATCHES,
   VEHICLE_CATALOG,
-  WEATHER_CATALOG
+  VEHICLE_PAINT_SWATCHES,
+  WEATHER_CATALOG,
+  type RpItemCategory
 } from '../data/catalog';
 import {
   SAFE_CHAT_PHRASES,
@@ -26,6 +30,8 @@ import {
   type FurnitureId,
   type HeldItemId,
   type ParkourBlockType,
+  type PetHatId,
+  type PetTrickId,
   type RpRoleId,
   type TeleportPlaceId,
   type VehicleId,
@@ -44,7 +50,13 @@ export class HudController {
 
   private chatOpen = false;
   private modal: ActiveModal = 'none';
+  private lastModal: ActiveModal = 'none';
+  private lastChatOpen = false;
+  private seenChatCount = 0;
+
   private phoneTab: 'roles' | 'stories' | 'apps' = 'roles';
+  private bagCategory: RpItemCategory = 'all';
+  private wardrobeTab: 'style' | 'face' | 'gear' = 'style';
   private aiChallengeIdx = 0;
   private toastMsg = '';
   private toastTimer = 0;
@@ -59,25 +71,95 @@ export class HudController {
   private blockDelete = false;
 
   private timerInterval: number;
+  private mapTickCounter = 0;
+
+  private onKeyDown = (e: KeyboardEvent) => {
+    if (this.state?.cctvFeed) return;
+    if (e.code === 'Escape') {
+      if (this.modal !== 'none') {
+        this.modal = 'none';
+        sound.click();
+        this.render();
+      } else if (this.chatOpen) {
+        this.chatOpen = false;
+        sound.click();
+        this.render();
+      } else if (this.state?.photoMode) {
+        this.game.setPhotoMode(false);
+      } else if (this.state?.mode === 'house_edit') {
+        this.game.setMode('plaza');
+      }
+      return;
+    }
+
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (this.state?.photoMode) return;
+
+    const map: Record<string, ActiveModal> = {
+      KeyP: 'phone',
+      KeyB: 'bag',
+      KeyV: 'vehicles',
+      KeyM: 'map'
+    };
+    if (map[e.code]) {
+      this.chatOpen = false;
+      this.modal = this.modal === map[e.code] ? 'none' : map[e.code];
+      sound.click();
+      this.render();
+    } else if (e.code === 'KeyC') {
+      this.modal = 'none';
+      this.chatOpen = !this.chatOpen;
+      if (this.chatOpen && this.state) {
+        this.seenChatCount = this.state.chatHistory.length;
+      }
+      sound.click();
+      this.render();
+    }
+  };
 
   constructor(root: HTMLElement, game: PikoGame) {
     this.root = root;
     this.game = game;
+
+    window.addEventListener('keydown', this.onKeyDown);
 
     this.timerInterval = window.setInterval(() => {
       if (this.state?.mode === 'parkour_play' && !this.state.parkourFinished) {
         const el = document.getElementById('parkour-timer-val');
         if (el) el.textContent = `${this.game.parkour.elapsedSec.toFixed(1)} sn`;
       }
+      this.mapTickCounter = (this.mapTickCounter + 1) % 5;
+      if (this.modal === 'map' && this.mapTickCounter === 0) {
+        this.patchMapDistances();
+      }
     }, 100);
   }
 
   public destroy() {
     window.clearInterval(this.timerInterval);
+    window.removeEventListener('keydown', this.onKeyDown);
+  }
+
+  private patchMapDistances() {
+    const metrics = this.game.getMapPlaceMetrics();
+    this.root.querySelectorAll<HTMLElement>('[data-place-dist]').forEach((badge) => {
+      const pid = badge.dataset.placeDist as TeleportPlaceId | 'parkour';
+      const m = metrics[pid];
+      if (!m) return;
+      badge.textContent = m.isHere ? '📍 Buradasın' : m.distMeters < 0 ? '☁️ Kasaba' : `📏 ${m.distMeters} m`;
+      const card = badge.closest('.option-card');
+      if (card) {
+        card.classList.toggle('map-here', m.isHere);
+      }
+    });
   }
 
   public updateState(snap: GameStateSnapshot) {
     this.state = snap;
+    if (this.chatOpen) {
+      this.seenChatCount = snap.chatHistory.length;
+    }
     // Do not wipe DOM while the user is actively typing in an input/textarea
     const active = document.activeElement as HTMLElement | null;
     if (active && this.root.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
@@ -119,7 +201,20 @@ export class HudController {
     if (!this.state) return;
     const s = this.state;
 
+    // Preserve scroll positions and only animate modal/chat when newly opened!
+    const prevModalScroll = this.root.querySelector('.modal-body, .modal-card')?.scrollTop ?? 0;
+    const prevChatScroll = this.root.querySelector('.side-panel-body, .side-panel')?.scrollTop ?? 0;
+    const prevSideScroll = this.root.querySelector('.brookhaven-sidebar')?.scrollTop ?? 0;
+    const animateModal = this.modal !== 'none' && this.modal !== this.lastModal;
+    const animateChat = this.chatOpen && !this.lastChatOpen;
+    this.lastModal = this.modal;
+    this.lastChatOpen = this.chatOpen;
+
     const activeItemMeta = RP_ITEM_CATALOG.find((x) => x.id === s.heldItem);
+    const activeVehicleMeta = VEHICLE_CATALOG.find((x) => x.id === s.vehicle);
+    const activeRoleMeta = RP_ROLE_CATALOG.find((r) => r.id === s.avatar.roleId);
+    const activeStoryMeta = s.activeStory ? RP_STORY_SCENARIOS.find((x) => x.id === s.activeStory!.scenarioId) : null;
+    const unreadChat = this.chatOpen ? 0 : Math.max(0, s.chatHistory.length - this.seenChatCount);
 
     // Live CCTV Security Camera Tablet Overlay!
     if (s.cctvFeed) {
@@ -163,12 +258,47 @@ export class HudController {
           <button class="btn-toy btn-orange" style="padding:7px 11px;font-size:13px" data-emote="heart">❤️ Kalp</button>
           <button class="btn-toy btn-blue" style="padding:7px 11px;font-size:13px" id="btn-flip-photo-cam">🔄 Kamera</button>
           <button class="btn-toy btn-green" style="padding:7px 14px;font-size:14px" id="btn-snap-photo">📸 Fotoğraf Çek!</button>
-          <button class="btn-toy btn-white" style="padding:7px 12px;font-size:13px" id="btn-exit-photo">✕ Çık</button>
+          <button class="btn-toy btn-white" style="padding:7px 12px;font-size:13px" id="btn-exit-photo">✕ Çık (ESC)</button>
         </div>
       `;
       this.bindEvents();
       return;
     }
+
+    const phoneBadge = s.doorbellRinging
+      ? `<span class="bh-dot alert"></span>`
+      : activeStoryMeta && s.activeStory && !s.activeStory.completed
+        ? `<span class="bh-badge purple">${s.activeStory.stepIndex}/${activeStoryMeta.steps.length}</span>`
+        : '';
+
+    const bagBadge =
+      s.heldItem !== 'none' && activeItemMeta ? `<span class="bh-badge">${activeItemMeta.icon}</span>` : '';
+
+    const vehBadge =
+      s.vehicle !== 'none' && activeVehicleMeta ? `<span class="bh-badge">${activeVehicleMeta.icon}</span>` : '';
+
+    const mapBadge = s.activeBuildingName ? `<span class="bh-dot ok"></span>` : '';
+
+    const houseBadge = s.frontDoorLocked
+      ? `<span class="bh-badge">🔒</span>`
+      : s.mode === 'house_edit'
+        ? `<span class="bh-badge gold">${s.houseItemCount}</span>`
+        : '';
+
+    const parkourBadge =
+      s.mode === 'parkour_play' || s.mode === 'parkour_build'
+        ? `<span class="bh-badge">${s.parkourTheme === 'lava' ? '🌋' : '🌈'}</span>`
+        : '';
+
+    const avatarBadge = s.avatar.umbrellaMode
+      ? `<span class="bh-badge">🌂</span>`
+      : activeRoleMeta
+        ? `<span class="bh-badge" style="background:${activeRoleMeta.badgeColor}">${activeRoleMeta.icon}</span>`
+        : '';
+
+    const petBadge = `<span class="bh-badge ${s.pet.stage === 3 ? 'gold' : ''}">S${s.pet.stage}</span>`;
+
+    const chatBadge = unreadChat > 0 ? `<span class="bh-badge purple">${unreadChat}</span>` : '';
 
     this.root.innerHTML = `
       <div class="top-bar">
@@ -176,9 +306,9 @@ export class HudController {
           <div class="pill-card brand-badge">🏙️ PikoHaven RP</div>
           <div class="pill-card">
             <span class="status-dot ${s.online ? '' : 'offline'}"></span>
-            <span>${s.online ? `Canlı Kasaba (${s.playerCount})` : 'Keşif Modu'}</span>
+            <span>${s.online ? `Canlı (${s.playerCount})` : 'Keşif Modu'}</span>
           </div>
-          ${s.activeBuildingName ? `<div class="pill-card interior-pill">${s.activeBuildingName}</div>` : ''}
+          ${s.activeBuildingName ? `<div class="pill-card interior-pill" title="${this.escapeHtml(s.activeBuildingName)}">${s.activeBuildingName}</div>` : ''}
         </div>
         <div class="top-right">
           <div class="pill-card time-pill" title="Hava Durumu">
@@ -193,7 +323,7 @@ export class HudController {
             <button class="time-btn ${s.autoCycle ? 'active' : ''}" id="btn-time-auto" title="Otomatik Döngü">⏯️</button>
           </div>
           <div class="pill-card star-pill">⭐ <span id="star-count">${s.stars}</span></div>
-          <button class="btn-toy btn-white" id="btn-mute" style="padding:7px 12px;font-size:14px">${sound.muted ? '🔇' : '🔊'}</button>
+          <button class="btn-toy btn-white" id="btn-mute" style="padding:6px 11px;font-size:14px">${sound.muted ? '🔇' : '🔊'}</button>
         </div>
       </div>
 
@@ -214,46 +344,46 @@ export class HudController {
 
       <!-- Brookhaven + PK XD Minimalist Right-Side Icon Sidebar -->
       <div class="brookhaven-sidebar">
-        <button class="bh-icon-btn ${this.modal === 'phone' ? 'active' : ''}" id="nav-phone" title="PikoPhone & AI Direktör">
-          <span class="bh-ic">📱</span><span class="bh-lbl">Telefon</span>
+        <button class="bh-icon-btn ${this.modal === 'phone' ? 'active' : s.activeStory && !s.activeStory.completed ? 'has-state' : ''}" id="nav-phone" title="PikoPhone & Roller (P)">
+          <span class="bh-ic">📱</span><span class="bh-lbl">Telefon</span>${phoneBadge}
         </button>
-        <button class="bh-icon-btn ${this.modal === 'bag' || s.heldItem !== 'none' ? 'active' : ''}" id="nav-bag" title="RP Eşya Çantası">
-          <span class="bh-ic">🎒</span><span class="bh-lbl">Çanta</span>
+        <button class="bh-icon-btn ${this.modal === 'bag' ? 'active' : s.heldItem !== 'none' ? 'has-state' : ''}" id="nav-bag" title="RP Eşya Çantası (B)">
+          <span class="bh-ic">🎒</span><span class="bh-lbl">Çanta</span>${bagBadge}
         </button>
-        <button class="bh-icon-btn ${this.modal === 'vehicles' || s.vehicle !== 'none' ? 'active' : ''}" id="nav-vehicles" title="Araçlar">
-          <span class="bh-ic">🚗</span><span class="bh-lbl">Araçlar</span>
+        <button class="bh-icon-btn ${this.modal === 'vehicles' ? 'active' : s.vehicle !== 'none' ? 'has-state' : ''}" id="nav-vehicles" title="Garaj & Araçlar (V)">
+          <span class="bh-ic">🚗</span><span class="bh-lbl">Araçlar</span>${vehBadge}
         </button>
-        <button class="bh-icon-btn ${this.modal === 'map' ? 'active' : ''}" id="nav-map" title="Kasaba Haritası">
-          <span class="bh-ic">📍</span><span class="bh-lbl">Harita</span>
+        <button class="bh-icon-btn ${this.modal === 'map' ? 'active' : s.activeBuildingName ? 'has-state' : ''}" id="nav-map" title="Kasaba Haritası (M)">
+          <span class="bh-ic">📍</span><span class="bh-lbl">Harita</span>${mapBadge}
         </button>
-        <button class="bh-icon-btn ${s.mode === 'house_edit' ? 'active' : ''}" id="nav-house" title="Villam">
-          <span class="bh-ic">🏠</span><span class="bh-lbl">Villam</span>
+        <button class="bh-icon-btn ${s.mode === 'house_edit' ? 'active' : s.frontDoorLocked ? 'has-state' : ''}" id="nav-house" title="Villam Tasarımcısı">
+          <span class="bh-ic">🏠</span><span class="bh-lbl">Villam</span>${houseBadge}
         </button>
-        <button class="bh-icon-btn ${s.mode === 'parkour_play' || s.mode === 'parkour_build' ? 'active' : ''}" id="nav-parkour" title="Parkur & UGC">
-          <span class="bh-ic">🌈</span><span class="bh-lbl">Parkur</span>
+        <button class="bh-icon-btn ${s.mode === 'parkour_play' || s.mode === 'parkour_build' ? 'active' : ''}" id="nav-parkour" title="Gökyüzü Parkuru & UGC">
+          <span class="bh-ic">🌈</span><span class="bh-lbl">Parkur</span>${parkourBadge}
         </button>
-        <button class="bh-icon-btn ${this.modal === 'wardrobe' ? 'active' : ''}" id="nav-wardrobe" title="Avatar">
-          <span class="bh-ic">👕</span><span class="bh-lbl">Avatar</span>
+        <button class="bh-icon-btn ${this.modal === 'wardrobe' ? 'active' : s.avatar.umbrellaMode || activeRoleMeta ? 'has-state' : ''}" id="nav-wardrobe" title="Avatar Dolabı">
+          <span class="bh-ic">👕</span><span class="bh-lbl">Avatar</span>${avatarBadge}
         </button>
-        <button class="bh-icon-btn ${this.modal === 'pet' ? 'active' : ''}" id="nav-pet" title="Evcil Hayvan">
-          <span class="bh-ic">🐾</span><span class="bh-lbl">Pet</span>
+        <button class="bh-icon-btn ${this.modal === 'pet' ? 'active' : ''}" id="nav-pet" title="Evcil Hayvanım">
+          <span class="bh-ic">🐾</span><span class="bh-lbl">Pet</span>${petBadge}
         </button>
-        <button class="bh-icon-btn ${this.chatOpen ? 'active' : ''}" id="nav-chat" title="Güvenli Sohbet">
-          <span class="bh-ic">💬</span><span class="bh-lbl">Sohbet</span>
+        <button class="bh-icon-btn ${this.chatOpen ? 'active' : unreadChat > 0 ? 'has-state' : ''}" id="nav-chat" title="Güvenli Sohbet & İfade (C)">
+          <span class="bh-ic">💬</span><span class="bh-lbl">Sohbet</span>${chatBadge}
         </button>
       </div>
 
       ${s.mode === 'house_edit' ? this.renderHouseBar(s) : ''}
       ${s.mode === 'parkour_build' ? this.renderParkourBuildBar(s) : ''}
-      ${this.chatOpen ? this.renderSafeChatPanel(s) : ''}
-      ${this.modal !== 'none' ? this.renderModal(s) : ''}
+      ${this.chatOpen ? this.renderSafeChatPanel(s, animateChat) : ''}
+      ${this.modal !== 'none' ? this.renderModal(s, animateModal) : ''}
 
       ${
         s.mode !== 'house_edit' && s.mode !== 'parkour_build'
           ? `<div class="controls-hint">
               ${
                 s.vehicle !== 'none'
-                  ? '<b>WASD:</b> Sür • <b>H:</b> Korna'
+                  ? '<b>WASD:</b> Sür • <b>T:</b> Turbo • <b>H:</b> Korna'
                   : '<b>WASD:</b> Yürü • <b>Boşluk:</b> Zıpla • <b>E:</b> Etkileşim • <b>F:</b> Eşya'
               }
             </div>`
@@ -273,7 +403,8 @@ export class HudController {
         s.mode === 'plaza' && s.vehicle !== 'none'
           ? `
         <div class="driving-dock">
-          <span>${VEHICLE_CATALOG.find((v) => v.id === s.vehicle)?.icon || '🚗'} ${VEHICLE_CATALOG.find((v) => v.id === s.vehicle)?.label || 'Araç'}</span>
+          <span>${activeVehicleMeta?.icon || '🚗'} ${activeVehicleMeta?.label || 'Araç'}</span>
+          <button class="btn-toy ${s.turboActive ? 'btn-purple active' : s.turboReady ? 'btn-orange' : 'btn-white'}" style="padding:6px 12px;font-size:13px;${!s.turboActive && !s.turboReady ? 'opacity:0.65' : ''}" id="btn-turbo">${s.turboActive ? '🔥 TURBO!' : s.turboReady ? '🚀 Turbo (T)' : '⏳ Doluyor...'}</button>
           <button class="btn-toy btn-yellow" style="padding:6px 12px;font-size:13px" id="btn-horn">📯 Korna (H)</button>
           <button class="btn-toy btn-pink" style="padding:6px 12px;font-size:13px" id="btn-exit-car">🚶 İn</button>
         </div>`
@@ -304,6 +435,14 @@ export class HudController {
           : ''
       }
     `;
+
+    // Restore scroll positions cleanly before binding events
+    const modalEl = this.root.querySelector('.modal-body, .modal-card');
+    if (modalEl && !animateModal) modalEl.scrollTop = prevModalScroll;
+    const chatEl = this.root.querySelector('.side-panel-body, .side-panel');
+    if (chatEl && !animateChat) chatEl.scrollTop = prevChatScroll;
+    const sideEl = this.root.querySelector('.brookhaven-sidebar');
+    if (sideEl) sideEl.scrollTop = prevSideScroll;
 
     this.bindEvents();
   }
@@ -364,6 +503,7 @@ export class HudController {
         <div class="mode-chip" style="flex-wrap:wrap;justify-content:center">
           <span>${s.parkourTheme === 'lava' ? '🌋 Galakxy Lav Parkuru' : '🌈 Gökyüzü Parkuru'}</span>
           <span>⏱️ <b id="parkour-timer-val">${s.parkourTime.toFixed(1)} sn</b></span>
+          <span>🏆 En İyi: <b>${s.parkourBestTime !== null ? `${s.parkourBestTime.toFixed(1)} sn` : '--'}</b></span>
           <button class="btn-toy btn-orange" style="padding:5px 11px;font-size:12.5px" id="btn-switch-lava">${s.parkourTheme === 'lava' ? '🌈 Bulut' : '🌋 Lav Parkuru'}</button>
           <button class="btn-toy btn-yellow" style="padding:5px 11px;font-size:12.5px" id="btn-toggle-build">🧱 İnşa Et</button>
           <button class="btn-toy btn-white" style="padding:5px 10px;font-size:12.5px" id="btn-restart-run">🔄 Baştan</button>
@@ -374,7 +514,7 @@ export class HudController {
     if (s.mode === 'parkour_build') {
       return `
         <div class="mode-chip" style="flex-wrap:wrap;justify-content:center">
-          <span>🧱 Parkur Atölyesi (${s.buildY}m)</span>
+          <span>🧱 Parkur Atölyesi (${s.buildY}m • <b style="${s.parkourBlockCount >= 110 ? 'color:#ff5d9e' : ''}">${s.parkourBlockCount}/120</b>)</span>
           <button class="btn-toy btn-green" style="padding:5px 12px;font-size:12.5px" id="btn-toggle-play">▶️ Oyna & Test Et</button>
           <button class="btn-toy btn-blue" style="padding:5px 11px;font-size:12.5px" id="btn-share-parkour">🔗 Paylaş</button>
           <button class="btn-toy btn-pink" style="padding:5px 11px;font-size:12.5px" id="btn-exit-parkour">🏙️ Kasabaya Dön</button>
@@ -385,6 +525,7 @@ export class HudController {
       return `
         <div class="mode-chip" style="flex-wrap:wrap;justify-content:center;gap:8px">
           <span>🏠 Lüks Villa Tasarımcısı</span>
+          <span>🛋️ <b style="${s.houseItemCount >= 55 ? 'color:#ff5d9e' : ''}">${s.houseItemCount}/60</b></span>
           ${VILLA_STYLE_CATALOG.map(
             (v) => `<button class="btn-toy ${s.villaStyle === v.id ? 'btn-blue active' : 'btn-white'}" style="padding:5px 11px;font-size:12.5px" data-villa-style="${v.id}">${v.icon} ${v.label}</button>`
           ).join('')}
@@ -410,19 +551,21 @@ export class HudController {
 
     return `
       <div class="editor-bar">
-        <div class="editor-row">${items}</div>
+        <div class="editor-row editor-catalog-row">${items}</div>
         <div class="editor-row">
           ${swatches}
           <button class="catalog-chip" id="btn-house-rotate">🔄 Döndür (R)</button>
-          <button class="catalog-chip ${this.houseDelete ? 'selected' : ''}" id="btn-house-delete">🗑️ Sil Modu</button>
-          <button class="catalog-chip" id="btn-house-reset">✨ Başlangıç Evi</button>
+          <button class="catalog-chip" id="btn-house-undo" ${s.houseCanUndo ? '' : 'disabled style="opacity:0.45;cursor:not-allowed"'}>↩️ Geri Al</button>
+          <button class="catalog-chip ${this.houseDelete ? 'selected' : ''}" id="btn-house-delete">🗑️ Sil</button>
+          <button class="catalog-chip" id="btn-house-party">🎉 Parti Odası</button>
+          <button class="catalog-chip" id="btn-house-reset">✨ Temizle</button>
         </div>
-        <div class="editor-mini-hint">Sol Tık: Eşya Koy • Shift+Tık: Sil • R: Döndür • Sağ Tık: Kamera</div>
+        <div class="editor-mini-hint">Sol Tık: Eşya Koy • Shift+Tık: Sil • R: Döndür • Ctrl+Z: Geri Al • Sağ Tık: Kamera</div>
       </div>
     `;
   }
 
-  private renderParkourBuildBar(_s: GameStateSnapshot): string {
+  private renderParkourBuildBar(s: GameStateSnapshot): string {
     const blocks = PARKOUR_BLOCK_CATALOG.map((b) => {
       const sel = !this.blockDelete && this.blockType === b.id;
       return `<button class="catalog-chip ${sel ? 'selected' : ''}" data-block="${b.id}" data-defcolor="${b.defaultColor}">
@@ -436,20 +579,21 @@ export class HudController {
 
     return `
       <div class="editor-bar">
-        <div class="editor-row">${blocks}</div>
+        <div class="editor-row editor-catalog-row">${blocks}</div>
         <div class="editor-row">
           ${swatches}
           <button class="catalog-chip" id="btn-height-up">⬆️ Yukarı (E)</button>
           <button class="catalog-chip" id="btn-height-down">⬇️ Aşağı (Q)</button>
-          <button class="catalog-chip ${this.blockDelete ? 'selected' : ''}" id="btn-block-delete">🗑️ Sil Modu</button>
+          <button class="catalog-chip" id="btn-parkour-undo" ${s.parkourCanUndo ? '' : 'disabled style="opacity:0.45;cursor:not-allowed"'}>↩️ Geri Al</button>
+          <button class="catalog-chip ${this.blockDelete ? 'selected' : ''}" id="btn-block-delete">🗑️ Sil</button>
           <button class="catalog-chip" id="btn-parkour-reset">✨ Hazır Parkur</button>
         </div>
-        <div class="editor-mini-hint">Sol Tık: Blok Koy • Shift+Tık: Sil • Q/E: Yükseklik • Sağ Tık: Kamera</div>
+        <div class="editor-mini-hint">Sol Tık: Blok Koy • Shift+Tık: Sil • Q/E: Yükseklik • Ctrl+Z: Geri Al • Sağ Tık: Kamera</div>
       </div>
     `;
   }
 
-  private renderSafeChatPanel(s: GameStateSnapshot): string {
+  private renderSafeChatPanel(s: GameStateSnapshot, animate: boolean): string {
     const emotes: { id: EmoteType; icon: string; label: string }[] = [
       { id: 'wave', icon: '👋', label: 'Selam' },
       { id: 'dance', icon: '💃', label: 'Dans' },
@@ -461,126 +605,187 @@ export class HudController {
     const phrases = SAFE_CHAT_PHRASES.filter((p) => p.contexts.includes(s.mode));
 
     return `
-      <div class="side-panel">
-        <div class="panel-header">
+      <div class="side-panel ${animate ? 'animate-pop' : ''}">
+        <div class="side-panel-header">
           <h3 class="panel-title">💬 Güvenli Sohbet & İfade</h3>
-          <button class="close-btn" id="btn-close-chat">✕</button>
+          <button class="close-btn" id="btn-close-chat" title="Kapat (ESC)">✕</button>
         </div>
-        <div class="safety-note">🛡️ Çocuk Güvenli Mod: Sadece pozitif ve güvenli ifadeler paylaşılır!</div>
-        ${
-          s.chatHistory.length > 0
-            ? `<div class="chat-history-box">
-                ${s.chatHistory
-                  .map(
-                    (m) =>
-                      `<div class="chat-history-item"><b>${this.escapeHtml(m.sender)}:</b> ${this.escapeHtml(m.text)}</div>`
-                  )
-                  .join('')}
-              </div>`
-            : ''
-        }
-        <div class="emote-grid">
-          ${emotes
-            .map(
-              (e) => `<button class="emote-tile" data-emote="${e.id}"><span>${e.icon}</span><span>${e.label}</span></button>`
-            )
-            .join('')}
-        </div>
-        <div class="phrase-list">
-          ${phrases
-            .map(
-              (p) => `<button class="phrase-btn" data-phrase="${p.id}"><span>${p.emoji}</span><span>${p.text}</span></button>`
-            )
-            .join('')}
+        <div class="side-panel-body">
+          <div class="safety-note">🛡️ Çocuk Güvenli Mod: Sadece pozitif ve güvenli ifadeler paylaşılır!</div>
+          ${
+            s.chatHistory.length > 0
+              ? `<div class="chat-history-box">
+                  ${s.chatHistory
+                    .map(
+                      (m) =>
+                        `<div class="chat-history-item"><b>${this.escapeHtml(m.sender)}:</b> ${this.escapeHtml(m.text)}</div>`
+                    )
+                    .join('')}
+                </div>`
+              : ''
+          }
+          <div class="emote-grid">
+            ${emotes
+              .map(
+                (e) => `<button class="emote-tile" data-emote="${e.id}"><span>${e.icon}</span><span>${e.label}</span></button>`
+              )
+              .join('')}
+          </div>
+          <div class="face-strip-label">😊 Yüz İfadesi (1 Tık)</div>
+          <div class="face-strip">
+            ${FACE_EMOTION_CATALOG.map(
+              (f) => `<button class="face-chip ${(s.avatar.faceEmotion || 'normal') === f.id ? 'active' : ''}" data-face-emotion="${f.id}" title="${f.label}">${f.icon}</button>`
+            ).join('')}
+          </div>
+          <div class="phrase-list">
+            ${phrases
+              .map(
+                (p) => `<button class="phrase-btn" data-phrase="${p.id}"><span>${p.emoji}</span><span>${p.text}</span></button>`
+              )
+              .join('')}
+          </div>
         </div>
       </div>
     `;
   }
 
-  private renderModal(s: GameStateSnapshot): string {
+  private renderModal(s: GameStateSnapshot, animate: boolean): string {
+    const popCls = animate ? 'animate-pop' : '';
+
     if (this.modal === 'phone') {
       const normIdx = this.aiChallengeIdx % AI_DIRECTOR_CHALLENGES.length;
       const ch = AI_DIRECTOR_CHALLENGES[normIdx];
       const claimed = s.claimedAiIndices.includes(normIdx);
+      const activeRole = s.avatar.roleId && s.avatar.roleId !== 'none'
+        ? RP_ROLE_CATALOG.find((r) => r.id === s.avatar.roleId) || null
+        : null;
+
       return `
         <div class="modal-backdrop" id="modal-backdrop">
-          <div class="modal-card" style="width:520px">
-            <div class="panel-header">
+          <div class="modal-card ${popCls}" style="width:520px">
+            <div class="modal-header">
               <h3 class="panel-title">📱 PikoPhone — RP, Hikayeler & Güvenlik</h3>
-              <button class="close-btn" id="btn-close-modal">✕</button>
+              <button class="close-btn" id="btn-close-modal" title="Kapat (ESC)">✕</button>
             </div>
-            <div class="phone-tabs">
-              <button class="phone-tab ${this.phoneTab === 'roles' ? 'active' : ''}" data-phone-tab="roles">🎭 Roller (11)</button>
-              <button class="phone-tab ${this.phoneTab === 'stories' ? 'active' : ''}" data-phone-tab="stories">🎬 Hikayeler (6)</button>
-              <button class="phone-tab ${this.phoneTab === 'apps' ? 'active' : ''}" data-phone-tab="apps">📹 CCTV & AI</button>
+            <div class="modal-tabs-bar">
+              <div class="phone-tabs">
+                <button class="phone-tab ${this.phoneTab === 'roles' ? 'active' : ''}" data-phone-tab="roles">🎭 Roller (11)</button>
+                <button class="phone-tab ${this.phoneTab === 'stories' ? 'active' : ''}" data-phone-tab="stories">🎬 Hikayeler (6)</button>
+                <button class="phone-tab ${this.phoneTab === 'apps' ? 'active' : ''}" data-phone-tab="apps">📹 CCTV & AI</button>
+              </div>
             </div>
-
-            ${
-              this.phoneTab === 'roles'
-                ? `<label class="section-label">Tek Tıkla Rol Seç (Kostüm + Boyut + Yüz + Eşya!)</label>
-                   <div class="option-grid">
-                     ${RP_ROLE_CATALOG.map(
-                       (r) => `<button class="option-card ${s.avatar.roleId === r.id ? 'selected' : ''}" data-role="${r.id}">
-                         <span class="icon">${r.icon}</span>${r.label}
-                       </button>`
-                     ).join('')}
-                   </div>`
-                : this.phoneTab === 'stories'
-                  ? `<label class="section-label">Kübra Nisa Tarzı Canlı Görevli RP Hikayeleri</label>
-                     <div class="story-list">
-                       ${RP_STORY_SCENARIOS.map((sc) => {
-                         const done = s.completedStoryIds.includes(sc.id);
-                         const active = s.activeStory?.scenarioId === sc.id;
-                         return `<button class="story-card-btn ${active ? 'selected' : ''}" data-start-story="${sc.id}">
-                           <div style="font-size:24px">${sc.icon}</div>
-                           <div style="flex:1;text-align:left">
-                             <div style="font-weight:800;font-size:14px">${sc.title} ${done ? '✅' : `(+${sc.rewardStars} ⭐)`}</div>
-                             <div style="font-size:12px;color:#64748b">${sc.summary}</div>
-                           </div>
-                         </button>`;
-                       }).join('')}
-                     </div>`
-                  : `<div class="ai-director-box">
-                       <div style="font-weight:800;font-size:14.5px;margin-bottom:4px">🤖 AI Günümü Yönetiyor: ${ch.title}</div>
-                       <div style="font-size:12.5px;line-height:1.4;margin-bottom:8px">"${ch.quote}"</div>
-                       <div class="editor-row" style="justify-content:flex-start">
-                         <button class="btn-toy btn-purple" style="padding:6px 12px;font-size:12.5px" id="btn-apply-ai">${claimed ? '✅ Ödül Alındı • Giy' : `✨ Uygula (+${ch.reward} ⭐)`}</button>
-                         <button class="btn-toy btn-white" style="padding:6px 11px;font-size:12.5px" id="btn-next-ai">🎲 Yeni Görev</button>
+            <div class="modal-body">
+              ${
+                this.phoneTab === 'roles'
+                  ? `${
+                      activeRole
+                        ? `<div class="active-role-box" style="border-color:${activeRole.badgeColor}">
+                            <div class="active-role-head">
+                              <span><b>${activeRole.icon} Aktif Rol: ${activeRole.label}</b></span>
+                              <button class="btn-toy btn-pink" style="padding:4px 10px;font-size:11.5px" id="btn-clear-role">✕ Rolü Temizle</button>
+                            </div>
+                            <div class="phrase-list">
+                              ${activeRole.quickLines
+                                .map(
+                                  (line, idx) =>
+                                    `<button class="phrase-btn" data-role-line="${idx}">${this.escapeHtml(line)}</button>`
+                                )
+                                .join('')}
+                            </div>
+                          </div>`
+                        : ''
+                    }
+                    <label class="section-label">Tek Tıkla Rol Seç (Kostüm + Boyut + Yüz + Eşya!)</label>
+                    <div class="option-grid">
+                      ${RP_ROLE_CATALOG.map(
+                        (r) => `<button class="option-card ${s.avatar.roleId === r.id ? 'selected' : ''}" data-role="${r.id}" title="${this.escapeHtml(r.tagline)}" style="border-top:3px solid ${r.badgeColor}">
+                          <span class="icon">${r.icon}</span>${r.label}
+                        </button>`
+                      ).join('')}
+                    </div>`
+                  : this.phoneTab === 'stories'
+                    ? `<label class="section-label">Kübra Nisa Tarzı Canlı Görevli RP Hikayeleri</label>
+                       <div class="story-list">
+                         ${RP_STORY_SCENARIOS.map((sc) => {
+                           const done = s.completedStoryIds.includes(sc.id);
+                           const active = s.activeStory?.scenarioId === sc.id;
+                           return `<button class="story-card-btn ${active ? 'selected' : ''}" data-start-story="${sc.id}">
+                             <div style="font-size:24px">${sc.icon}</div>
+                             <div style="flex:1;text-align:left">
+                               <div style="font-weight:800;font-size:14px">${sc.title} ${done ? '✅' : `(+${sc.rewardStars} ⭐)`}</div>
+                               <div style="font-size:12px;color:#64748b">${sc.summary}</div>
+                             </div>
+                           </button>`;
+                         }).join('')}
+                       </div>`
+                    : `<div class="ai-director-box">
+                         <div style="font-weight:800;font-size:14.5px;margin-bottom:4px">🤖 AI Günümü Yönetiyor: ${ch.title}</div>
+                         <div style="font-size:12.5px;line-height:1.4;margin-bottom:8px">"${ch.quote}"</div>
+                         <div class="editor-row" style="justify-content:flex-start">
+                           <button class="btn-toy btn-purple" style="padding:6px 12px;font-size:12.5px" id="btn-apply-ai">${claimed ? '✅ Ödül Alındı • Giy' : `✨ Uygula (+${ch.reward} ⭐)`}</button>
+                           <button class="btn-toy btn-white" style="padding:6px 11px;font-size:12.5px" id="btn-next-ai">🎲 Yeni Görev</button>
+                         </div>
                        </div>
-                     </div>
-                     <label class="section-label">Ev Güvenlik & Hızlı Uygulamalar</label>
-                     <div class="option-grid">
-                       <button class="option-card" id="app-open-cctv"><span class="icon">📹</span>Canlı CCTV</button>
-                       <button class="option-card ${s.frontDoorLocked ? 'selected' : ''}" id="app-door-lock"><span class="icon">${s.frontDoorLocked ? '🔒' : '🔓'}</span>${s.frontDoorLocked ? 'Kapı Kilitli' : 'Kapıyı Kilitle'}</button>
-                       <button class="option-card" id="app-gold-house"><span class="icon">👑</span>Altın Malikâne</button>
-                       <button class="option-card" id="app-galakxy-house"><span class="icon">💜</span>Kromi Evi (2K)</button>
-                       <button class="option-card" id="app-photo-mode"><span class="icon">📸</span>Fotoğraf & Poz</button>
-                       <button class="option-card" id="app-lava-parkour"><span class="icon">🌋</span>Lav Parkuru</button>
-                       <button class="option-card ${s.avatar.umbrellaMode ? 'selected' : ''}" id="app-umbrella"><span class="icon">🌂</span>${s.avatar.umbrellaMode ? 'Normal Ol' : 'Şemsiye Ol!'}</button>
-                       <button class="option-card" id="app-gold-limo"><span class="icon">👑</span>Altın Limuzin</button>
-                       <button class="option-card" id="app-monster"><span class="icon">🚚</span>Canavar Kamyon</button>
-                     </div>`
-            }
+                       <label class="section-label">Ev Güvenliği & Villalar</label>
+                       <div class="option-grid">
+                         <button class="option-card" id="app-open-cctv"><span class="icon">📹</span>Canlı CCTV</button>
+                         <button class="option-card ${s.frontDoorLocked ? 'selected' : ''}" id="app-door-lock"><span class="icon">${s.frontDoorLocked ? '🔒' : '🔓'}</span>${s.frontDoorLocked ? 'Kapı Kilitli' : 'Kapıyı Kilitle'}</button>
+                         <button class="option-card ${s.villaStyle === 'gold' ? 'selected' : ''}" id="app-gold-house"><span class="icon">👑</span>Altın Malikâne</button>
+                         <button class="option-card ${s.villaStyle === 'galakxy' ? 'selected' : ''}" id="app-galakxy-house"><span class="icon">💜</span>Kromi Evi (2K)</button>
+                         <button class="option-card" id="app-photo-mode"><span class="icon">📸</span>Fotoğraf & Poz</button>
+                         <button class="option-card" id="app-lava-parkour"><span class="icon">🌋</span>Lav Parkuru</button>
+                         <button class="option-card ${s.avatar.umbrellaMode ? 'selected' : ''}" id="app-umbrella"><span class="icon">🌂</span>${s.avatar.umbrellaMode ? 'Normal Ol' : 'Şemsiye Ol!'}</button>
+                         <button class="option-card" id="app-gold-limo"><span class="icon">👑</span>Altın Limuzin</button>
+                         <button class="option-card" id="app-monster"><span class="icon">🚚</span>Canavar Kamyon</button>
+                       </div>`
+              }
+            </div>
           </div>
         </div>
       `;
     }
 
     if (this.modal === 'bag') {
+      const filtered = RP_ITEM_CATALOG.filter(
+        (it) => it.id !== 'none' && (this.bagCategory === 'all' || it.category === this.bagCategory)
+      );
+      const heldMeta = RP_ITEM_CATALOG.find((x) => x.id === s.heldItem);
+
       return `
         <div class="modal-backdrop" id="modal-backdrop">
-          <div class="modal-card">
-            <div class="panel-header">
+          <div class="modal-card ${popCls}" style="width:500px">
+            <div class="modal-header">
               <h3 class="panel-title">🎒 Brookhaven RP Eşya Çantası</h3>
-              <button class="close-btn" id="btn-close-modal">✕</button>
+              <button class="close-btn" id="btn-close-modal" title="Kapat (ESC)">✕</button>
             </div>
-            <label class="section-label">Eline almak istediğin eşyayı seç — [F] tuşuyla kullan! (Hepsi Ücretsiz!)</label>
-            <div class="option-grid">
-              ${RP_ITEM_CATALOG.map(
-                (it) => `<button class="option-card ${s.heldItem === it.id ? 'selected' : ''}" data-rp-item="${it.id}">
-                  <span class="icon">${it.icon}</span>${it.label}
-                </button>`
-              ).join('')}
+            <div class="modal-tabs-bar">
+              <div class="bag-tabs">
+                ${RP_ITEM_CATEGORIES.map(
+                  (c) =>
+                    `<button class="phone-tab ${this.bagCategory === c.id ? 'active' : ''}" data-bag-cat="${c.id}">${c.icon} ${c.label}</button>`
+                ).join('')}
+              </div>
+            </div>
+            <div class="modal-body">
+              ${
+                heldMeta && heldMeta.id !== 'none'
+                  ? `<div class="bag-active-bar">
+                      <span>Elinde: <b>${heldMeta.icon} ${heldMeta.label}</b></span>
+                      <button class="btn-toy btn-pink" style="padding:4px 10px;font-size:12px" data-rp-item="none">✋ Bırak</button>
+                    </div>`
+                  : ''
+              }
+              <label class="section-label">Eşyayı seç — [F] tuşuyla kullan! (Hepsi Ücretsiz!)</label>
+              <div class="option-grid">
+                ${filtered
+                  .map(
+                    (it) => `<button class="option-card ${s.heldItem === it.id ? 'selected' : ''}" data-rp-item="${it.id}">
+                      <span class="icon">${it.icon}</span>${it.label}
+                      ${it.actionLabel ? `<span class="option-sub">${it.actionLabel}</span>` : ''}
+                    </button>`
+                  )
+                  .join('')}
+              </div>
             </div>
           </div>
         </div>
@@ -588,20 +793,32 @@ export class HudController {
     }
 
     if (this.modal === 'vehicles') {
+      const activePaint = (s.avatar.vehicleColor || '').toLowerCase();
       return `
         <div class="modal-backdrop" id="modal-backdrop">
-          <div class="modal-card">
-            <div class="panel-header">
+          <div class="modal-card ${popCls}" style="width:500px">
+            <div class="modal-header">
               <h3 class="panel-title">🚗 Brookhaven Garajı</h3>
-              <button class="close-btn" id="btn-close-modal">✕</button>
+              <button class="close-btn" id="btn-close-modal" title="Kapat (ESC)">✕</button>
             </div>
-            <label class="section-label">Kasabada sürmek için bir araç seç (Ücretsiz!)</label>
-            <div class="option-grid">
-              ${VEHICLE_CATALOG.map(
-                (v) => `<button class="option-card ${s.vehicle === v.id ? 'selected' : ''}" data-vehicle="${v.id}">
-                  <span class="icon">${v.icon}</span>${v.label}
-                </button>`
-              ).join('')}
+            <div class="modal-body">
+              <label class="section-label">🎨 Araç Boyası (Canlı Boya — Modalı Kapatmadan Dene!)</label>
+              <div class="editor-row" style="justify-content:flex-start;margin-bottom:10px">
+                ${VEHICLE_PAINT_SWATCHES.map(
+                  (sw) =>
+                    `<div class="swatch ${activePaint === sw.hex.toLowerCase() ? 'selected' : ''}" style="background:${sw.hex}" data-vehicle-color="${sw.hex}" title="${sw.label}"></div>`
+                ).join('')}
+                <button class="catalog-chip ${!activePaint ? 'selected' : ''}" data-vehicle-color="">↺ Varsayılan</button>
+              </div>
+              <label class="section-label">Kasabada sürmek için bir araç seç (Ücretsiz • [T] ile Turbo!)</label>
+              <div class="option-grid">
+                ${VEHICLE_CATALOG.map(
+                  (v) => `<button class="option-card ${s.vehicle === v.id ? 'selected' : ''}" data-vehicle="${v.id}" style="border-top:3px solid ${v.color}">
+                    <span class="icon">${v.icon}</span>${v.label}
+                    <span class="option-sub">⚡ Hız ${v.speed.toFixed(0)}</span>
+                  </button>`
+                ).join('')}
+              </div>
             </div>
           </div>
         </div>
@@ -609,7 +826,12 @@ export class HudController {
     }
 
     if (this.modal === 'map') {
-      const places = [
+      const metrics = this.game.getMapPlaceMetrics();
+      const activeStoryStepPlace =
+        s.activeStory && !s.activeStory.completed
+          ? RP_STORY_SCENARIOS.find((x) => x.id === s.activeStory!.scenarioId)?.steps[s.activeStory.stepIndex]?.quickPlace
+          : undefined;
+      const places: { id: TeleportPlaceId | 'parkour'; icon: string; label: string; tag: string }[] = [
         { id: 'square', icon: '⛲', label: 'Kasaba Meydanı', tag: 'Müzikli Havuz' },
         { id: 'house', icon: '👑', label: 'Benim Villam', tag: '2K Altın • Gizli Oda!' },
         { id: 'school', icon: '🏫', label: 'Piko Okulu', tag: 'İçine Gir • Ders & Şaka!' },
@@ -622,19 +844,27 @@ export class HudController {
       ];
       return `
         <div class="modal-backdrop" id="modal-backdrop">
-          <div class="modal-card">
-            <div class="panel-header">
+          <div class="modal-card ${popCls}" style="width:500px">
+            <div class="modal-header">
               <h3 class="panel-title">📍 Kasaba Haritası (Hızlı Git)</h3>
-              <button class="close-btn" id="btn-close-modal">✕</button>
+              <button class="close-btn" id="btn-close-modal" title="Kapat (ESC)">✕</button>
             </div>
-            <div class="option-grid">
-              ${places
-                .map(
-                  (p) => `<button class="option-card" data-place="${p.id}">
-                    <span class="icon">${p.icon}</span>${p.label}<br><small style="color:#64748b;font-size:10.5px">${p.tag}</small>
-                  </button>`
-                )
-                .join('')}
+            <div class="modal-body">
+              <div class="option-grid">
+                ${places
+                  .map((p) => {
+                    const m = metrics[p.id];
+                    const isQuest = activeStoryStepPlace === p.id;
+                    const distText = m.isHere ? '📍 Buradasın' : m.distMeters < 0 ? '☁️ Kasaba' : `📏 ${m.distMeters} m`;
+                    return `<button class="option-card ${m.isHere ? 'selected map-here' : ''} ${isQuest ? 'map-quest' : ''}" data-place="${p.id}">
+                      <span class="icon">${p.icon}</span>${p.label}
+                      <span class="option-sub">${p.tag}</span>
+                      <span class="map-dist-badge" data-place-dist="${p.id}">${distText}</span>
+                      ${isQuest ? `<span class="map-quest-badge">🎬 Görev</span>` : ''}
+                    </button>`;
+                  })
+                  .join('')}
+              </div>
             </div>
           </div>
         </div>
@@ -644,83 +874,99 @@ export class HudController {
     if (this.modal === 'wardrobe') {
       return `
         <div class="modal-backdrop" id="modal-backdrop">
-          <div class="modal-card">
-            <div class="panel-header">
+          <div class="modal-card ${popCls}" style="width:500px">
+            <div class="modal-header">
               <h3 class="panel-title">👕 Avatar Dolabı</h3>
-              <button class="close-btn" id="btn-close-modal">✕</button>
+              <div style="display:flex;align-items:center;gap:8px">
+                <span class="modal-star-pill">⭐ ${s.stars}</span>
+                <button class="close-btn" id="btn-close-modal" title="Kapat (ESC)">✕</button>
+              </div>
             </div>
-            <label class="section-label">Oyuncu Adın</label>
-            <input class="text-input" id="input-avatar-name" maxlength="16" value="${this.escapeHtml(s.avatar.name)}" />
-
-            <div class="editor-row" style="justify-content:flex-start;margin-top:10px">
-              <button class="btn-toy btn-purple" style="padding:7px 13px;font-size:13px" id="btn-galakxy-preset">💜 Galakxy Stili (Lila Örgü + Gözlük + Sakız)</button>
+            <div class="modal-tabs-bar">
+              <input class="text-input" id="input-avatar-name" maxlength="16" placeholder="Oyuncu Adın" value="${this.escapeHtml(s.avatar.name)}" />
+              <div class="editor-row" style="justify-content:flex-start;margin:8px 0">
+                <button class="btn-toy btn-purple" style="padding:6px 12px;font-size:12.5px" id="btn-galakxy-preset">💜 Galakxy Stili</button>
+                <button class="btn-toy btn-yellow" style="padding:6px 12px;font-size:12.5px" id="btn-random-outfit">🎲 Sürpriz Kombin</button>
+              </div>
+              <div class="phone-tabs">
+                <button class="phone-tab ${this.wardrobeTab === 'style' ? 'active' : ''}" data-wardrobe-tab="style">🎨 Stil & Renk</button>
+                <button class="phone-tab ${this.wardrobeTab === 'face' ? 'active' : ''}" data-wardrobe-tab="face">😊 Yaş & İfade</button>
+                <button class="phone-tab ${this.wardrobeTab === 'gear' ? 'active' : ''}" data-wardrobe-tab="gear">👑 Şapka & Kanat</button>
+              </div>
             </div>
+            <div class="modal-body">
+              ${
+                this.wardrobeTab === 'style'
+                  ? `<label class="section-label">Saç Modeli</label>
+                     <div class="option-grid" style="grid-template-columns:repeat(2,1fr)">
+                       <button class="option-card ${s.avatar.hairStyle !== 'space_buns' ? 'selected' : ''}" id="btn-hair-short"><span class="icon">🧑</span>Kısa Saç</button>
+                       <button class="option-card ${s.avatar.hairStyle === 'space_buns' ? 'selected' : ''}" id="btn-hair-buns"><span class="icon">👧</span>Örgülü Topuz</button>
+                     </div>
 
-            <label class="section-label">Yaş & Boyut Ölçeği (RP)</label>
-            <div class="option-grid" style="grid-template-columns:repeat(4,1fr)">
-              ${AVATAR_AGE_CATALOG.map(
-                (a) => `<button class="option-card ${(s.avatar.age || 'teen') === a.id ? 'selected' : ''}" data-avatar-age="${a.id}">
-                  <span class="icon">${a.icon}</span>${a.label}
-                </button>`
-              ).join('')}
-            </div>
+                     <label class="section-label">Saç Rengi</label>
+                     <div class="editor-row" style="justify-content:flex-start">
+                       ${['#C8A2FF', '#F472B6', '#5C3D2E', '#1E1E24', '#FFD23F', '#38BDF8', '#FFFFFF'].map((c) => `<div class="swatch ${(s.avatar.hairColor || '').toLowerCase() === c.toLowerCase() ? 'selected' : ''}" style="background:${c}" data-haircolor="${c}"></div>`).join('')}
+                     </div>
 
-            <label class="section-label">Yüz İfadesi (Canlı Tepki)</label>
-            <div class="option-grid" style="grid-template-columns:repeat(4,1fr)">
-              ${FACE_EMOTION_CATALOG.map(
-                (f) => `<button class="option-card ${(s.avatar.faceEmotion || 'normal') === f.id ? 'selected' : ''}" data-face-emotion="${f.id}">
-                  <span class="icon">${f.icon}</span>${f.label}
-                </button>`
-              ).join('')}
-            </div>
+                     <label class="section-label">Ten Rengi</label>
+                     <div class="editor-row" style="justify-content:flex-start">
+                       ${SKIN_SWATCHES.map((c) => `<div class="swatch ${(s.avatar.skinColor || '').toLowerCase() === c.toLowerCase() ? 'selected' : ''}" style="background:${c}" data-skin="${c}"></div>`).join('')}
+                     </div>
 
-            <label class="section-label">Saç Modeli & Gözlük / Sakız</label>
-            <div class="option-grid">
-              <button class="option-card ${s.avatar.hairStyle !== 'space_buns' ? 'selected' : ''}" id="btn-hair-short"><span class="icon">🧑</span>Kısa Saç</button>
-              <button class="option-card ${s.avatar.hairStyle === 'space_buns' ? 'selected' : ''}" id="btn-hair-buns"><span class="icon">👧</span>Örgülü Topuz</button>
-              <button class="option-card ${s.avatar.glasses ? 'selected' : ''}" id="btn-toggle-glasses"><span class="icon">👓</span>Pembe Gözlük</button>
-              <button class="option-card ${s.avatar.bubblegum ? 'selected' : ''}" id="btn-toggle-gum"><span class="icon">🫧</span>Şişen Sakız</button>
-              <button class="option-card ${s.avatar.umbrellaMode ? 'selected' : ''}" id="btn-toggle-umb-w"><span class="icon">🌂</span>Şemsiye Şakası</button>
-            </div>
+                     <label class="section-label">Tişört Rengi</label>
+                     <div class="editor-row" style="justify-content:flex-start">
+                       ${CLOTHING_SWATCHES.map((c) => `<div class="swatch ${(s.avatar.shirtColor || '').toLowerCase() === c.toLowerCase() ? 'selected' : ''}" style="background:${c}" data-shirt="${c}"></div>`).join('')}
+                     </div>
 
-            <label class="section-label">Saç Rengi</label>
-            <div class="editor-row" style="justify-content:flex-start">
-              ${['#C8A2FF', '#F472B6', '#5C3D2E', '#1E1E24', '#FFD23F', '#38BDF8', '#FFFFFF'].map((c) => `<div class="swatch ${(s.avatar.hairColor || '').toLowerCase() === c.toLowerCase() ? 'selected' : ''}" style="background:${c}" data-haircolor="${c}"></div>`).join('')}
-            </div>
+                     <label class="section-label">Pantolon / Etek & Ayakkabı Rengi</label>
+                     <div class="editor-row" style="justify-content:flex-start">
+                       ${CLOTHING_SWATCHES.map((c) => `<div class="swatch ${(s.avatar.pantsColor || '').toLowerCase() === c.toLowerCase() ? 'selected' : ''}" style="background:${c}" data-pants="${c}"></div>`).join('')}
+                     </div>`
+                  : this.wardrobeTab === 'face'
+                    ? `<label class="section-label">Yaş & Boyut Ölçeği (RP)</label>
+                       <div class="option-grid" style="grid-template-columns:repeat(4,1fr)">
+                         ${AVATAR_AGE_CATALOG.map(
+                           (a) => `<button class="option-card ${(s.avatar.age || 'teen') === a.id ? 'selected' : ''}" data-avatar-age="${a.id}">
+                             <span class="icon">${a.icon}</span>${a.label}
+                           </button>`
+                         ).join('')}
+                       </div>
 
-            <label class="section-label">Ten Rengi</label>
-            <div class="editor-row" style="justify-content:flex-start">
-              ${SKIN_SWATCHES.map((c) => `<div class="swatch ${(s.avatar.skinColor || '').toLowerCase() === c.toLowerCase() ? 'selected' : ''}" style="background:${c}" data-skin="${c}"></div>`).join('')}
-            </div>
+                       <label class="section-label">Yüz İfadesi (Canlı Tepki)</label>
+                       <div class="option-grid" style="grid-template-columns:repeat(4,1fr)">
+                         ${FACE_EMOTION_CATALOG.map(
+                           (f) => `<button class="option-card ${(s.avatar.faceEmotion || 'normal') === f.id ? 'selected' : ''}" data-face-emotion="${f.id}">
+                             <span class="icon">${f.icon}</span>${f.label}
+                           </button>`
+                         ).join('')}
+                       </div>
 
-            <label class="section-label">Tişört Rengi</label>
-            <div class="editor-row" style="justify-content:flex-start">
-              ${CLOTHING_SWATCHES.map((c) => `<div class="swatch ${(s.avatar.shirtColor || '').toLowerCase() === c.toLowerCase() ? 'selected' : ''}" style="background:${c}" data-shirt="${c}"></div>`).join('')}
-            </div>
+                       <label class="section-label">Yüz & Şaka Efektleri</label>
+                       <div class="option-grid">
+                         <button class="option-card ${s.avatar.glasses ? 'selected' : ''}" id="btn-toggle-glasses"><span class="icon">👓</span>Pembe Gözlük</button>
+                         <button class="option-card ${s.avatar.bubblegum ? 'selected' : ''}" id="btn-toggle-gum"><span class="icon">🫧</span>Şişen Sakız</button>
+                         <button class="option-card ${s.avatar.umbrellaMode ? 'selected' : ''}" id="btn-toggle-umb-w"><span class="icon">🌂</span>Şemsiye Şakası</button>
+                       </div>`
+                    : `<label class="section-label">Şapka / Aksesuar</label>
+                       <div class="option-grid">
+                         ${HAT_CATALOG.map((h) => {
+                           const unlocked = s.unlockedIds.includes(h.id) || h.cost === 0;
+                           return `<button class="option-card ${s.avatar.hat === h.id ? 'selected' : ''}" data-hat="${h.id}" data-cost="${h.cost}">
+                             <span class="icon">${h.icon}</span>${h.label}${!unlocked ? `<span class="option-sub">${h.cost} ⭐</span>` : ''}
+                           </button>`;
+                         }).join('')}
+                       </div>
 
-            <label class="section-label">Pantolon / Etek & Ayakkabı Rengi</label>
-            <div class="editor-row" style="justify-content:flex-start">
-              ${CLOTHING_SWATCHES.map((c) => `<div class="swatch ${(s.avatar.pantsColor || '').toLowerCase() === c.toLowerCase() ? 'selected' : ''}" style="background:${c}" data-pants="${c}"></div>`).join('')}
-            </div>
-
-            <label class="section-label">Şapka / Aksesuar</label>
-            <div class="option-grid">
-              ${HAT_CATALOG.map((h) => {
-                const unlocked = s.unlockedIds.includes(h.id) || h.cost === 0;
-                return `<button class="option-card ${s.avatar.hat === h.id ? 'selected' : ''}" data-hat="${h.id}" data-cost="${h.cost}">
-                  <span class="icon">${h.icon}</span>${h.label}${!unlocked ? `<br><small>${h.cost} ⭐</small>` : ''}
-                </button>`;
-              }).join('')}
-            </div>
-
-            <label class="section-label">Sırt Aksesuarı</label>
-            <div class="option-grid">
-              ${BACK_CATALOG.map((b) => {
-                const unlocked = s.unlockedIds.includes(b.id) || b.cost === 0;
-                return `<button class="option-card ${s.avatar.back === b.id ? 'selected' : ''}" data-back="${b.id}" data-cost="${b.cost}">
-                  <span class="icon">${b.icon}</span>${b.label}${!unlocked ? `<br><small>${b.cost} ⭐</small>` : ''}
-                </button>`;
-              }).join('')}
+                       <label class="section-label">Sırt Aksesuarı</label>
+                       <div class="option-grid">
+                         ${BACK_CATALOG.map((b) => {
+                           const unlocked = s.unlockedIds.includes(b.id) || b.cost === 0;
+                           return `<button class="option-card ${s.avatar.back === b.id ? 'selected' : ''}" data-back="${b.id}" data-cost="${b.cost}">
+                             <span class="icon">${b.icon}</span>${b.label}${!unlocked ? `<span class="option-sub">${b.cost} ⭐</span>` : ''}
+                           </button>`;
+                         }).join('')}
+                       </div>`
+              }
             </div>
           </div>
         </div>
@@ -729,36 +975,58 @@ export class HudController {
 
     if (this.modal === 'pet') {
       const stageLabel = s.pet.stage === 1 ? 'Bebek (Seviye 1)' : s.pet.stage === 2 ? 'Genç Yoldaş (Seviye 2)' : '✨ Parlak Yıldız (Seviye 3)';
+      const activePetHat: PetHatId = s.pet.hat || 'none';
       return `
         <div class="modal-backdrop" id="modal-backdrop">
-          <div class="modal-card">
-            <div class="panel-header">
+          <div class="modal-card ${popCls}" style="width:490px">
+            <div class="modal-header">
               <h3 class="panel-title">🐾 Evcil Hayvanım</h3>
-              <button class="close-btn" id="btn-close-modal">✕</button>
+              <div style="display:flex;align-items:center;gap:8px">
+                <span class="modal-star-pill">⭐ ${s.stars}</span>
+                <button class="close-btn" id="btn-close-modal" title="Kapat (ESC)">✕</button>
+              </div>
             </div>
-            <label class="section-label">Pet Adı</label>
-            <input class="text-input" id="input-pet-name" maxlength="14" value="${this.escapeHtml(s.pet.name)}" />
+            <div class="modal-body">
+              <label class="section-label">Pet Adı</label>
+              <input class="text-input" id="input-pet-name" maxlength="14" value="${this.escapeHtml(s.pet.name)}" />
 
-            <label class="section-label">Neşe & Evrim: <b>${stageLabel}</b> (${s.pet.joy}/100)</label>
-            <div class="progress-bar"><div class="progress-fill" style="width:${s.pet.joy}%"></div></div>
-            <div class="editor-row" style="justify-content:space-between;margin-bottom:10px">
-              <button class="btn-toy btn-pink" id="btn-pet-care">❤️ Sev & Besle (+5 ⭐)</button>
-              <button class="btn-toy btn-green" id="btn-go-petpark">🌳 Pati Parkına Git</button>
-            </div>
+              <label class="section-label">Neşe & Evrim: <b>${stageLabel}</b> (${s.pet.joy}/100)</label>
+              <div class="progress-bar"><div class="progress-fill" style="width:${s.pet.joy}%"></div></div>
+              <div class="editor-row" style="justify-content:space-between;margin-bottom:8px">
+                <button class="btn-toy btn-pink" style="padding:8px 13px;font-size:13.5px" id="btn-pet-care">❤️ Sev & Besle (+5 ⭐)</button>
+                <button class="btn-toy btn-green" style="padding:8px 13px;font-size:13.5px" id="btn-go-petpark">🌳 Pati Parkına Git</button>
+              </div>
 
-            <label class="section-label">Tür Seçimi</label>
-            <div class="option-grid">
-              ${PET_CATALOG.map((p) => {
-                const unlocked = s.unlockedIds.includes(p.id) || p.cost === 0;
-                return `<button class="option-card ${s.pet.species === p.id ? 'selected' : ''}" data-pet-species="${p.id}" data-cost="${p.cost}">
-                  <span class="icon">${p.icon}</span>${p.label}${!unlocked ? `<br><small>${p.cost} ⭐</small>` : ''}
-                </button>`;
-              }).join('')}
-            </div>
+              <label class="section-label">🎪 Pet Numaraları (Canlı 3D Komut!)</label>
+              <div class="option-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:6px">
+                <button class="option-card" data-pet-trick="jump"><span class="icon">🦘</span>Zıpla!</button>
+                <button class="option-card" data-pet-trick="spin"><span class="icon">🌀</span>Takla / Dön</button>
+                <button class="option-card" data-pet-trick="find_star"><span class="icon">⭐</span>Yıldız Bul!</button>
+              </div>
 
-            <label class="section-label">Tüy / Renk</label>
-            <div class="editor-row" style="justify-content:flex-start">
-              ${PET_COLOR_SWATCHES.map((c) => `<div class="swatch ${(s.pet.color || '').toLowerCase() === c.toLowerCase() ? 'selected' : ''}" style="background:${c}" data-pet-color="${c}"></div>`).join('')}
+              <label class="section-label">👑 Mini Pet Şapkası (Ücretsiz!)</label>
+              <div class="option-grid" style="grid-template-columns:repeat(4,1fr)">
+                ${PET_HAT_CATALOG.map(
+                  (h) => `<button class="option-card ${activePetHat === h.id ? 'selected' : ''}" data-pet-hat="${h.id}">
+                    <span class="icon">${h.icon}</span>${h.label}
+                  </button>`
+                ).join('')}
+              </div>
+
+              <label class="section-label">Tür Seçimi</label>
+              <div class="option-grid" style="grid-template-columns:repeat(4,1fr)">
+                ${PET_CATALOG.map((p) => {
+                  const unlocked = s.unlockedIds.includes(p.id) || p.cost === 0;
+                  return `<button class="option-card ${s.pet.species === p.id ? 'selected' : ''}" data-pet-species="${p.id}" data-cost="${p.cost}">
+                    <span class="icon">${p.icon}</span>${p.label}${!unlocked ? `<span class="option-sub">${p.cost} ⭐</span>` : ''}
+                  </button>`;
+                }).join('')}
+              </div>
+
+              <label class="section-label">Tüy / Renk</label>
+              <div class="editor-row" style="justify-content:flex-start">
+                ${PET_COLOR_SWATCHES.map((c) => `<div class="swatch ${(s.pet.color || '').toLowerCase() === c.toLowerCase() ? 'selected' : ''}" style="background:${c}" data-pet-color="${c}"></div>`).join('')}
+              </div>
             </div>
           </div>
         </div>
@@ -769,20 +1037,22 @@ export class HudController {
       const code = this.game.parkour.exportShareCode();
       return `
         <div class="modal-backdrop" id="modal-backdrop">
-          <div class="modal-card">
-            <div class="panel-header">
+          <div class="modal-card ${popCls}">
+            <div class="modal-header">
               <h3 class="panel-title">🔗 Parkur Paylaş & Yükle</h3>
-              <button class="close-btn" id="btn-close-modal">✕</button>
+              <button class="close-btn" id="btn-close-modal" title="Kapat (ESC)">✕</button>
             </div>
-            <label class="section-label">Senin Parkur Kodun (Arkadaşına kopyala!)</label>
-            <textarea class="text-input" id="share-export-box" rows="3" readonly>${code}</textarea>
-            <div style="margin:8px 0 14px">
-              <button class="btn-toy btn-blue" id="btn-copy-code">📋 Kodu Kopyala</button>
-            </div>
-            <label class="section-label">Arkadaşının Parkur Kodunu Yapıştır</label>
-            <textarea class="text-input" id="share-import-box" rows="3" placeholder="Kodu buraya yapıştır..."></textarea>
-            <div style="margin-top:10px">
-              <button class="btn-toy btn-green" id="btn-import-code">🚀 Parkuru Yükle & Oyna</button>
+            <div class="modal-body">
+              <label class="section-label">Senin Parkur Kodun (Arkadaşına kopyala!)</label>
+              <textarea class="text-input" id="share-export-box" rows="3" readonly>${code}</textarea>
+              <div style="margin:8px 0 14px">
+                <button class="btn-toy btn-blue" id="btn-copy-code">📋 Kodu Kopyala</button>
+              </div>
+              <label class="section-label">Arkadaşının Parkur Kodunu Yapıştır</label>
+              <textarea class="text-input" id="share-import-box" rows="3" placeholder="Kodu buraya yapıştır..."></textarea>
+              <div style="margin-top:10px">
+                <button class="btn-toy btn-green" id="btn-import-code">🚀 Parkuru Yükle & Oyna</button>
+              </div>
             </div>
           </div>
         </div>
@@ -819,12 +1089,20 @@ export class HudController {
     q('btn-doorbell-cam')?.addEventListener('click', () => this.game.setCctvFeed('villa_front'));
     q('btn-stop-story')?.addEventListener('click', () => this.game.stopStory());
 
-    // Phone Tabs, Roles & Stories
+    // Phone Tabs, Roles, Quick-Lines & Stories
     this.root.querySelectorAll('[data-phone-tab]').forEach((el) => {
       el.addEventListener('click', () => {
         this.phoneTab = (el as HTMLElement).dataset.phoneTab as 'roles' | 'stories' | 'apps';
         sound.click();
         this.render();
+      });
+    });
+    q('btn-clear-role')?.addEventListener('click', () => this.game.clearRole());
+    this.root.querySelectorAll('[data-role-line]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const idx = Number((el as HTMLElement).dataset.roleLine || 0);
+        this.modal = 'none';
+        this.game.speakRoleLine(idx);
       });
     });
     this.root.querySelectorAll('[data-role]').forEach((el) => {
@@ -856,7 +1134,26 @@ export class HudController {
       this.game.setVehicle('gold_limo');
     });
 
-    // Avatar Age & Face Emotions
+    // Bag Category Filter Tabs
+    this.root.querySelectorAll('[data-bag-cat]').forEach((el) => {
+      el.addEventListener('click', () => {
+        this.bagCategory = (el as HTMLElement).dataset.bagCat as RpItemCategory;
+        sound.click();
+        this.render();
+      });
+    });
+
+    // Wardrobe Tabs & Randomizer
+    this.root.querySelectorAll('[data-wardrobe-tab]').forEach((el) => {
+      el.addEventListener('click', () => {
+        this.wardrobeTab = (el as HTMLElement).dataset.wardrobeTab as 'style' | 'face' | 'gear';
+        sound.click();
+        this.render();
+      });
+    });
+    q('btn-random-outfit')?.addEventListener('click', () => this.game.randomizeAvatar());
+
+    // Avatar Age & Face Emotions (works in both Wardrobe and Safe Chat!)
     this.root.querySelectorAll('[data-avatar-age]').forEach((el) => {
       el.addEventListener('click', () => this.game.setAvatarAge((el as HTMLElement).dataset.avatarAge as AvatarAgeId));
     });
@@ -906,10 +1203,6 @@ export class HudController {
     q('app-monster')?.addEventListener('click', () => {
       this.modal = 'none';
       this.game.setVehicle('monster_truck');
-    });
-    q('app-cyber')?.addEventListener('click', () => {
-      this.modal = 'none';
-      this.game.setVehicle('cyber_car');
     });
 
     q('btn-galakxy-preset')?.addEventListener('click', () => {
@@ -962,8 +1255,16 @@ export class HudController {
       this.chatOpen = false;
       this.render();
     });
+    q('btn-turbo')?.addEventListener('click', () => this.game.triggerTurboBoost());
     q('btn-horn')?.addEventListener('click', () => this.game.honkHorn());
     q('btn-exit-car')?.addEventListener('click', () => this.game.setVehicle('none'));
+
+    this.root.querySelectorAll('[data-vehicle-color]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const hex = (el as HTMLElement).dataset.vehicleColor || '';
+        this.game.setVehicleColor(hex || null);
+      });
+    });
 
     this.root.querySelectorAll('[data-vehicle]').forEach((el) => {
       el.addEventListener('click', () => {
@@ -1005,6 +1306,9 @@ export class HudController {
     q('nav-chat')?.addEventListener('click', () => {
       this.modal = 'none';
       this.chatOpen = !this.chatOpen;
+      if (this.chatOpen && this.state) {
+        this.seenChatCount = this.state.chatHistory.length;
+      }
       this.render();
     });
 
@@ -1083,16 +1387,14 @@ export class HudController {
       this.game.house.rotatePreview();
       sound.placeBlock();
     });
+    q('btn-house-undo')?.addEventListener('click', () => this.game.undoHouse());
     q('btn-house-delete')?.addEventListener('click', () => {
       this.houseDelete = !this.houseDelete;
       this.game.house.setTool(this.houseAsset, this.houseColor, this.houseDelete);
       this.render();
     });
-    q('btn-house-reset')?.addEventListener('click', () => {
-      this.game.house.resetToStarter();
-      sound.placeBlock();
-      this.showToast('🏠 Başlangıç evi geri yüklendi!');
-    });
+    q('btn-house-party')?.addEventListener('click', () => this.game.loadHousePartyPreset());
+    q('btn-house-reset')?.addEventListener('click', () => this.game.resetHouse());
 
     // Parkour Builder Toolbar
     this.root.querySelectorAll('[data-block]').forEach((el) => {
@@ -1114,16 +1416,13 @@ export class HudController {
     });
     q('btn-height-up')?.addEventListener('click', () => this.game.changeBuildHeight(1));
     q('btn-height-down')?.addEventListener('click', () => this.game.changeBuildHeight(-1));
+    q('btn-parkour-undo')?.addEventListener('click', () => this.game.undoParkour());
     q('btn-block-delete')?.addEventListener('click', () => {
       this.blockDelete = !this.blockDelete;
       this.game.parkour.setTool(this.blockType, this.blockColor, this.blockDelete);
       this.render();
     });
-    q('btn-parkour-reset')?.addEventListener('click', () => {
-      this.game.parkour.resetToStarter();
-      sound.placeBlock();
-      this.showToast('🌈 Hazır Gökkuşağı Parkuru yüklendi!');
-    });
+    q('btn-parkour-reset')?.addEventListener('click', () => this.game.resetParkour());
 
     // Wardrobe Modal
     q('input-avatar-name')?.addEventListener('change', (e) => {
@@ -1165,6 +1464,21 @@ export class HudController {
     q('btn-go-petpark')?.addEventListener('click', () => {
       this.modal = 'none';
       this.game.teleportToPetPark();
+    });
+    this.root.querySelectorAll('[data-pet-trick]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const trick = (el as HTMLElement).dataset.petTrick as PetTrickId;
+        this.modal = 'none';
+        this.render();
+        this.game.commandPetTrick(trick);
+      });
+    });
+    this.root.querySelectorAll('[data-pet-hat]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const hat = (el as HTMLElement).dataset.petHat as PetHatId;
+        this.game.updatePet({ hat });
+        sound.click();
+      });
     });
     this.root.querySelectorAll('[data-pet-species]').forEach((el) => {
       el.addEventListener('click', () => {

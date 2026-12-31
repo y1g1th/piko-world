@@ -899,7 +899,7 @@ export class KartWorld implements AdventureWorld {
         pad.chevrons[c].emissiveIntensity = 0.55 + (Math.sin(wave - c * 1.5) * 0.5 + 0.5) * 1.25;
       }
 
-      if (this.boostCooldown <= 0) {
+      if (this.phase !== 'countdown' && this.boostCooldown <= 0) {
         const dx = playerLocal.x - pad.pos.x;
         const dz = playerLocal.z - pad.pos.z;
         if (dx * dx + dz * dz < 2.8 * 2.8) {
@@ -927,7 +927,7 @@ export class KartWorld implements AdventureWorld {
     }
 
     // 2. Hidden Pizza Sign Gate easter egg behind grandstand
-    if (!this.pizzaFound) {
+    if (this.phase !== 'countdown' && !this.pizzaFound) {
       const pdx = playerLocal.x - this.pizzaPos.x;
       const pdz = playerLocal.z - this.pizzaPos.z;
       if (pdx * pdx + pdz * pdz < 2.65 * 2.65) {
@@ -1005,11 +1005,20 @@ export class KartWorld implements AdventureWorld {
     }
   }
 
+  public isMovementLocked(): boolean {
+    return this.phase === 'countdown' && this.countdown > 0;
+  }
+
   resolveGround(_playerLocal: THREE.Vector3, _velY: number, _ctx: WorldContext): WorldGroundResult {
     return this.groundResult;
   }
 
   resolveCollisions(playerLocal: THREE.Vector3, radius: number): void {
+    if (this.phase === 'countdown' && this.countdown > 0) {
+      playerLocal.x = this.spawnLocal.x;
+      playerLocal.z = this.spawnLocal.z;
+      return;
+    }
     this.colliders.resolve(playerLocal, radius);
     clampToRadius(playerLocal, PLAY_RADIUS);
   }

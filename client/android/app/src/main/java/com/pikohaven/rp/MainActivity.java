@@ -29,7 +29,19 @@ public class MainActivity extends BridgeActivity {
             WebSettings settings = webView.getSettings();
             settings.setMediaPlaybackRequiresUserGesture(false);
             webView.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
+            webView.setLongClickable(false);
+            webView.setOnLongClickListener(v -> true);
+            webView.setHapticFeedbackEnabled(false);
+            settings.setSupportZoom(false);
+            settings.setBuiltInZoomControls(false);
+            settings.setDisplayZoomControls(false);
         }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        applyImmersiveFullscreen();
     }
 
     @Override

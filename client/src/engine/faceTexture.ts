@@ -3,6 +3,28 @@ import type { FaceEmotionId } from '../../../shared/types';
 
 export type FaceExpression = FaceEmotionId | 'blink';
 
+export function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): void {
+  const radius = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
+
 export class ChibiFaceRenderer {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -158,8 +180,7 @@ export class ChibiFaceRenderer {
       grad.addColorStop(0, 'rgba(56, 189, 248, 0.90)');
       grad.addColorStop(1, 'rgba(125, 211, 252, 0.25)');
       ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.roundRect(x - 24, 268, 48, 155, 22);
+      drawRoundedRect(ctx, x - 24, 268, 48, 155, 22);
       ctx.fill();
 
       // Sparkling tear bubbles
@@ -368,5 +389,9 @@ export class ChibiFaceRenderer {
     ctx.bezierCurveTo(cx - size * 1.4, cy - size * 0.1, cx - size * 0.7, cy - size * 1.1, cx, cy - size * 0.35);
     ctx.bezierCurveTo(cx + size * 0.7, cy - size * 1.1, cx + size * 1.4, cy - size * 0.1, cx, cy + size * 0.8);
     ctx.fill();
+  }
+
+  public dispose(): void {
+    this.texture.dispose();
   }
 }

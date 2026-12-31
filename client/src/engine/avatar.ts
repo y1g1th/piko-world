@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { AvatarConfig, EmoteType, HeldItemId } from '../../../shared/types';
 import { AVATAR_AGE_CATALOG, FACE_EMOTION_CATALOG } from '../data/catalog';
-import { ChibiFaceRenderer, type FaceExpression } from './faceTexture';
+import { ChibiFaceRenderer, drawRoundedRect, type FaceExpression } from './faceTexture';
 import {
   buildCctvTabletMesh,
   buildFoodTrayMesh,
@@ -63,7 +63,9 @@ export class AvatarMesh {
 
   // Per-instance tintable cloned materials
   private matSlots: Record<string, THREE.MeshStandardMaterial> = {};
+  private ownedMaterials: THREE.Material[] = [];
   private faceRenderer: ChibiFaceRenderer;
+  private disposed = false;
 
   // Dynamic Mounts (Handheld RP Items, Skateboard, Bubblegum)
   private handMount = new THREE.Group();
@@ -105,7 +107,7 @@ export class AvatarMesh {
 
   private async initFromTemplate() {
     const tpl = await loadChibiTemplate();
-    if (!tpl) return;
+    if (!tpl || this.disposed) return;
 
     const clone = tpl.clone(true);
     // Clone only the 5 tintable materials + FacePlate material per character instance!
@@ -119,7 +121,7 @@ export class AvatarMesh {
         if (!orig) return;
 
         if (obj.name === 'FacePlate') {
-          mesh.material = new THREE.MeshStandardMaterial({
+          const faceMat = new THREE.MeshStandardMaterial({
             map: this.faceRenderer.texture,
             transparent: true,
             alphaTest: 0.04,
@@ -131,6 +133,8 @@ export class AvatarMesh {
             polygonOffset: true,
             polygonOffsetFactor: -2
           });
+          this.ownedMaterials.push(faceMat);
+          mesh.material = faceMat;
           mesh.castShadow = false;
         } else if (tintNames.has(orig.name)) {
           let m = clonedMap.get(orig.name);
@@ -138,6 +142,7 @@ export class AvatarMesh {
             m = orig.clone();
             clonedMap.set(orig.name, m);
             this.matSlots[orig.name] = m;
+            this.ownedMaterials.push(m);
           }
           mesh.material = m;
         } else if (orig.name === 'Mat_PinkLens' || orig.name === 'Mat_AstroGlass') {
@@ -145,6 +150,7 @@ export class AvatarMesh {
           gm.transparent = true;
           gm.opacity = orig.name === 'Mat_PinkLens' ? 0.34 : 0.32;
           gm.depthWrite = false;
+          this.ownedMaterials.push(gm);
           mesh.material = gm;
         }
       }
@@ -517,8 +523,32 @@ export class AvatarMesh {
     });
   }
 
+  private disposeSprite(sprite: THREE.Sprite | null) {
+    if (!sprite) return;
+    this.root.remove(sprite);
+    const mat = sprite.material as THREE.SpriteMaterial;
+    mat.map?.dispose();
+    mat.dispose();
+  }
+
+  public dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.disposeSprite(this.nameSprite);
+    this.nameSprite = null;
+    this.disposeSprite(this.chatSprite);
+    this.chatSprite = null;
+    this.faceRenderer.dispose();
+    for (const m of this.ownedMaterials) {
+      m.dispose();
+    }
+    this.ownedMaterials.length = 0;
+    this.matSlots = {};
+  }
+
   private updateNameTag() {
-    if (this.nameSprite) this.root.remove(this.nameSprite);
+    this.disposeSprite(this.nameSprite);
+    this.nameSprite = null;
     const prefix = this.config.umbrellaMode ? '🌂 ' : '';
     const roleTag = this.config.roleTitle ? `${this.config.roleTitle} • ` : '';
     const ageSpec = AVATAR_AGE_CATALOG.find((a) => a.id === (this.config.age || 'teen')) || AVATAR_AGE_CATALOG[2];
@@ -535,7 +565,8 @@ export class AvatarMesh {
 
   public showChat(text: string) {
     if (!text) return;
-    if (this.chatSprite) this.root.remove(this.chatSprite);
+    this.disposeSprite(this.chatSprite);
+    this.chatSprite = null;
     const ageSpec = AVATAR_AGE_CATALOG.find((a) => a.id === (this.config.age || 'teen')) || AVATAR_AGE_CATALOG[2];
     this.chatSprite = this.createTextSprite(text, '#1f2b4d', 'rgba(255, 251, 224, 0.96)', 26);
     this.chatSprite.position.set(0, ageSpec.chatY, 0);
@@ -549,7 +580,7 @@ export class AvatarMesh {
     const now = performance.now();
 
     if (this.chatSprite && now > this.chatHideAt) {
-      this.root.remove(this.chatSprite);
+      this.disposeSprite(this.chatSprite);
       this.chatSprite = null;
     }
 
@@ -723,8 +754,7 @@ export class AvatarMesh {
     ctx.font = `700 ${fontSize}px Nunito, Fredoka, sans-serif`;
     ctx.fillStyle = bg;
     const r = height / 2;
-    ctx.beginPath();
-    ctx.roundRect(4, 4, width - 8, height - 8, r);
+    drawRoundedRect(ctx, 4, 4, width - 8, height - 8, r);
     ctx.fill();
     ctx.lineWidth = 4;
     ctx.strokeStyle = 'rgba(255,255,255,0.95)';

@@ -45,6 +45,7 @@ import {
   type WeatherId
 } from '../../../shared/types';
 import { CCTV_FEEDS, type GameStateSnapshot, type PikoGame } from '../engine/game';
+import type { NeedsState } from '../engine/needs';
 import { VILLA_STYLE_CATALOG, type VillaStyleId } from '../engine/houses';
 import { HOUSE_PRESETS } from '../data/presets';
 import { PORTAL_SLOTS } from '../engine/worlds/adventureSystem';
@@ -66,6 +67,14 @@ export class HudController {
   private game: PikoGame;
   private touchControls?: TouchControlsController;
   private state: GameStateSnapshot | null = null;
+  private toastHost: HTMLDivElement;
+
+  private hudPointerActive = false;
+  private pendingRender = false;
+  private hudPointerTimer: number | null = null;
+  private pendingRenderTimer: number | null = null;
+  private wasOverlayOpen = false;
+  private lastPreviewFocus = false;
 
   private chatOpen = false;
   private modal: ActiveModal = 'none';
@@ -84,7 +93,6 @@ export class HudController {
   private bagCategory: RpItemCategory = 'all';
   private wardrobeTab: 'style' | 'face' | 'gear' = 'style';
   private aiChallengeIdx = 0;
-  private toastMsg = '';
   private toastTimer = 0;
 
   // Editor selections
@@ -99,29 +107,125 @@ export class HudController {
   private timerInterval: number;
   private mapTickCounter = 0;
 
+  private onHudPointerDown = () => {
+    this.hudPointerActive = true;
+    if (this.pendingRenderTimer !== null) {
+      window.clearTimeout(this.pendingRenderTimer);
+      this.pendingRenderTimer = null;
+    }
+    if (this.hudPointerTimer !== null) {
+      window.clearTimeout(this.hudPointerTimer);
+    }
+    this.hudPointerTimer = window.setTimeout(() => this.releaseHudPointer(), 900);
+  };
+
+  private onWindowPointerEnd = () => {
+    this.releaseHudPointer();
+  };
+
+  private onHudClick = (e: MouseEvent) => {
+    this.hudPointerActive = false;
+    if (this.hudPointerTimer !== null) {
+      window.clearTimeout(this.hudPointerTimer);
+      this.hudPointerTimer = null;
+    }
+    const btn = (e.target as HTMLElement | null)?.closest('button');
+    if (btn) btn.blur();
+  };
+
+  private releaseHudPointer() {
+    if (this.hudPointerTimer !== null) {
+      window.clearTimeout(this.hudPointerTimer);
+      this.hudPointerTimer = null;
+    }
+    if (!this.hudPointerActive) return;
+    this.hudPointerActive = false;
+    if (this.pendingRender) {
+      if (this.pendingRenderTimer !== null) {
+        window.clearTimeout(this.pendingRenderTimer);
+      }
+      // Small delay so a pending native click on the tapped HUD button fires before any deferred DOM re-render
+      this.pendingRenderTimer = window.setTimeout(() => {
+        this.pendingRenderTimer = null;
+        if (this.hudPointerActive || !this.pendingRender) return;
+        this.pendingRender = false;
+        const active = document.activeElement as HTMLElement | null;
+        if (active && this.root.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
+          return;
+        }
+        this.render();
+      }, 45);
+    }
+  }
+
+  private isAnyOverlayOpen(): boolean {
+    return (
+      this.modal !== 'none' ||
+      this.mobileMenuOpen ||
+      this.chatOpen ||
+      this.envPopoverOpen ||
+      this.villaStylePopoverOpen ||
+      this.housePresetPopoverOpen
+    );
+  }
+
+  private syncOverlayAndPreview() {
+    const overlayOpen = this.isAnyOverlayOpen();
+    if (overlayOpen && !this.wasOverlayOpen) {
+      this.touchControls?.resetJoystick();
+      this.game.clearPointerState();
+      this.game.setUiOverlayOpen(true);
+    } else if (!overlayOpen && this.wasOverlayOpen) {
+      this.game.setUiOverlayOpen(false);
+    }
+    this.wasOverlayOpen = overlayOpen;
+
+    const wantPreview = this.modal === 'wardrobe' || this.modal === 'pet' || this.modal === 'vehicles';
+    if (wantPreview !== this.lastPreviewFocus) {
+      this.lastPreviewFocus = wantPreview;
+      this.game.setPreviewFocus(wantPreview);
+    }
+
+    if (this.state) {
+      this.touchControls?.syncState(this.state, overlayOpen);
+    }
+  }
+
+  private syncToastHostClass() {
+    const mode = this.state?.mode;
+    const inPhotoOrCctv = Boolean(this.state?.photoMode || this.state?.cctvFeed);
+    this.toastHost.classList.toggle('in-photo', inPhotoOrCctv);
+    this.toastHost.classList.toggle('toast-mode-adventure', !inPhotoOrCctv && mode === 'adventure');
+    this.toastHost.classList.toggle(
+      'toast-mode-editor',
+      !inPhotoOrCctv && (mode === 'house_edit' || mode === 'parkour_build')
+    );
+    this.toastHost.classList.toggle(
+      'toast-mode-plaza',
+      !inPhotoOrCctv && (mode === 'plaza' || mode === 'parkour_play')
+    );
+  }
+
+  private renderImmediate() {
+    if (this.hudPointerTimer !== null) {
+      window.clearTimeout(this.hudPointerTimer);
+      this.hudPointerTimer = null;
+    }
+    if (this.pendingRenderTimer !== null) {
+      window.clearTimeout(this.pendingRenderTimer);
+      this.pendingRenderTimer = null;
+    }
+    this.hudPointerActive = false;
+    this.pendingRender = false;
+    this.syncOverlayAndPreview();
+    this.render();
+  }
+
   private onKeyDown = (e: KeyboardEvent) => {
     if (e.code === 'Escape') {
-      if (this.mobileMenuOpen || this.envPopoverOpen || this.villaStylePopoverOpen || this.housePresetPopoverOpen) {
-        this.mobileMenuOpen = false;
-        this.envPopoverOpen = false;
-        this.villaStylePopoverOpen = false;
-        this.housePresetPopoverOpen = false;
-        sound.click();
-        this.render();
-      } else if (this.modal !== 'none') {
-        this.modal = 'none';
-        sound.click();
-        this.render();
-      } else if (this.chatOpen) {
-        this.chatOpen = false;
-        sound.click();
-        this.render();
-      } else if (this.state?.cctvFeed) {
-        this.game.setCctvFeed(null);
-      } else if (this.state?.photoMode) {
-        this.game.setPhotoMode(false);
-      } else if (this.state?.mode === 'house_edit' || this.state?.mode === 'parkour_build') {
-        this.game.setMode('plaza');
+      if (this.closeActiveOverlay()) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
       }
       return;
     }
@@ -142,7 +246,7 @@ export class HudController {
       this.chatOpen = false;
       this.modal = this.modal === map[e.code] ? 'none' : map[e.code];
       sound.click();
-      this.render();
+      this.renderImmediate();
     } else if (e.code === 'KeyC') {
       this.modal = 'none';
       this.chatOpen = !this.chatOpen;
@@ -150,7 +254,7 @@ export class HudController {
         this.seenChatCount = this.state.chatHistory.length;
       }
       sound.click();
-      this.render();
+      this.renderImmediate();
     }
   };
 
@@ -159,7 +263,16 @@ export class HudController {
     this.game = game;
     this.touchControls = touchControls;
 
-    window.addEventListener('keydown', this.onKeyDown);
+    this.toastHost = document.createElement('div');
+    this.toastHost.className = 'toast-layer toast-mode-plaza';
+    document.body.appendChild(this.toastHost);
+
+    this.root.addEventListener('pointerdown', this.onHudPointerDown, { capture: true, passive: true });
+    this.root.addEventListener('click', this.onHudClick);
+    window.addEventListener('pointerup', this.onWindowPointerEnd, { passive: true });
+    window.addEventListener('pointercancel', this.onWindowPointerEnd, { passive: true });
+    window.addEventListener('touchend', this.onWindowPointerEnd, { passive: true });
+    window.addEventListener('keydown', this.onKeyDown, true);
 
     this.timerInterval = window.setInterval(() => {
       if (this.state?.mode === 'parkour_play' && !this.state.parkourFinished) {
@@ -182,7 +295,16 @@ export class HudController {
 
   public destroy() {
     window.clearInterval(this.timerInterval);
-    window.removeEventListener('keydown', this.onKeyDown);
+    window.clearTimeout(this.toastTimer);
+    if (this.hudPointerTimer !== null) window.clearTimeout(this.hudPointerTimer);
+    if (this.pendingRenderTimer !== null) window.clearTimeout(this.pendingRenderTimer);
+    this.root.removeEventListener('pointerdown', this.onHudPointerDown, { capture: true });
+    this.root.removeEventListener('click', this.onHudClick);
+    window.removeEventListener('pointerup', this.onWindowPointerEnd);
+    window.removeEventListener('pointercancel', this.onWindowPointerEnd);
+    window.removeEventListener('touchend', this.onWindowPointerEnd);
+    window.removeEventListener('keydown', this.onKeyDown, true);
+    this.toastHost.remove();
   }
 
   public closeActiveOverlay(): boolean {
@@ -192,14 +314,18 @@ export class HudController {
       this.villaStylePopoverOpen = false;
       this.housePresetPopoverOpen = false;
       sound.click();
-      this.render();
+      this.renderImmediate();
       return true;
     }
     if (this.modal !== 'none' || this.chatOpen) {
+      const active = document.activeElement as HTMLElement | null;
+      if (active && this.root.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
+        active.blur();
+      }
       this.modal = 'none';
       this.chatOpen = false;
       sound.click();
-      this.render();
+      this.renderImmediate();
       return true;
     }
     if (this.state?.cctvFeed) {
@@ -210,7 +336,7 @@ export class HudController {
       this.game.setPhotoMode(false);
       return true;
     }
-    if (this.state?.mode === 'house_edit' || this.state?.mode === 'parkour_build') {
+    if (this.state?.mode === 'house_edit' || this.state?.mode === 'parkour_build' || this.state?.mode === 'parkour_play') {
       this.game.setMode('plaza');
       return true;
     }
@@ -219,6 +345,33 @@ export class HudController {
       return true;
     }
     return false;
+  }
+
+  public patchNeeds(needs: NeedsState): void {
+    if (this.state) {
+      this.state.needs = { ...needs };
+    }
+    const palette: Record<'energy' | 'hunger' | 'happiness' | 'hygiene', string> = {
+      energy: '#facc15',
+      hunger: '#fb923c',
+      happiness: '#f472b6',
+      hygiene: '#38bdf8'
+    };
+    (['energy', 'hunger', 'happiness', 'hygiene'] as const).forEach((id) => {
+      const val = Math.max(0, Math.min(100, needs[id]));
+      const item = this.root.querySelector<HTMLElement>(`.need-item[data-need="${id}"]`);
+      if (!item) return;
+      item.classList.toggle('low', val < 25);
+      const fill = item.querySelector<HTMLElement>('.need-fill');
+      if (fill) {
+        fill.style.width = `${val}%`;
+        fill.style.background = val < 25 ? '#ef4444' : palette[id];
+      }
+    });
+    const badge = this.root.querySelector<HTMLElement>('.wellbeing-badge');
+    if (badge) {
+      badge.style.display = needs.wellbeingBoost ? '' : 'none';
+    }
   }
 
   private patchMapDistances() {
@@ -239,63 +392,66 @@ export class HudController {
     const prevMode = this.state?.mode;
     const prevStoryId = this.state?.activeStory?.scenarioId ?? null;
     this.state = snap;
-    if (snap.mode !== prevMode) {
+
+    if (snap.mode !== prevMode || snap.cctvFeed !== null || snap.photoMode) {
+      this.envPopoverOpen = false;
+      this.mobileMenuOpen = false;
       this.villaStylePopoverOpen = false;
       this.housePresetPopoverOpen = false;
+      this.chatOpen = false;
+      this.modal = 'none';
     }
     if (!snap.activeStory || snap.activeStory.scenarioId !== prevStoryId) {
       this.storyExpanded = false;
     }
-    this.touchControls?.syncState(snap);
     if (this.chatOpen) {
       this.seenChatCount = snap.chatHistory.length;
     }
+
+    this.syncOverlayAndPreview();
+    this.syncToastHostClass();
+
     // Do not wipe DOM while the user is actively typing in an input/textarea
     const active = document.activeElement as HTMLElement | null;
     if (active && this.root.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
       return;
     }
+    // Defer render while finger/pointer is actively pressing inside #hud-root
+    if (this.hudPointerActive) {
+      this.pendingRender = true;
+      return;
+    }
+    this.pendingRender = false;
     this.render();
   }
 
   public showToast(msg: string) {
-    this.toastMsg = msg;
     window.clearTimeout(this.toastTimer);
-    const active = document.activeElement as HTMLElement | null;
-    if (active && this.root.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
-      const layer = this.root.querySelector('.toast-layer');
-      if (layer) {
-        let el = layer.querySelector('.toast') as HTMLElement | null;
-        if (!el) {
-          el = document.createElement('div');
-          el.className = 'toast';
-          layer.appendChild(el);
-        }
-        el.textContent = msg;
-      }
-    } else {
-      this.render();
+    this.syncToastHostClass();
+    this.toastHost.replaceChildren();
+    if (msg) {
+      const pill = document.createElement('div');
+      pill.className = 'toast-pill toast';
+      pill.textContent = msg;
+      this.toastHost.appendChild(pill);
     }
     this.toastTimer = window.setTimeout(() => {
-      this.toastMsg = '';
-      const act = document.activeElement as HTMLElement | null;
-      if (act && this.root.contains(act) && (act.tagName === 'INPUT' || act.tagName === 'TEXTAREA')) {
-        this.root.querySelector('.toast')?.remove();
-      } else {
-        this.render();
-      }
+      this.toastHost.replaceChildren();
     }, 3400);
   }
 
   private render() {
     if (!this.state) return;
     const s = this.state;
+    this.syncOverlayAndPreview();
+    this.syncToastHostClass();
 
     // Preserve scroll positions and only animate modal/chat when newly opened!
     const prevModalScroll = this.root.querySelector('.modal-body, .modal-card')?.scrollTop ?? 0;
     const prevChatScroll = this.root.querySelector('.side-panel-body, .side-panel')?.scrollTop ?? 0;
     const prevSideScroll = this.root.querySelector('.brookhaven-sidebar')?.scrollTop ?? 0;
     const prevCatalogScroll = this.root.querySelector('.editor-catalog-row')?.scrollLeft ?? 0;
+    const prevToolsScroll = this.root.querySelector('.editor-tools-row')?.scrollLeft ?? 0;
     const animateModal = this.modal !== 'none' && this.modal !== this.lastModal;
     const animateChat = this.chatOpen && !this.lastChatOpen;
     this.lastModal = this.modal;
@@ -321,9 +477,6 @@ export class HudController {
           <div class="cctv-top">
             <div class="cctv-rec"><span class="rec-dot"></span> REC • CANLI GÜVENLİK KAMERASI</div>
             <div class="cctv-label">${feedMeta.icon} ${feedMeta.label}</div>
-          </div>
-          <div class="toast-layer in-photo">
-            ${this.toastMsg ? `<div class="toast">${this.toastMsg}</div>` : ''}
           </div>
           <div class="cctv-dock">
             ${(['villa_front', 'villa_vault', 'town_square', 'school'] as CctvFeedId[])
@@ -357,9 +510,6 @@ export class HudController {
     // Clean Fullscreen Photo & Pose Studio Mode!
     if (s.photoMode) {
       this.root.innerHTML = `
-        <div class="toast-layer in-photo">
-          ${this.toastMsg ? `<div class="toast">${this.toastMsg}</div>` : ''}
-        </div>
         <div class="driving-dock photo-dock">
           <button class="btn-toy btn-purple photo-dock-btn" data-emote="backflip" title="Takla">🤸<span class="lbl-full"> Takla</span></button>
           <button class="btn-toy btn-pink photo-dock-btn" data-emote="dance" title="Dans">💃<span class="lbl-full"> Dans</span></button>
@@ -432,18 +582,20 @@ export class HudController {
         ? `<span class="bh-badge purple">${unreadChat}</span>`
         : '';
 
-    const renderNavButtons = (prefix: 'nav' | 'mob-nav') => `
+    const renderNavButtons = (prefix: 'nav' | 'mob-nav') => {
+      const keycap = (k: string) => (prefix === 'nav' ? `<span class="bh-key">${k}</span>` : '');
+      return `
         <button class="bh-icon-btn ${this.modal === 'phone' ? 'active' : s.activeStory && !s.activeStory.completed ? 'has-state' : ''}" id="${prefix}-phone" data-nav-action="phone" title="PikoPhone & Roller (P)">
-          <span class="bh-ic">📱</span><span class="bh-lbl">Telefon</span>${phoneBadge}
+          ${keycap('P')}<span class="bh-ic">📱</span><span class="bh-lbl">Telefon</span>${phoneBadge}
         </button>
         <button class="bh-icon-btn ${this.modal === 'bag' ? 'active' : s.heldItem !== 'none' ? 'has-state' : ''}" id="${prefix}-bag" data-nav-action="bag" title="RP Eşya Çantası (B)">
-          <span class="bh-ic">🎒</span><span class="bh-lbl">Çanta</span>${bagBadge}
+          ${keycap('B')}<span class="bh-ic">🎒</span><span class="bh-lbl">Çanta</span>${bagBadge}
         </button>
         <button class="bh-icon-btn ${this.modal === 'vehicles' ? 'active' : s.vehicle !== 'none' ? 'has-state' : ''}" id="${prefix}-vehicles" data-nav-action="vehicles" title="Garaj & Araçlar (V)">
-          <span class="bh-ic">🚗</span><span class="bh-lbl">Araçlar</span>${vehBadge}
+          ${keycap('V')}<span class="bh-ic">🚗</span><span class="bh-lbl">Araçlar</span>${vehBadge}
         </button>
         <button class="bh-icon-btn ${this.modal === 'map' ? 'active' : s.activeBuildingName ? 'has-state' : ''}" id="${prefix}-map" data-nav-action="map" title="Kasaba Haritası (M)">
-          <span class="bh-ic">📍</span><span class="bh-lbl">Harita</span>${mapBadge}
+          ${keycap('M')}<span class="bh-ic">📍</span><span class="bh-lbl">Harita</span>${mapBadge}
         </button>
         <button class="bh-icon-btn ${s.mode === 'house_edit' ? 'active' : s.frontDoorLocked ? 'has-state' : ''}" id="${prefix}-house" data-nav-action="house" title="Villam Tasarımcısı">
           <span class="bh-ic">🏠</span><span class="bh-lbl">Villam</span>${houseBadge}
@@ -458,27 +610,19 @@ export class HudController {
           <span class="bh-ic">🐾</span><span class="bh-lbl">Pet</span>${petBadge}
         </button>
         <button class="bh-icon-btn ${this.chatOpen ? 'active' : unreadChat > 0 ? 'has-state' : ''}" id="${prefix}-chat" data-nav-action="chat" title="Güvenli Sohbet & İfade (C)">
-          <span class="bh-ic">💬</span><span class="bh-lbl">Sohbet</span>${chatBadge}
+          ${keycap('C')}<span class="bh-ic">💬</span><span class="bh-lbl">Sohbet</span>${chatBadge}
         </button>
-    `;
-
-    const hasModeChip = s.mode !== 'plaza' || s.doorbellRinging || Boolean(s.partyBanner);
-    const toastLayerCls = [
-      'toast-layer',
-      hasModeChip ? 'has-mode-chip' : '',
-      s.mode === 'plaza' && !hasModeChip ? 'in-plaza' : ''
-    ]
-      .filter(Boolean)
-      .join(' ');
+      `;
+    };
 
     this.root.innerHTML = `
       <div class="top-bar">
         <div class="top-left">
           <div class="pill-card brand-badge">🏙️ PikoHaven RP</div>
-          <div class="pill-card status-pill">
+          <button type="button" class="pill-card status-pill" id="btn-top-town-status" title="Canlı Kasaba & Arkadaşlar">
             <span class="status-dot ${connDotCls}"></span>
             <span>${connLabel}</span>
-          </div>
+          </button>
           ${s.activeBuildingName ? `<div class="pill-card interior-pill" title="${this.escapeHtml(s.activeBuildingName)}">${s.activeBuildingName}</div>` : ''}
         </div>
         <div class="top-right">
@@ -503,9 +647,10 @@ export class HudController {
           <button class="btn-toy btn-white" id="btn-mute" style="padding:6px 11px;font-size:14px">${sound.muted ? '🔇' : '🔊'}</button>
           <div class="mobile-quick-bar">
             <button class="btn-toy btn-white mobile-quick-btn ${this.modal === 'map' ? 'active' : ''}" id="quick-map" title="Kasaba Haritası">📍</button>
+            <button class="btn-toy btn-white mobile-quick-btn ${this.modal === 'vehicles' || s.vehicle !== 'none' ? 'active' : ''}" id="btn-mobile-quick-cars" title="Garaj & Araçlar">${activeVehicleMeta && activeVehicleMeta.id !== 'none' ? activeVehicleMeta.icon : '🚗'}</button>
             <button class="btn-toy btn-white mobile-quick-btn ${this.modal === 'bag' || s.heldItem !== 'none' ? 'active' : ''}" id="quick-bag" title="RP Eşya Çantası">${activeItemMeta && activeItemMeta.id !== 'none' ? activeItemMeta.icon : '🎒'}</button>
             <button class="btn-toy btn-blue mobile-menu-btn ${this.mobileMenuOpen ? 'active' : ''}" id="btn-mobile-menu" title="Menü">
-              <span>☰ Menü</span>${menuAlertBadge}
+              <span>☰<span class="mob-menu-txt"> Menü</span></span>${menuAlertBadge}
             </button>
           </div>
         </div>
@@ -559,9 +704,24 @@ export class HudController {
         }
       </div>
 
-      <div class="${toastLayerCls}">
-        ${this.toastMsg ? `<div class="toast">${this.toastMsg}</div>` : ''}
-      </div>
+      ${
+        s.mode === 'adventure' && s.adventure?.hud.finished
+          ? `<div class="adv-win-overlay">
+              <div class="adv-win-card animate-pop" style="--adv-accent:${s.adventure.accent}">
+                <div class="adv-win-trophy">🏆 TEBRİKLER!</div>
+                <div class="adv-win-world">${s.adventure.icon} ${s.adventure.label}</div>
+                <div class="adv-win-stats">
+                  <span class="adv-win-status">${this.escapeHtml(s.adventure.hud.status)}</span>
+                  ${s.adventure.hud.best ? `<span class="adv-win-best">${this.escapeHtml(s.adventure.hud.best)}</span>` : ''}
+                </div>
+                <div class="adv-win-actions">
+                  <button class="btn-toy btn-green adv-win-btn" id="btn-adv-win-restart">🔄 Tekrar Oyna</button>
+                  <button class="btn-toy btn-pink adv-win-btn" id="btn-adv-win-exit">🏙️ Kasabaya Dön</button>
+                </div>
+              </div>
+            </div>`
+          : ''
+      }
 
       ${
         s.mode === 'house_edit' && this.villaStylePopoverOpen
@@ -637,7 +797,7 @@ export class HudController {
       ${this.modal !== 'none' ? this.renderModal(s, animateModal) : ''}
 
       ${
-        !this.rotateTipDismissed
+        !this.rotateTipDismissed && s.mode === 'plaza'
           ? `<div class="rotate-tip-pill">
               <span>📱 Yan çevirirsen ekran kocaman olur! 🔄</span>
               <button class="rotate-tip-close" id="btn-dismiss-rotate" aria-label="Kapat">✕</button>
@@ -650,15 +810,15 @@ export class HudController {
           ? `<div class="controls-hint">
               ${
                 s.vehicle !== 'none'
-                  ? '<b>WASD:</b> Sür • <b>T:</b> Turbo • <b>H:</b> Korna'
-                  : '<b>WASD:</b> Yürü • <b>Boşluk:</b> Zıpla • <b>E:</b> Etkileşim • <b>F:</b> Eşya'
+                  ? '<b>WASD / Oklar:</b> Sür • <b>T:</b> Turbo • <b>H:</b> Korna • <b>G:</b> İn'
+                  : '<b>WASD / Oklar:</b> Yürü • <b>Boşluk:</b> Zıpla • <b>Sürükle / Q-Z:</b> Kamera • <b>E:</b> Etkileş • <b>F:</b> Eşya'
               }
             </div>`
           : ''
       }
 
       ${
-        s.nearestStation && s.mode === 'plaza'
+        s.nearestStation && (s.mode === 'plaza' || s.mode === 'adventure')
           ? `<button class="interact-prompt" id="btn-interact-station">
               <span class="key-badge">E</span>
               <span>${s.nearestStation.icon} ${s.nearestStation.label}</span>
@@ -677,9 +837,10 @@ export class HudController {
             ? `
         <div class="driving-dock">
           <span>${activeVehicleMeta?.icon || '🚗'} ${activeVehicleMeta?.label || 'Araç'}</span>
+          <span class="driving-hint-pill">WASD / Oklar: Sür</span>
           <button class="btn-toy ${s.turboActive ? 'btn-purple active' : s.turboReady ? 'btn-orange' : 'btn-white'}" style="padding:6px 12px;font-size:13px;${!s.turboActive && !s.turboReady ? 'opacity:0.65' : ''}" id="btn-turbo">${s.turboActive ? '🔥 TURBO!' : s.turboReady ? '🚀 Turbo (T)' : '⏳ Doluyor...'}</button>
           <button class="btn-toy btn-yellow" style="padding:6px 12px;font-size:13px" id="btn-horn">📯 Korna (H)</button>
-          <button class="btn-toy btn-pink" style="padding:6px 12px;font-size:13px" id="btn-exit-car">🚶 İn</button>
+          <button class="btn-toy btn-pink" style="padding:6px 12px;font-size:13px" id="btn-exit-car">🚶 İn (G)</button>
         </div>`
             : s.avatar.umbrellaMode && (s.mode === 'plaza' || s.mode === 'parkour_play' || s.mode === 'adventure')
               ? `
@@ -708,17 +869,19 @@ export class HudController {
     if (sideEl) sideEl.scrollTop = prevSideScroll;
     const catEl = this.root.querySelector('.editor-catalog-row');
     if (catEl) catEl.scrollLeft = prevCatalogScroll;
+    const toolsEl = this.root.querySelector('.editor-tools-row');
+    if (toolsEl) toolsEl.scrollLeft = prevToolsScroll;
 
     this.bindEvents();
   }
 
   private renderNeedsAndStoryHud(s: GameStateSnapshot): string {
     const n = s.needs;
-    const bars = [
-      { ic: '⚡', val: n.energy, col: '#facc15', title: 'Enerji (Yatak/Hastane)' },
-      { ic: '🍕', val: n.hunger, col: '#fb923c', title: 'Açlık (Market/Pizza/Buzdolabı)' },
-      { ic: '😊', val: n.happiness, col: '#f472b6', title: 'Mutluluk (Pet/Oyun/Piyano)' },
-      { ic: '🧼', val: n.hygiene, col: '#38bdf8', title: 'Temizlik (Jakuzi/Havuz)' }
+    const bars: { id: 'energy' | 'hunger' | 'happiness' | 'hygiene'; ic: string; val: number; col: string; title: string }[] = [
+      { id: 'energy', ic: '⚡', val: n.energy, col: '#facc15', title: 'Enerji (Yatak/Hastane)' },
+      { id: 'hunger', ic: '🍕', val: n.hunger, col: '#fb923c', title: 'Açlık (Market/Pizza/Buzdolabı)' },
+      { id: 'happiness', ic: '😊', val: n.happiness, col: '#f472b6', title: 'Mutluluk (Pet/Oyun/Piyano)' },
+      { id: 'hygiene', ic: '🧼', val: n.hygiene, col: '#38bdf8', title: 'Temizlik (Jakuzi/Havuz)' }
     ];
 
     let storyCard = '';
@@ -762,13 +925,13 @@ export class HudController {
         <div class="needs-hud" title="Yaşam İhtiyaçları — Hepsi %75 üstündeyken +10% Süper Hız!">
           ${bars
             .map(
-              (b) => `<div class="need-item ${b.val < 25 ? 'low' : ''}" title="${b.title}">
+              (b) => `<div class="need-item ${b.val < 25 ? 'low' : ''}" data-need="${b.id}" title="${b.title}">
                 <span>${b.ic}</span>
-                <div class="need-track"><div class="need-fill" style="width:${b.val}%;background:${b.col}"></div></div>
+                <div class="need-track"><div class="need-fill" style="width:${b.val}%;background:${b.val < 25 ? '#ef4444' : b.col}"></div></div>
               </div>`
             )
             .join('')}
-          ${n.wellbeingBoost ? `<span class="wellbeing-badge">✨ Hız+</span>` : ''}
+          <span class="wellbeing-badge" id="wellbeing-badge" style="${n.wellbeingBoost ? '' : 'display:none'}">✨ Hız+</span>
         </div>
         ${storyCard}
       </div>
@@ -879,7 +1042,7 @@ export class HudController {
         </div>
         <div class="editor-row editor-tools-row">
           <div class="editor-swatch-group">${swatches}</div>
-          <button class="catalog-chip touch-only-chip ${s.editorTouchMode === 'camera' ? 'selected' : ''}" id="btn-editor-cam-toggle">${s.editorTouchMode === 'camera' ? '✋ Kamera' : '🧱 Koy'}</button>
+          <button class="catalog-chip ${s.editorTouchMode === 'camera' ? 'selected' : ''}" id="btn-editor-cam-toggle">${s.editorTouchMode === 'camera' ? '✋ Kamera' : '🧱 Koy'}</button>
           <button class="catalog-chip" id="btn-house-rotate">${s.isTouch ? '🔄 Döndür' : '🔄 Döndür (R)'}</button>
           <button class="catalog-chip" id="btn-house-undo" title="Geri Al" ${s.houseCanUndo ? '' : 'disabled style="opacity:0.45;cursor:not-allowed"'}>↩️<span class="lbl-full"> Geri Al</span></button>
           <button class="catalog-chip ${this.houseDelete ? 'selected' : ''}" id="btn-house-delete">🗑️ Sil</button>
@@ -904,10 +1067,14 @@ export class HudController {
 
     return `
       <div class="editor-bar">
-        <div class="editor-row editor-catalog-row">${blocks}</div>
+        <div class="editor-catalog-wrap">
+          <button class="editor-scroll-btn" id="btn-parkour-cat-prev" title="Sola Kaydır" aria-label="Sola Kaydır">‹</button>
+          <div class="editor-row editor-catalog-row" id="parkour-catalog-row">${blocks}</div>
+          <button class="editor-scroll-btn" id="btn-parkour-cat-next" title="Sağa Kaydır" aria-label="Sağa Kaydır">›</button>
+        </div>
         <div class="editor-row editor-tools-row">
           <div class="editor-swatch-group">${swatches}</div>
-          <button class="catalog-chip touch-only-chip ${s.editorTouchMode === 'camera' ? 'selected' : ''}" id="btn-editor-cam-toggle">${s.editorTouchMode === 'camera' ? '✋ Kamera' : '🧱 Koy'}</button>
+          <button class="catalog-chip ${s.editorTouchMode === 'camera' ? 'selected' : ''}" id="btn-editor-cam-toggle">${s.editorTouchMode === 'camera' ? '✋ Kamera' : '🧱 Koy'}</button>
           <button class="catalog-chip" id="btn-height-up">${s.isTouch ? '⬆️ +1m' : '⬆️ Yukarı (E)'}</button>
           <button class="catalog-chip" id="btn-height-down">${s.isTouch ? '⬇️ -1m' : '⬇️ Aşağı (Q)'}</button>
           <button class="catalog-chip" id="btn-parkour-undo" title="Geri Al" ${s.parkourCanUndo ? '' : 'disabled style="opacity:0.45;cursor:not-allowed"'}>↩️<span class="lbl-full"> Geri Al</span></button>
@@ -1125,7 +1292,7 @@ export class HudController {
     if (this.modal === 'vehicles') {
       const activePaint = (s.avatar.vehicleColor || '').toLowerCase();
       return `
-        <div class="modal-backdrop" id="modal-backdrop">
+        <div class="modal-backdrop modal-side-dock" id="modal-backdrop">
           <div class="modal-card modal-wide ${popCls}">
             <div class="modal-header">
               <h3 class="panel-title">🚗 Brookhaven Garajı</h3>
@@ -1236,7 +1403,7 @@ export class HudController {
 
     if (this.modal === 'wardrobe') {
       return `
-        <div class="modal-backdrop" id="modal-backdrop">
+        <div class="modal-backdrop modal-side-dock" id="modal-backdrop">
           <div class="modal-card modal-wide ${popCls}">
             <div class="modal-header">
               <h3 class="panel-title">👕 Avatar Dolabı</h3>
@@ -1341,7 +1508,7 @@ export class HudController {
       const stageLabel = s.pet.stage === 1 ? 'Bebek (Seviye 1)' : s.pet.stage === 2 ? 'Genç Yoldaş (Seviye 2)' : '✨ Parlak Yıldız (Seviye 3)';
       const activePetHat: PetHatId = s.pet.hat || 'none';
       return `
-        <div class="modal-backdrop" id="modal-backdrop">
+        <div class="modal-backdrop modal-side-dock" id="modal-backdrop">
           <div class="modal-card modal-wide ${popCls}">
             <div class="modal-header">
               <h3 class="panel-title">🐾 Evcil Hayvanım</h3>
@@ -1470,12 +1637,13 @@ export class HudController {
             <span class="town-room-pill">🌐 Oda: ${this.escapeHtml(formatRoomCode(s.roomCode))}</span>
             <span class="town-online-badge ${s.connectionMode === 'online' ? 'online' : ''}">${onlineBadge}</span>
           </div>
-          <div style="display:flex;gap:5px;align-items:center">
+          <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
             ${
               isPrivateRoom
                 ? `<button class="btn-toy btn-white town-copy-btn" id="btn-copy-room-code">📋 Kopyala</button>`
                 : ''
             }
+            <button class="btn-toy btn-blue town-copy-btn" id="btn-copy-room-link">🔗 Davet Linki</button>
             <button class="btn-toy btn-white town-copy-btn" id="btn-toggle-server-cfg" title="Canlı sunucu adresi">⚙️ Sunucu</button>
           </div>
         </div>
@@ -1568,14 +1736,37 @@ export class HudController {
 
   private bindEvents() {
     const q = (id: string) => document.getElementById(id);
+    const bindBackdropDismiss = (id: string, onDismiss: () => void) => {
+      const el = q(id);
+      if (!el) return;
+      const handler = (e: Event) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onDismiss();
+      };
+      el.addEventListener('pointerdown', handler);
+      el.addEventListener('click', handler);
+    };
+
+    q('btn-top-town-status')?.addEventListener('click', () => {
+      this.mobileMenuOpen = false;
+      this.envPopoverOpen = false;
+      this.villaStylePopoverOpen = false;
+      this.housePresetPopoverOpen = false;
+      this.chatOpen = false;
+      this.phoneTab = 'town';
+      this.modal = 'phone';
+      sound.click();
+      this.renderImmediate();
+    });
 
     q('btn-mute')?.addEventListener('click', () => {
       sound.muted = !sound.muted;
-      this.render();
+      this.renderImmediate();
     });
     q('mob-btn-mute')?.addEventListener('click', () => {
       sound.muted = !sound.muted;
-      this.render();
+      this.renderImmediate();
     });
 
     q('btn-quality')?.addEventListener('click', () => {
@@ -1593,11 +1784,11 @@ export class HudController {
       this.villaStylePopoverOpen = false;
       this.housePresetPopoverOpen = false;
       sound.click();
-      this.render();
+      this.renderImmediate();
     });
-    q('env-popover-backdrop')?.addEventListener('click', () => {
+    bindBackdropDismiss('env-popover-backdrop', () => {
       this.envPopoverOpen = false;
-      this.render();
+      this.renderImmediate();
     });
 
     q('btn-villa-style-toggle')?.addEventListener('click', () => {
@@ -1606,7 +1797,7 @@ export class HudController {
       this.envPopoverOpen = false;
       this.mobileMenuOpen = false;
       sound.click();
-      this.render();
+      this.renderImmediate();
     });
     q('btn-house-preset-toggle')?.addEventListener('click', () => {
       this.housePresetPopoverOpen = !this.housePresetPopoverOpen;
@@ -1614,18 +1805,18 @@ export class HudController {
       this.envPopoverOpen = false;
       this.mobileMenuOpen = false;
       sound.click();
-      this.render();
+      this.renderImmediate();
     });
-    q('editor-popover-backdrop')?.addEventListener('click', () => {
+    bindBackdropDismiss('editor-popover-backdrop', () => {
       this.villaStylePopoverOpen = false;
       this.housePresetPopoverOpen = false;
-      this.render();
+      this.renderImmediate();
     });
     q('btn-close-editor-popover')?.addEventListener('click', () => {
       this.villaStylePopoverOpen = false;
       this.housePresetPopoverOpen = false;
       sound.click();
-      this.render();
+      this.renderImmediate();
     });
 
     q('quick-map')?.addEventListener('click', () => {
@@ -1636,7 +1827,17 @@ export class HudController {
       this.chatOpen = false;
       this.modal = this.modal === 'map' ? 'none' : 'map';
       sound.click();
-      this.render();
+      this.renderImmediate();
+    });
+    q('btn-mobile-quick-cars')?.addEventListener('click', () => {
+      this.mobileMenuOpen = false;
+      this.envPopoverOpen = false;
+      this.villaStylePopoverOpen = false;
+      this.housePresetPopoverOpen = false;
+      this.chatOpen = false;
+      this.modal = this.modal === 'vehicles' ? 'none' : 'vehicles';
+      sound.click();
+      this.renderImmediate();
     });
     q('quick-bag')?.addEventListener('click', () => {
       this.mobileMenuOpen = false;
@@ -1646,7 +1847,7 @@ export class HudController {
       this.chatOpen = false;
       this.modal = this.modal === 'bag' ? 'none' : 'bag';
       sound.click();
-      this.render();
+      this.renderImmediate();
     });
     q('btn-mobile-menu')?.addEventListener('click', () => {
       this.mobileMenuOpen = !this.mobileMenuOpen;
@@ -1654,24 +1855,24 @@ export class HudController {
       this.villaStylePopoverOpen = false;
       this.housePresetPopoverOpen = false;
       sound.click();
-      this.render();
+      this.renderImmediate();
     });
     q('btn-close-mobile-menu')?.addEventListener('click', () => {
       this.mobileMenuOpen = false;
       sound.click();
-      this.render();
+      this.renderImmediate();
     });
     q('mobile-menu-backdrop')?.addEventListener('click', (e) => {
       if ((e.target as HTMLElement).id === 'mobile-menu-backdrop') {
         this.mobileMenuOpen = false;
-        this.render();
+        this.renderImmediate();
       }
     });
 
     q('btn-toggle-story')?.addEventListener('click', () => {
       this.storyExpanded = !this.storyExpanded;
       sound.click();
-      this.render();
+      this.renderImmediate();
     });
 
     q('btn-dismiss-rotate')?.addEventListener('click', () => {
@@ -1682,7 +1883,7 @@ export class HudController {
         // ignore storage errors
       }
       sound.click();
-      this.render();
+      this.renderImmediate();
     });
 
     this.root.querySelectorAll('[data-time-preset]').forEach((el) => {
@@ -1726,7 +1927,7 @@ export class HudController {
       el.addEventListener('click', () => {
         this.phoneTab = (el as HTMLElement).dataset.phoneTab as 'roles' | 'stories' | 'town' | 'apps';
         sound.click();
-        this.render();
+        this.renderImmediate();
       });
     });
 
@@ -1736,6 +1937,13 @@ export class HudController {
       navigator.clipboard?.writeText(formatted).catch(() => {});
       sound.click();
       this.showToast(`📋 Oda kodu kopyalandı: ${formatted}`);
+    });
+    q('btn-copy-room-link')?.addEventListener('click', () => {
+      if (!this.state) return;
+      const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(this.state.roomCode)}`;
+      navigator.clipboard?.writeText(url).catch(() => {});
+      sound.click();
+      this.showToast("🔗 Davet linki kopyalandı! WhatsApp'tan arkadaşına gönder!");
     });
     q('btn-join-room-code')?.addEventListener('click', () => {
       const input = q('input-room-code') as HTMLInputElement | null;
@@ -1776,7 +1984,7 @@ export class HudController {
     q('btn-start-villa-party')?.addEventListener('click', () => {
       this.modal = 'none';
       sound.click();
-      this.render();
+      this.renderImmediate();
       this.game.startVillaParty();
     });
     this.root.querySelectorAll('[data-plot-claim]').forEach((el) => {
@@ -1791,7 +1999,7 @@ export class HudController {
     q('btn-toggle-server-cfg')?.addEventListener('click', () => {
       this.serverCfgOpen = !this.serverCfgOpen;
       sound.click();
-      this.render();
+      this.renderImmediate();
     });
     q('btn-save-server-url')?.addEventListener('click', () => {
       const inp = document.getElementById('input-server-url') as HTMLInputElement | null;
@@ -1809,7 +2017,7 @@ export class HudController {
         const target = (el as HTMLElement).dataset.plotGo || '';
         this.modal = 'none';
         sound.click();
-        this.render();
+        this.renderImmediate();
         if (target === 'mine') {
           this.game.teleportToPlace('house');
         } else if (target) {
@@ -1823,7 +2031,7 @@ export class HudController {
         if (!sid) return;
         this.modal = 'none';
         sound.click();
-        this.render();
+        this.renderImmediate();
         this.game.teleportToPlayer(sid);
       });
     });
@@ -1832,6 +2040,7 @@ export class HudController {
       el.addEventListener('click', () => {
         const idx = Number((el as HTMLElement).dataset.roleLine || 0);
         this.modal = 'none';
+        this.syncOverlayAndPreview();
         this.game.speakRoleLine(idx);
       });
     });
@@ -1839,6 +2048,7 @@ export class HudController {
       el.addEventListener('click', () => {
         const rid = (el as HTMLElement).dataset.role as Exclude<RpRoleId, 'none'>;
         this.modal = 'none';
+        this.syncOverlayAndPreview();
         this.game.applyRolePreset(rid, false);
       });
     });
@@ -1846,21 +2056,25 @@ export class HudController {
       el.addEventListener('click', () => {
         const sid = (el as HTMLElement).dataset.startStory as Parameters<PikoGame['startStory']>[0];
         this.modal = 'none';
+        this.syncOverlayAndPreview();
         this.game.startStory(sid);
       });
     });
     q('app-open-cctv')?.addEventListener('click', () => {
       this.modal = 'none';
+      this.syncOverlayAndPreview();
       this.game.setCctvFeed('villa_front');
     });
     q('app-door-lock')?.addEventListener('click', () => this.game.toggleFrontDoorLock());
     q('app-gold-house')?.addEventListener('click', () => {
       this.modal = 'none';
+      this.syncOverlayAndPreview();
       this.game.setVillaStyle('gold');
       this.game.teleportToPlace('house');
     });
     q('app-gold-limo')?.addEventListener('click', () => {
       this.modal = 'none';
+      this.syncOverlayAndPreview();
       this.game.setVehicle('gold_limo');
     });
 
@@ -1869,7 +2083,7 @@ export class HudController {
       el.addEventListener('click', () => {
         this.bagCategory = (el as HTMLElement).dataset.bagCat as RpItemCategory;
         sound.click();
-        this.render();
+        this.renderImmediate();
       });
     });
 
@@ -1878,7 +2092,7 @@ export class HudController {
       el.addEventListener('click', () => {
         this.wardrobeTab = (el as HTMLElement).dataset.wardrobeTab as 'style' | 'face' | 'gear';
         sound.click();
-        this.render();
+        this.renderImmediate();
       });
     });
     q('btn-random-outfit')?.addEventListener('click', () => this.game.randomizeAvatar());
@@ -1900,14 +2114,16 @@ export class HudController {
         this.chatOpen = false;
         this.modal = this.modal === nav ? 'none' : nav;
         sound.click();
-        this.render();
+        this.renderImmediate();
       } else if (nav === 'house') {
         this.modal = 'none';
         this.chatOpen = false;
+        this.syncOverlayAndPreview();
         this.game.setMode(this.state?.mode === 'house_edit' ? 'plaza' : 'house_edit');
       } else if (nav === 'parkour') {
         this.modal = 'none';
         this.chatOpen = false;
+        this.syncOverlayAndPreview();
         const inParkour = this.state?.mode === 'parkour_play' || this.state?.mode === 'parkour_build';
         this.game.setMode(inParkour ? 'plaza' : 'parkour_play');
       } else if (nav === 'chat') {
@@ -1917,7 +2133,7 @@ export class HudController {
           this.seenChatCount = this.state.chatHistory.length;
         }
         sound.click();
-        this.render();
+        this.renderImmediate();
       }
     };
 
@@ -1927,20 +2143,23 @@ export class HudController {
 
     q('btn-apply-ai')?.addEventListener('click', () => {
       this.modal = 'none';
+      this.syncOverlayAndPreview();
       this.game.applyAiChallenge(this.aiChallengeIdx);
     });
     q('btn-next-ai')?.addEventListener('click', () => {
       this.aiChallengeIdx = (this.aiChallengeIdx + 1) % AI_DIRECTOR_CHALLENGES.length;
       sound.click();
-      this.render();
+      this.renderImmediate();
     });
     q('app-galakxy-house')?.addEventListener('click', () => {
       this.modal = 'none';
+      this.syncOverlayAndPreview();
       this.game.setVillaStyle('galakxy');
       this.game.teleportToPlace('house');
     });
     q('app-photo-mode')?.addEventListener('click', () => {
       this.modal = 'none';
+      this.syncOverlayAndPreview();
       this.game.setPhotoMode(true);
     });
     q('btn-flip-photo-cam')?.addEventListener('click', () => this.game.flipPhotoCamera());
@@ -1949,6 +2168,7 @@ export class HudController {
     q('btn-exit-umbrella')?.addEventListener('click', () => this.game.toggleUmbrellaTransform());
     q('app-lava-parkour')?.addEventListener('click', () => {
       this.modal = 'none';
+      this.syncOverlayAndPreview();
       this.game.switchParkourTheme('lava');
     });
     q('btn-switch-lava')?.addEventListener('click', () => {
@@ -1957,10 +2177,12 @@ export class HudController {
     });
     q('app-umbrella')?.addEventListener('click', () => {
       this.modal = 'none';
+      this.syncOverlayAndPreview();
       this.game.toggleUmbrellaTransform();
     });
     q('app-monster')?.addEventListener('click', () => {
       this.modal = 'none';
+      this.syncOverlayAndPreview();
       this.game.setVehicle('monster_truck');
     });
 
@@ -1995,6 +2217,7 @@ export class HudController {
       el.addEventListener('click', () => {
         const itemId = (el as HTMLElement).dataset.rpItem as HeldItemId;
         this.modal = 'none';
+        this.syncOverlayAndPreview();
         this.game.equipItem(itemId);
       });
     });
@@ -2014,6 +2237,7 @@ export class HudController {
       el.addEventListener('click', () => {
         const vId = (el as HTMLElement).dataset.vehicle as VehicleId;
         this.modal = 'none';
+        this.syncOverlayAndPreview();
         this.game.setVehicle(vId);
       });
     });
@@ -2022,43 +2246,54 @@ export class HudController {
       el.addEventListener('click', () => {
         const pid = (el as HTMLElement).dataset.portalGo as (typeof PORTAL_SLOTS)[number]['id'];
         this.modal = 'none';
-        this.game.teleportToPortal(pid);
+        this.syncOverlayAndPreview();
+        this.game.enterAdventure(pid);
       });
     });
     q('btn-adv-restart')?.addEventListener('click', () => this.game.restartAdventure());
     q('btn-adv-exit')?.addEventListener('click', () => this.game.exitAdventure());
+    q('btn-adv-win-restart')?.addEventListener('click', () => {
+      sound.click();
+      this.game.restartAdventure();
+    });
+    q('btn-adv-win-exit')?.addEventListener('click', () => {
+      sound.click();
+      this.game.exitAdventure();
+    });
 
     this.root.querySelectorAll('[data-place]').forEach((el) => {
       el.addEventListener('click', () => {
         const pId = (el as HTMLElement).dataset.place as TeleportPlaceId | 'parkour';
         this.modal = 'none';
+        this.syncOverlayAndPreview();
         this.game.teleportToPlace(pId);
       });
     });
 
     q('btn-close-chat')?.addEventListener('click', () => {
       this.chatOpen = false;
-      this.render();
+      this.renderImmediate();
     });
-    q('chat-backdrop')?.addEventListener('click', () => {
+    bindBackdropDismiss('chat-backdrop', () => {
       this.chatOpen = false;
-      this.render();
+      this.renderImmediate();
     });
 
     q('btn-close-modal')?.addEventListener('click', () => {
       this.modal = 'none';
-      this.render();
+      this.renderImmediate();
     });
     q('modal-backdrop')?.addEventListener('click', (e) => {
       if ((e.target as HTMLElement).id === 'modal-backdrop') {
         this.modal = 'none';
-        this.render();
+        this.renderImmediate();
       }
     });
 
     // Mode Banner buttons
     q('btn-toggle-build')?.addEventListener('click', () => {
       this.chatOpen = false;
+      this.syncOverlayAndPreview();
       this.game.setMode('parkour_build');
     });
     q('btn-toggle-play')?.addEventListener('click', () => this.game.setMode('parkour_play'));
@@ -2070,12 +2305,12 @@ export class HudController {
         const style = (el as HTMLElement).dataset.villaStyle as VillaStyleId;
         this.villaStylePopoverOpen = false;
         this.game.setVillaStyle(style);
-        this.render();
+        this.renderImmediate();
       });
     });
     q('btn-share-parkour')?.addEventListener('click', () => {
       this.modal = 'share';
-      this.render();
+      this.renderImmediate();
     });
 
     // Emotes & Safe Chat
@@ -2109,7 +2344,7 @@ export class HudController {
         this.houseAsset = id;
         this.houseDelete = false;
         this.game.house.setTool(this.houseAsset, this.houseColor, false);
-        this.render();
+        this.renderImmediate();
       });
     });
     this.root.querySelectorAll('[data-house-color]').forEach((el) => {
@@ -2117,7 +2352,7 @@ export class HudController {
         this.houseColor = (el as HTMLElement).dataset.houseColor!;
         this.houseDelete = false;
         this.game.house.setTool(this.houseAsset, this.houseColor, false);
-        this.render();
+        this.renderImmediate();
       });
     });
     q('btn-house-rotate')?.addEventListener('click', () => {
@@ -2128,14 +2363,14 @@ export class HudController {
     q('btn-house-delete')?.addEventListener('click', () => {
       this.houseDelete = !this.houseDelete;
       this.game.house.setTool(this.houseAsset, this.houseColor, this.houseDelete);
-      this.render();
+      this.renderImmediate();
     });
     this.root.querySelectorAll('[data-house-preset]').forEach((el) => {
       el.addEventListener('click', () => {
         const pid = (el as HTMLElement).dataset.housePreset as HousePresetId;
         this.housePresetPopoverOpen = false;
         this.game.loadHousePreset(pid);
-        this.render();
+        this.renderImmediate();
       });
     });
     const catRow = q('editor-catalog-row');
@@ -2153,10 +2388,25 @@ export class HudController {
         { passive: false }
       );
     }
+    const parkourCatRow = q('parkour-catalog-row');
+    if (parkourCatRow) {
+      q('btn-parkour-cat-prev')?.addEventListener('click', () => parkourCatRow.scrollBy({ left: -240, behavior: 'smooth' }));
+      q('btn-parkour-cat-next')?.addEventListener('click', () => parkourCatRow.scrollBy({ left: 240, behavior: 'smooth' }));
+      parkourCatRow.addEventListener(
+        'wheel',
+        (e) => {
+          if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+            e.preventDefault();
+            parkourCatRow.scrollLeft += e.deltaY;
+          }
+        },
+        { passive: false }
+      );
+    }
     q('btn-house-reset')?.addEventListener('click', () => {
       this.housePresetPopoverOpen = false;
       this.game.resetHouse();
-      this.render();
+      this.renderImmediate();
     });
 
     // Parkour Builder Toolbar
@@ -2166,7 +2416,7 @@ export class HudController {
         this.blockColor = (el as HTMLElement).dataset.defcolor || this.blockColor;
         this.blockDelete = false;
         this.game.parkour.setTool(this.blockType, this.blockColor, false);
-        this.render();
+        this.renderImmediate();
       });
     });
     this.root.querySelectorAll('[data-block-color]').forEach((el) => {
@@ -2174,7 +2424,7 @@ export class HudController {
         this.blockColor = (el as HTMLElement).dataset.blockColor!;
         this.blockDelete = false;
         this.game.parkour.setTool(this.blockType, this.blockColor, false);
-        this.render();
+        this.renderImmediate();
       });
     });
     q('btn-height-up')?.addEventListener('click', () => this.game.changeBuildHeight(1));
@@ -2183,14 +2433,26 @@ export class HudController {
     q('btn-block-delete')?.addEventListener('click', () => {
       this.blockDelete = !this.blockDelete;
       this.game.parkour.setTool(this.blockType, this.blockColor, this.blockDelete);
-      this.render();
+      this.renderImmediate();
     });
     q('btn-parkour-reset')?.addEventListener('click', () => this.game.resetParkour());
 
     // Wardrobe Modal
-    q('input-avatar-name')?.addEventListener('change', (e) => {
+    const avatarNameInput = q('input-avatar-name') as HTMLInputElement | null;
+    avatarNameInput?.addEventListener('change', (e) => {
       const val = (e.target as HTMLInputElement).value.trim() || 'PikoKaşif';
       this.game.updateAvatar({ name: val });
+    });
+    avatarNameInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const inp = e.target as HTMLInputElement;
+        const val = inp.value.trim() || 'PikoKaşif';
+        this.game.updateAvatar({ name: val });
+        inp.blur();
+        sound.click();
+        this.showToast('✅ İsim kaydedildi!');
+      }
     });
     this.root.querySelectorAll('[data-skin]').forEach((el) => {
       el.addEventListener('click', () => this.game.updateAvatar({ skinColor: (el as HTMLElement).dataset.skin! }));
@@ -2219,20 +2481,33 @@ export class HudController {
     });
 
     // Pet Modal
-    q('input-pet-name')?.addEventListener('change', (e) => {
+    const petNameInput = q('input-pet-name') as HTMLInputElement | null;
+    petNameInput?.addEventListener('change', (e) => {
       const val = (e.target as HTMLInputElement).value.trim() || 'Mırmır';
       this.game.updatePet({ name: val });
+    });
+    petNameInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const inp = e.target as HTMLInputElement;
+        const val = inp.value.trim() || 'Mırmır';
+        this.game.updatePet({ name: val });
+        inp.blur();
+        sound.click();
+        this.showToast('✅ İsim kaydedildi!');
+      }
     });
     q('btn-pet-care')?.addEventListener('click', () => this.game.careForPet());
     q('btn-go-petpark')?.addEventListener('click', () => {
       this.modal = 'none';
+      this.syncOverlayAndPreview();
       this.game.teleportToPetPark();
     });
     this.root.querySelectorAll('[data-pet-trick]').forEach((el) => {
       el.addEventListener('click', () => {
         const trick = (el as HTMLElement).dataset.petTrick as PetTrickId;
         this.modal = 'none';
-        this.render();
+        this.renderImmediate();
         this.game.commandPetTrick(trick);
       });
     });
@@ -2271,6 +2546,7 @@ export class HudController {
       const box = q('share-import-box') as HTMLTextAreaElement | null;
       if (box && this.game.parkour.importShareCode(box.value)) {
         this.modal = 'none';
+        this.syncOverlayAndPreview();
         this.game.setMode('parkour_play');
         this.showToast('🚀 Arkadaşının parkuru yüklendi!');
       } else {

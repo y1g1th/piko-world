@@ -223,20 +223,18 @@ export interface GameStateSnapshot {
   clearedWorlds: AdventureWorldId[];
 }
 
+export interface GameCallbacks {
+  onStateChange: (snap: GameStateSnapshot) => void;
+  onToast: (msg: string) => void;
+  onNeedsUpdate?: (needs: NeedsState) => void;
+}
+
 const SAVE_KEY = 'piko_world_profile_v1';
 const QUALITY_KEY = 'piko_graphics_quality_v1';
 
 export class PikoGame {
-  public readonly isTouch =
-    Boolean(
-      (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
-    ) ||
-    new URLSearchParams(window.location.search).get('touch') === '1' ||
-    'ontouchstart' in window ||
-    navigator.maxTouchPoints > 0 ||
-    window.matchMedia('(pointer: coarse)').matches;
-  public readonly isMobile =
-    /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || this.isTouch;
+  public readonly isTouch: boolean;
+  public readonly isMobile: boolean;
 
   public graphicsQuality: GraphicsQuality = 'auto';
   public resolvedQuality: 'low' | 'high' = 'high';
@@ -331,6 +329,12 @@ export class PikoGame {
   private contextLost = false;
   private bgLeaveTimer = 0;
   private leftOnBackground = false;
+  private lastTime = performance.now();
+  private lastAnimErrorAt = 0;
+  private lastPruneAt = 0;
+  private contextLostRecoveryTimer = 0;
+  private uiOverlayOpen = false;
+  private previewFocus = false;
 
   // Physics & movement (wide plaza fountain ring avoids stacking & flower beds when 20 players join!)
   private playerPos = (() => {
@@ -349,6 +353,8 @@ export class PikoGame {
   private playerRotY = Math.PI;
   private grounded = true;
   private coyoteTimer = 0;
+  private jumpBufferUntil = 0;
+  private playerIsMoving = false;
   private keys = new Set<string>();
   public mobileMove = { x: 0, y: 0 };
 
@@ -356,12 +362,25 @@ export class PikoGame {
   private camYaw = 0;
   private camPitch = 0.42;
   private camDist = 12.5;
+  private parkourBuildPanZ = -16;
   private camPointers = new Map<
     number,
-    { x: number; y: number; startX: number; startY: number; startAt: number; moved: boolean }
+    {
+      x: number;
+      y: number;
+      startX: number;
+      startY: number;
+      startAt: number;
+      lastSeen: number;
+      moved: boolean;
+      pointerType: string;
+      button: number;
+      shiftKey: boolean;
+    }
   >();
+  private editorPlacePointerId: number | null = null;
   private pinchPrevDist: number | null = null;
-  private lastPointerWasMouse = !this.isTouch;
+  private lastPointerWasMouse = true;
   private portalCooldown = 0;
 
   // Raycaster for editors
@@ -369,17 +388,28 @@ export class PikoGame {
   private pointer = new THREE.Vector2();
 
   private clock = new THREE.Clock();
+  private callbacks: GameCallbacks;
   private onStateChange?: (snap: GameStateSnapshot) => void;
   private onToast?: (msg: string) => void;
 
-  constructor(
-    container: HTMLElement,
-    hooks: {
-      onStateChange: (snap: GameStateSnapshot) => void;
-      onToast: (msg: string) => void;
-    }
-  ) {
+  constructor(container: HTMLElement, hooks: GameCallbacks) {
+    const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const isNativeCap = Boolean(
+      (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
+    );
+    const hasFinePointer = Boolean(window.matchMedia?.('(pointer: fine) and (hover: hover)').matches);
+    const isMobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    this.isTouch = Boolean(
+      isNativeCap ||
+        params?.get('touch') === '1' ||
+        isMobileUA ||
+        (!hasFinePointer && window.matchMedia?.('(pointer: coarse)').matches)
+    );
+    this.isMobile = Boolean(isNativeCap || params?.get('android') === '1' || isMobileUA || this.isTouch);
+    this.lastPointerWasMouse = !this.isTouch;
+
     this.container = container;
+    this.callbacks = hooks;
     this.onStateChange = hooks.onStateChange;
     this.onToast = hooks.onToast;
 
@@ -655,6 +685,7 @@ export class PikoGame {
 
   private clearAllRemotePlayers() {
     for (const ent of this.remotePlayers.values()) {
+      ent.avatar.dispose();
       this.scene.remove(ent.avatar.root);
       this.scene.remove(ent.pet.root);
       this.scene.remove(ent.vehicle.root);
@@ -786,7 +817,8 @@ export class PikoGame {
     const worldId = data.worldId || '';
     const visibleInWorld = worldId === this.myWorldId;
     const dist = this.playerPos.distanceTo(avatar.root.position);
-    const lodNametagNear = dist < 18;
+    const nametagHideDist = !this.isMobile || this.remotePlayers.size <= 6 ? 42 : 19;
+    const lodNametagNear = dist < nametagHideDist - 2;
     const lodDetailNear = dist < 32;
     const allowShadow = this.resolvedQuality !== 'low' && lodDetailNear;
 
@@ -892,6 +924,7 @@ export class PikoGame {
   private removeRemotePlayer(id: string) {
     const ent = this.remotePlayers.get(id);
     if (!ent) return;
+    ent.avatar.dispose();
     this.scene.remove(ent.avatar.root);
     this.scene.remove(ent.pet.root);
     this.scene.remove(ent.vehicle.root);
@@ -1054,9 +1087,106 @@ export class PikoGame {
   public setEditorTouchMode(mode: EditorTouchMode) {
     if (this.editorTouchMode === mode) return;
     this.editorTouchMode = mode;
+    this.updateCanvasCursor();
     sound.click();
     this.notify(mode === 'place' ? '👆 Dokunarak Yerleştirme Modu' : '🔄 Kamera Döndürme Modu');
     this.emitState();
+  }
+
+  private updateCanvasCursor(): void {
+    const dom = this.renderer?.domElement;
+    if (!dom) return;
+    if (this.cctvFeed !== null) {
+      dom.style.cursor = 'default';
+      return;
+    }
+    const inEditor = this.mode === 'house_edit' || this.mode === 'parkour_build';
+    let isOrbitDragging = false;
+    for (const rec of this.camPointers.values()) {
+      if (rec.moved || !inEditor || this.editorTouchMode === 'camera') {
+        isOrbitDragging = true;
+        break;
+      }
+    }
+    if (isOrbitDragging) {
+      dom.style.cursor = 'grabbing';
+    } else if (inEditor && this.editorTouchMode === 'place') {
+      dom.style.cursor = 'crosshair';
+    } else {
+      dom.style.cursor = 'grab';
+    }
+  }
+
+  private pruneStalePointers(now = performance.now()): void {
+    let removed = false;
+    for (const [id, rec] of this.camPointers) {
+      if (now - rec.lastSeen > 3500) {
+        this.camPointers.delete(id);
+        if (this.editorPlacePointerId === id) this.editorPlacePointerId = null;
+        removed = true;
+      }
+    }
+    if (this.camPointers.size < 2) {
+      this.pinchPrevDist = null;
+    }
+    if (removed) {
+      this.updateCanvasCursor();
+    }
+  }
+
+  public clearPointerState(): void {
+    this.camPointers.clear();
+    this.pinchPrevDist = null;
+    this.editorPlacePointerId = null;
+    this.updateCanvasCursor();
+  }
+
+  public clearInputs(): void {
+    this.clearPointerState();
+    this.keys.clear();
+    this.mobileMove = { x: 0, y: 0 };
+    this.jumpBufferUntil = 0;
+  }
+
+  public setUiOverlayOpen(open: boolean): void {
+    const next = Boolean(open);
+    if (this.uiOverlayOpen === next) return;
+    this.uiOverlayOpen = next;
+    if (next) {
+      this.clearInputs();
+    }
+  }
+
+  public setPreviewFocus(active: boolean): void {
+    const next = Boolean(active);
+    if (this.previewFocus === next) return;
+    this.previewFocus = next;
+    if (next && !this.isTouch && this.mode === 'plaza' && !this.photoMode && this.cctvFeed === null) {
+      this.camYaw = this.playerRotY + (this.currentVehicle !== 'none' ? 0.48 : 0.32);
+    }
+  }
+
+  public resumeFromForeground(): void {
+    if (document.hidden) return;
+    if (this.bgLeaveTimer) {
+      window.clearTimeout(this.bgLeaveTimer);
+      this.bgLeaveTimer = 0;
+    }
+    this.paused = false;
+    this.clearPointerState();
+    this.lastTime = performance.now();
+    this.clock.start();
+    this.clock.getDelta();
+    sound.resume();
+    if (!this.rafId && !this.contextLost) {
+      this.animate();
+    }
+    if (this.leftOnBackground) {
+      this.leftOnBackground = false;
+      void this.net
+        .switchRoom(this.net.roomCode, this.avatarConfig, this.petConfig, this.world.houses.currentPlayerStyle)
+        .then(() => this.emitState());
+    }
   }
 
   private getParticleMat(hex: string): THREE.MeshBasicMaterial {
@@ -1128,10 +1258,7 @@ export class PikoGame {
         }
         this.clock.stop();
         sound.suspend();
-        this.keys.clear();
-        this.camPointers.clear();
-        this.pinchPrevDist = null;
-        this.mobileMove = { x: 0, y: 0 };
+        this.clearInputs();
 
         // Drop cleanly from server if app/tab stays backgrounded > 6s (prevents mobile ghost players!)
         if (this.bgLeaveTimer) window.clearTimeout(this.bgLeaveTimer);
@@ -1145,42 +1272,49 @@ export class PikoGame {
           }, 6000);
         }
       } else {
-        if (this.bgLeaveTimer) {
-          window.clearTimeout(this.bgLeaveTimer);
-          this.bgLeaveTimer = 0;
-        }
-        this.paused = false;
-        this.clock.start();
-        this.clock.getDelta();
-        sound.resume();
-        if (!this.contextLost && !this.rafId) {
-          this.animate();
-        }
-        if (this.leftOnBackground) {
-          this.leftOnBackground = false;
-          void this.net
-            .switchRoom(this.net.roomCode, this.avatarConfig, this.petConfig, this.world.houses.currentPlayerStyle)
-            .then(() => this.emitState());
-        }
+        this.resumeFromForeground();
       }
     });
 
-    window.addEventListener('blur', () => {
-      this.keys.clear();
-      this.camPointers.clear();
-      this.pinchPrevDist = null;
-      this.mobileMove = { x: 0, y: 0 };
+    window.addEventListener('focus', () => {
+      if (!document.hidden) this.resumeFromForeground();
     });
+    window.addEventListener('pageshow', () => {
+      if (!document.hidden) this.resumeFromForeground();
+    });
+
+    window.addEventListener('blur', () => {
+      this.clearInputs();
+    });
+
+    const onTouchEndCapture = (e: TouchEvent) => {
+      if (e.touches.length === 0) {
+        this.clearPointerState();
+      }
+    };
+    window.addEventListener('touchend', onTouchEndCapture, { capture: true, passive: true });
+    window.addEventListener('touchcancel', onTouchEndCapture, { capture: true, passive: true });
 
     window.addEventListener('keydown', (e) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT' || (e.target as HTMLElement)?.tagName === 'TEXTAREA') return;
+      if (this.uiOverlayOpen) return;
       sound.unlock();
       const k = e.code;
+
+      if (
+        k === 'Space' ||
+        k === 'ArrowUp' ||
+        k === 'ArrowDown' ||
+        k === 'ArrowLeft' ||
+        k === 'ArrowRight'
+      ) {
+        e.preventDefault();
+      }
+
       this.keys.add(k);
 
       if (this.cctvFeed !== null) {
-        if (k === 'Escape') this.setCctvFeed(null);
-        else if (k === 'Digit1') this.setCctvFeed('villa_front');
+        if (k === 'Digit1') this.setCctvFeed('villa_front');
         else if (k === 'Digit2') this.setCctvFeed('villa_vault');
         else if (k === 'Digit3') this.setCctvFeed('town_square');
         else if (k === 'Digit4') this.setCctvFeed('school');
@@ -1202,6 +1336,16 @@ export class PikoGame {
 
       if (k === 'Space' && (this.mode === 'plaza' || this.mode === 'parkour_play' || this.mode === 'adventure')) {
         this.triggerJump();
+      } else if (k === 'KeyG' && (this.mode === 'plaza' || this.mode === 'adventure')) {
+        if (this.ridingDriverId !== '') {
+          this.exitPassengerSeat();
+        } else if (this.currentVehicle !== 'none') {
+          const isForcedAdvVehicle =
+            this.mode === 'adventure' && Boolean(this.adventure.active?.autoVehicle);
+          if (!isForcedAdvVehicle) {
+            this.setVehicle('none');
+          }
+        }
       } else if (k === 'KeyH' && this.currentVehicle !== 'none') {
         this.honkHorn();
       } else if (k === 'KeyT' && this.currentVehicle !== 'none') {
@@ -1213,9 +1357,9 @@ export class PikoGame {
       } else if (k === 'KeyR' && this.mode === 'house_edit') {
         this.house.rotatePreview();
         sound.placeBlock();
-      } else if (k === 'KeyE' && this.mode === 'parkour_build') {
+      } else if ((k === 'Equal' || k === 'BracketRight' || k === 'PageUp') && this.mode === 'parkour_build') {
         this.changeBuildHeight(1);
-      } else if (k === 'KeyQ' && this.mode === 'parkour_build') {
+      } else if ((k === 'Minus' || k === 'BracketLeft' || k === 'PageDown') && this.mode === 'parkour_build') {
         this.changeBuildHeight(-1);
       }
     });
@@ -1226,24 +1370,70 @@ export class PikoGame {
 
     const dom = this.renderer.domElement;
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
+    dom.addEventListener(
+      'touchstart',
+      (e) => {
+        e.preventDefault();
+      },
+      { passive: false }
+    );
+    dom.addEventListener(
+      'touchmove',
+      (e) => {
+        e.preventDefault();
+      },
+      { passive: false }
+    );
 
     dom.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       this.contextLost = true;
+      this.clearPointerState();
       if (this.rafId) {
         cancelAnimationFrame(this.rafId);
         this.rafId = 0;
       }
       this.clock.stop();
       this.notify('⚠️ Grafik bağlantısı duraklatıldı, yeniden bağlanıyor...');
+      if (this.contextLostRecoveryTimer) {
+        window.clearTimeout(this.contextLostRecoveryTimer);
+      }
+      if (!document.hidden) {
+        this.contextLostRecoveryTimer = window.setTimeout(() => {
+          this.contextLostRecoveryTimer = 0;
+          if (!document.hidden && this.contextLost) {
+            try {
+              const gl = this.renderer.getContext();
+              if (gl && !gl.isContextLost()) {
+                this.contextLost = false;
+                this.resumeFromForeground();
+              } else {
+                const ext = gl?.getExtension('WEBGL_lose_context');
+                ext?.restoreContext();
+              }
+            } catch {
+              // ignore if context extension unavailable
+            }
+          }
+        }, 3000);
+      }
     });
 
     dom.addEventListener('webglcontextrestored', () => {
+      if (this.contextLostRecoveryTimer) {
+        window.clearTimeout(this.contextLostRecoveryTimer);
+        this.contextLostRecoveryTimer = 0;
+      }
       this.contextLost = false;
-      this.envRenderTarget?.dispose();
-      this.envRenderTarget = this.createProceduralSkyEnvMap();
-      this.scene.environment = this.envRenderTarget.texture;
-      this.applyGraphicsQuality();
+      try {
+        this.envRenderTarget?.dispose();
+        this.envRenderTarget = this.createProceduralSkyEnvMap();
+        this.scene.environment = this.envRenderTarget.texture;
+        this.applyGraphicsQuality();
+      } catch (err) {
+        console.error('[PikoGame] Sky/env rebuild failed on webglcontextrestored:', err);
+      }
+      this.lastTime = performance.now();
       this.clock.start();
       this.clock.getDelta();
       if (!this.paused && !this.rafId) {
@@ -1255,6 +1445,8 @@ export class PikoGame {
     dom.addEventListener('pointerdown', (e) => {
       if (this.cctvFeed !== null) return;
       sound.unlock();
+      const now = performance.now();
+      this.pruneStalePointers(now);
       this.lastPointerWasMouse = e.pointerType === 'mouse';
       this.updatePointer(e);
 
@@ -1264,27 +1456,63 @@ export class PikoGame {
         isGameplayMode &&
         !this.photoMode &&
         this.cctvFeed === null &&
-        this.camPointers.size === 0 &&
         e.clientX < window.innerWidth * 0.34 &&
         e.clientY > window.innerHeight * 0.45
       ) {
         return;
       }
 
-      if (e.pointerType === 'mouse' && (this.mode === 'house_edit' || this.mode === 'parkour_build')) {
+      // Cap camPointers to at most 2 active entries (evict oldest so stale touches can never lock camera)
+      if (!this.camPointers.has(e.pointerId) && this.camPointers.size >= 2) {
+        let oldestId: number | null = null;
+        let oldestSeen = Infinity;
+        for (const [id, rec] of this.camPointers) {
+          if (rec.lastSeen < oldestSeen) {
+            oldestSeen = rec.lastSeen;
+            oldestId = id;
+          }
+        }
+        if (oldestId !== null) {
+          this.camPointers.delete(oldestId);
+          if (this.editorPlacePointerId === oldestId) this.editorPlacePointerId = null;
+        }
+      }
+
+      const inEditor = this.mode === 'house_edit' || this.mode === 'parkour_build';
+      if (e.pointerType === 'mouse' && inEditor) {
         if (e.button === 2 && !e.shiftKey) {
           this.camPointers.set(e.pointerId, {
             x: e.clientX,
             y: e.clientY,
             startX: e.clientX,
             startY: e.clientY,
-            startAt: performance.now(),
-            moved: true
+            startAt: now,
+            lastSeen: now,
+            moved: true,
+            pointerType: e.pointerType,
+            button: e.button,
+            shiftKey: e.shiftKey
           });
+          this.updateCanvasCursor();
           return;
         }
         if (e.button === 0) {
-          this.handleEditorActionAtPointer(e.shiftKey);
+          this.camPointers.set(e.pointerId, {
+            x: e.clientX,
+            y: e.clientY,
+            startX: e.clientX,
+            startY: e.clientY,
+            startAt: now,
+            lastSeen: now,
+            moved: false,
+            pointerType: e.pointerType,
+            button: e.button,
+            shiftKey: e.shiftKey
+          });
+          if (this.editorTouchMode === 'place') {
+            this.editorPlacePointerId = e.pointerId;
+          }
+          this.updateCanvasCursor();
           return;
         }
       }
@@ -1294,8 +1522,12 @@ export class PikoGame {
         y: e.clientY,
         startX: e.clientX,
         startY: e.clientY,
-        startAt: performance.now(),
-        moved: false
+        startAt: now,
+        lastSeen: now,
+        moved: false,
+        pointerType: e.pointerType,
+        button: e.button,
+        shiftKey: e.shiftKey
       });
 
       if (this.camPointers.size === 2) {
@@ -1304,9 +1536,12 @@ export class PikoGame {
         pts[0].moved = true;
         pts[1].moved = true;
       }
+      this.updateCanvasCursor();
     });
 
     window.addEventListener('pointermove', (e) => {
+      const now = performance.now();
+      this.pruneStalePointers(now);
       if (e.pointerType === 'mouse') {
         this.lastPointerWasMouse = true;
         this.updatePointer(e);
@@ -1319,9 +1554,14 @@ export class PikoGame {
       const dy = e.clientY - rec.y;
       rec.x = e.clientX;
       rec.y = e.clientY;
+      rec.lastSeen = now;
 
       if (!rec.moved && Math.hypot(e.clientX - rec.startX, e.clientY - rec.startY) > 10) {
         rec.moved = true;
+        if (this.editorPlacePointerId === e.pointerId) {
+          this.editorPlacePointerId = null;
+        }
+        this.updateCanvasCursor();
       }
 
       if (this.camPointers.size >= 2) {
@@ -1339,7 +1579,10 @@ export class PikoGame {
 
       const inEditor = this.mode === 'house_edit' || this.mode === 'parkour_build';
       const canOrbit =
-        !inEditor || e.pointerType === 'mouse' || this.editorTouchMode === 'camera' || rec.moved;
+        !inEditor ||
+        this.editorTouchMode === 'camera' ||
+        rec.moved ||
+        (e.pointerType === 'mouse' && rec.button === 2);
       if (canOrbit) {
         const sensX = e.pointerType === 'touch' ? 0.0075 : 0.0065;
         const sensY = e.pointerType === 'touch' ? 0.0055 : 0.005;
@@ -1352,37 +1595,52 @@ export class PikoGame {
       const rec = this.camPointers.get(e.pointerId);
       if (!rec) return;
 
-      const wasQuickTap = !rec.moved && performance.now() - rec.startAt < 320;
+      const distMoved = Math.hypot(e.clientX - rec.startX, e.clientY - rec.startY);
+      const wasTap = !rec.moved && distMoved <= 10;
+      const wasQuickTouchTap = wasTap && performance.now() - rec.startAt < 380;
       this.camPointers.delete(e.pointerId);
+      if (this.editorPlacePointerId === e.pointerId) {
+        this.editorPlacePointerId = null;
+      }
       if (this.camPointers.size < 2) {
         this.pinchPrevDist = null;
       }
+      this.updateCanvasCursor();
 
-      if (
-        e.pointerType !== 'mouse' &&
-        wasQuickTap &&
-        this.editorTouchMode === 'place' &&
-        (this.mode === 'house_edit' || this.mode === 'parkour_build')
-      ) {
-        this.updatePointer(e);
-        this.handleEditorActionAtPointer(false);
+      const inEditor = this.mode === 'house_edit' || this.mode === 'parkour_build';
+      if (inEditor && this.editorTouchMode === 'place') {
+        if (e.pointerType === 'mouse' && rec.button === 0 && wasTap) {
+          this.updatePointer(e);
+          this.handleEditorActionAtPointer(Boolean(rec.shiftKey || e.shiftKey));
+        } else if (e.pointerType !== 'mouse' && wasQuickTouchTap) {
+          this.updatePointer(e);
+          this.handleEditorActionAtPointer(false);
+        }
       }
     });
 
     window.addEventListener('pointercancel', (e) => {
       this.camPointers.delete(e.pointerId);
+      if (this.editorPlacePointerId === e.pointerId) {
+        this.editorPlacePointerId = null;
+      }
       if (this.camPointers.size < 2) {
         this.pinchPrevDist = null;
       }
+      this.updateCanvasCursor();
     });
 
     dom.addEventListener(
       'wheel',
       (e) => {
-        this.camDist = Math.max(6, Math.min(26, this.camDist + e.deltaY * 0.01));
+        e.preventDefault();
+        const scale = e.ctrlKey ? 0.06 : 0.01;
+        this.camDist = THREE.MathUtils.clamp(this.camDist + e.deltaY * scale, 6, 26);
       },
-      { passive: true }
+      { passive: false }
     );
+
+    this.updateCanvasCursor();
   }
 
   private updatePointer(e: PointerEvent) {
@@ -1397,6 +1655,7 @@ export class PikoGame {
       return;
     }
     if (this.grounded || this.coyoteTimer > 0) {
+      this.jumpBufferUntil = 0;
       const jumpPower = performance.now() < this.jumpBoostUntil ? 13.8 : 10.6;
       this.playerVelY = jumpPower;
       this.grounded = false;
@@ -1407,10 +1666,13 @@ export class PikoGame {
         this.playerAvatar.triggerKickflip();
         this.spawnBurst(this.playerPos.clone(), '#ff5d9e', 10, true);
       }
+    } else {
+      this.jumpBufferUntil = performance.now() + 150;
     }
   }
 
   public setMode(newMode: GameMode) {
+    this.clearPointerState();
     const prevMode = this.mode;
     if (this.ridingDriverId !== '' && newMode !== 'plaza' && newMode !== 'adventure') {
       this.exitPassengerSeat(true);
@@ -1473,16 +1735,18 @@ export class PikoGame {
     } else if (newMode === 'parkour_build') {
       this.setVehicle('none', true);
       this.editorTouchMode = 'place';
+      this.parkourBuildPanZ = -16;
       this.camYaw = 0.45;
       this.camPitch = 0.78;
       this.camDist = 22;
       this.notify(
         this.isTouch
           ? '🧱 Parkur İnşa Modu! Dokunarak blok koy, alttan yüksekliği ayarla, OYNA ile hemen test et!'
-          : '🧱 Parkur İnşa Modu! Tıkla blok koy, Q/E ile yükseklik değiştir, OYNA ile hemen test et!'
+          : '🧱 Parkur İnşa Modu! Tıkla blok koy, W/S ileri-geri, A/D döndür, +/- ile yükseklik değiştir!'
       );
     }
 
+    this.updateCanvasCursor();
     this.emitState();
   }
 
@@ -1500,6 +1764,7 @@ export class PikoGame {
   }
 
   public enterAdventure(id: AdventureWorldId) {
+    this.clearPointerState();
     if (this.ridingDriverId !== '') this.exitPassengerSeat(true);
     if (this.cctvFeed) this.setCctvFeed(null);
     if (this.photoMode) this.setPhotoMode(false);
@@ -1564,6 +1829,7 @@ export class PikoGame {
 
   /** Leave the current world and walk back out of its town gate. */
   public exitAdventure() {
+    this.clearPointerState();
     if (this.mode !== 'adventure') return;
     this.setMode('plaza');
   }
@@ -1608,13 +1874,13 @@ export class PikoGame {
     if (this.mode !== 'plaza') this.setMode('plaza');
     if (this.currentVehicle !== 'none') this.setVehicle('none', true);
     this.adventure.disarm(id);
-    // Stand ~7m in front of the gate, facing it
+    // Stand ~8.5m in front of the gate, facing it with the floating sign cleanly framed
     const dir = new THREE.Vector3(slot.returnPos.x - slot.gatePos.x, 0, slot.returnPos.z - slot.gatePos.z).normalize();
-    this.playerPos.set(slot.gatePos.x + dir.x * 7.5, 0.16, slot.gatePos.z + dir.z * 7.5);
+    this.playerPos.set(slot.gatePos.x + dir.x * 8.5, 0.16, slot.gatePos.z + dir.z * 8.5);
     this.playerRotY = slot.returnRotY + Math.PI;
     this.camYaw = slot.returnRotY;
-    this.camPitch = 0.32;
-    this.camDist = 12;
+    this.camPitch = 0.28;
+    this.camDist = 13.5;
     this.playerVelY = 0;
     this.playerAvatar.root.position.copy(this.playerPos);
     this.playerPet.root.position.set(this.playerPos.x + 1.3, this.playerPos.y, this.playerPos.z);
@@ -1671,6 +1937,12 @@ export class PikoGame {
 
   public triggerTurboBoost() {
     if ((this.mode !== 'plaza' && this.mode !== 'adventure') || this.currentVehicle === 'none') return;
+    if (
+      this.mode === 'adventure' &&
+      (this.adventure.active as { isMovementLocked?: () => boolean } | null)?.isMovementLocked?.()
+    ) {
+      return;
+    }
     const now = performance.now();
     if (now < this.turboCooldownUntil) {
       const rem = Math.ceil((this.turboCooldownUntil - now) / 1000);
@@ -2795,6 +3067,7 @@ export class PikoGame {
   }
 
   public setPhotoMode(enabled: boolean) {
+    this.clearPointerState();
     this.photoMode = enabled;
     this.playerAvatar.setLabelsVisible(!enabled);
     for (const ent of this.remotePlayers.values()) {
@@ -2897,11 +3170,13 @@ export class PikoGame {
   }
 
   public setCctvFeed(feed: CctvFeedId | null) {
+    this.clearPointerState();
     if (feed && this.photoMode) this.setPhotoMode(false);
     if (feed && this.mode !== 'plaza') this.setMode('plaza');
     this.cctvFeed = feed;
     this.camera.fov = feed ? CCTV_FEEDS[feed].fov : 56;
     this.camera.updateProjectionMatrix();
+    this.updateCanvasCursor();
     sound.click();
     if (feed) {
       this.checkStoryTrigger({ type: 'open_cctv' });
@@ -3192,7 +3467,9 @@ export class PikoGame {
     }
 
     if (this.ridingDriverId !== '') {
+      this.playerIsMoving = false;
       // Passenger position is attached directly after remote drivers update in animate()
+      const prevBoost = this.needs.state.wellbeingBoost;
       const needsChanged = this.needs.update(dt, {
         mode: this.mode,
         paused: this.photoMode || this.cctvFeed !== null,
@@ -3205,7 +3482,12 @@ export class PikoGame {
           this.notify(msg);
         }
       });
-      if (needsChanged) this.emitState();
+      if (needsChanged) {
+        this.callbacks.onNeedsUpdate?.(this.needs.getSnapshot());
+        if (prevBoost !== this.needs.state.wellbeingBoost) {
+          this.emitState();
+        }
+      }
       return;
     }
 
@@ -3233,15 +3515,24 @@ export class PikoGame {
       return;
     }
 
-    let moveX = this.mobileMove.x;
-    let moveZ = this.mobileMove.y;
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) moveZ -= 1;
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) moveZ += 1;
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) moveX -= 1;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) moveX += 1;
+    const advLocked =
+      this.mode === 'adventure' &&
+      Boolean((this.adventure.active as { isMovementLocked?: () => boolean } | null)?.isMovementLocked?.());
+
+    let moveX = 0;
+    let moveZ = 0;
+    if (!this.uiOverlayOpen && !advLocked) {
+      moveX = this.mobileMove.x;
+      moveZ = this.mobileMove.y;
+      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) moveZ -= 1;
+      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) moveZ += 1;
+      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) moveX -= 1;
+      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) moveX += 1;
+    }
 
     const rawLen = Math.hypot(moveX, moveZ);
     const isMoving = rawLen > 0.08;
+    this.playerIsMoving = isMoving;
 
     if (isMoving) {
       moveX /= rawLen;
@@ -3276,7 +3567,13 @@ export class PikoGame {
 
       this.playerPos.x += worldX * effectiveSpeed * dt;
       this.playerPos.z += worldZ * effectiveSpeed * dt;
-      this.playerRotY = Math.atan2(worldX, worldZ);
+      const targetRot = Math.atan2(worldX, worldZ);
+      if (this.currentVehicle !== 'none') {
+        const rotDelta = Math.atan2(Math.sin(targetRot - this.playerRotY), Math.cos(targetRot - this.playerRotY));
+        this.playerRotY += rotDelta * (1 - Math.exp(-10.5 * dt));
+      } else {
+        this.playerRotY = targetRot;
+      }
     }
 
     // Gravity (portal worlds may use low gravity, e.g. the Moon Base!)
@@ -3461,6 +3758,10 @@ export class PikoGame {
 
     if (this.grounded) {
       this.coyoteTimer = 0.12;
+      if (this.jumpBufferUntil > 0 && performance.now() <= this.jumpBufferUntil && !this.uiOverlayOpen) {
+        this.jumpBufferUntil = 0;
+        this.triggerJump();
+      }
     } else if (this.playerVelY > 0.5) {
       this.coyoteTimer = 0;
     } else if (this.coyoteTimer > 0) {
@@ -3525,6 +3826,7 @@ export class PikoGame {
     });
     this.tornadoShake = tornadoRes.shake;
 
+    const prevBoost = this.needs.state.wellbeingBoost;
     const needsChanged = this.needs.update(dt, {
       mode: this.mode,
       paused: this.photoMode || this.cctvFeed !== null,
@@ -3537,7 +3839,12 @@ export class PikoGame {
         this.notify(msg);
       }
     });
-    if (needsChanged) this.emitState();
+    if (needsChanged) {
+      this.callbacks.onNeedsUpdate?.(this.needs.getSnapshot());
+      if (prevBoost !== this.needs.state.wellbeingBoost) {
+        this.emitState();
+      }
+    }
 
     this.net.sendMove(
       this.playerPos.x,
@@ -3564,6 +3871,42 @@ export class PikoGame {
       return;
     }
 
+    // Smooth PC keyboard camera orbit & editor navigation
+    if (!this.uiOverlayOpen) {
+      const orbitSpeed = 1.9;
+      if (this.keys.has('KeyQ')) this.camYaw += orbitSpeed * dt;
+      if (
+        this.keys.has('KeyZ') ||
+        (this.keys.has('KeyE') &&
+          (this.mode === 'parkour_play' || this.mode === 'house_edit' || this.mode === 'parkour_build'))
+      ) {
+        this.camYaw -= orbitSpeed * dt;
+      }
+
+      if (this.mode === 'house_edit' || this.mode === 'parkour_build') {
+        if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) this.camYaw += orbitSpeed * dt;
+        if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) this.camYaw -= orbitSpeed * dt;
+
+        if (this.mode === 'house_edit') {
+          if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) {
+            this.camDist = THREE.MathUtils.clamp(this.camDist - 10 * dt, 6, 26);
+            this.camPitch = THREE.MathUtils.clamp(this.camPitch - 0.35 * dt, 0.25, 1.25);
+          }
+          if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) {
+            this.camDist = THREE.MathUtils.clamp(this.camDist + 10 * dt, 6, 26);
+            this.camPitch = THREE.MathUtils.clamp(this.camPitch + 0.35 * dt, 0.25, 1.25);
+          }
+        } else if (this.mode === 'parkour_build') {
+          if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) {
+            this.parkourBuildPanZ = THREE.MathUtils.clamp(this.parkourBuildPanZ - 24 * dt, -75, 12);
+          }
+          if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) {
+            this.parkourBuildPanZ = THREE.MathUtils.clamp(this.parkourBuildPanZ + 24 * dt, -75, 12);
+          }
+        }
+      }
+    }
+
     this.tmpCamFocus.set(this.playerPos.x, this.playerPos.y + 1.6, this.playerPos.z);
     let targetDist = this.camDist;
     let targetPitch = this.camPitch;
@@ -3571,7 +3914,20 @@ export class PikoGame {
     if (this.mode === 'house_edit') {
       this.tmpCamFocus.copy(this.house.getEditFocusWorldPos());
     } else if (this.mode === 'parkour_build') {
-      this.tmpCamFocus.set(PARKOUR_ORIGIN.x, PARKOUR_ORIGIN.y + this.parkour.buildY, PARKOUR_ORIGIN.z - 16);
+      this.tmpCamFocus.set(
+        PARKOUR_ORIGIN.x,
+        PARKOUR_ORIGIN.y + this.parkour.buildY,
+        PARKOUR_ORIGIN.z + this.parkourBuildPanZ
+      );
+    } else if (this.previewFocus && !this.isTouch && this.mode === 'plaza' && !this.photoMode) {
+      const hasCar = this.currentVehicle !== 'none';
+      targetDist = hasCar ? 7.4 : 6.4;
+      targetPitch = 0.22;
+      const sideOffset = hasCar ? 1.85 : 1.55;
+      // Offset look target to camera-left so the live 3D avatar/pet/car sits cleanly beside left-docked modals
+      this.tmpCamFocus.x -= Math.cos(this.camYaw) * sideOffset;
+      this.tmpCamFocus.z += Math.sin(this.camYaw) * sideOffset;
+      this.tmpCamFocus.y = this.playerPos.y + (hasCar ? 1.35 : 1.45);
     } else if (this.mode === 'plaza' && this.world.houses.isOnRearBalcony) {
       // Unobstructed panoramic framing for 2F Rear Balcony (Telescope + Water Slide + Pool!)
       targetDist = Math.min(this.camDist, 10.5);
@@ -3582,10 +3938,18 @@ export class PikoGame {
       targetPitch = Math.max(this.camPitch, 0.64);
     }
 
-    if (this.mode === 'adventure' && this.currentVehicle !== 'none' && this.camPointers.size === 0) {
+    if (
+      (this.mode === 'adventure' || this.mode === 'plaza') &&
+      this.currentVehicle !== 'none' &&
+      this.camPointers.size === 0 &&
+      (this.mode === 'adventure' || this.playerIsMoving) &&
+      !this.previewFocus &&
+      !this.photoMode
+    ) {
       const desiredYaw = this.playerRotY + Math.PI;
       const delta = Math.atan2(Math.sin(desiredYaw - this.camYaw), Math.cos(desiredYaw - this.camYaw));
-      this.camYaw += delta * (1 - Math.exp(-3.5 * dt));
+      const followRate = this.mode === 'adventure' ? 3.5 : 2.1;
+      this.camYaw += delta * (1 - Math.exp(-followRate * dt));
     }
 
     const horiz = Math.cos(targetPitch) * targetDist;
@@ -3626,9 +3990,19 @@ export class PikoGame {
       return;
     }
     this.rafId = requestAnimationFrame(this.animate);
-    const dt = Math.min(0.05, this.clock.getDelta());
 
-    const tex = getTownTextures();
+    try {
+      const nowFrame = performance.now();
+      const dt = Math.min(0.05, Math.max(0.0001, (nowFrame - this.lastTime) / 1000));
+      this.lastTime = nowFrame;
+      this.clock.getDelta();
+
+      if (nowFrame - this.lastPruneAt >= 1000) {
+        this.lastPruneAt = nowFrame;
+        this.pruneStalePointers(nowFrame);
+      }
+
+      const tex = getTownTextures();
     const inAdventure = this.mode === 'adventure';
     const isIndoors = inAdventure || Boolean(this.world.interiors.activeBuildingId || this.world.houses.isInsideVilla);
     const cctvOutdoor = this.cctvFeed === 'villa_front' || this.cctvFeed === 'town_square' || this.cctvFeed === 'school';
@@ -3772,8 +4146,10 @@ export class PikoGame {
       }
 
       const dist = this.playerPos.distanceTo(ent.avatar.root.position);
-      if (ent.lodNametagNear && dist > 19) ent.lodNametagNear = false;
-      else if (!ent.lodNametagNear && dist < 17) ent.lodNametagNear = true;
+      const nametagHideDist = !this.isMobile || this.remotePlayers.size <= 6 ? 42 : 19;
+      const nametagShowDist = nametagHideDist - 2;
+      if (ent.lodNametagNear && dist > nametagHideDist) ent.lodNametagNear = false;
+      else if (!ent.lodNametagNear && dist < nametagShowDist) ent.lodNametagNear = true;
       ent.avatar.setNametagLodVisible(ent.lodNametagNear);
 
       if (ent.lodDetailNear && dist > 33) ent.lodDetailNear = false;
@@ -3866,20 +4242,31 @@ export class PikoGame {
       this.emitState();
     }
 
-    // Update editor placement ghosts (mouse hover only so touchscreens don't show stale floating ghosts)
+    // Update editor placement ghosts (mouse hover on PC; floor-center ghost on touch in villa editor for rotate preview)
     if (this.mode === 'house_edit' || this.mode === 'parkour_build') {
       if (this.lastPointerWasMouse) {
         this.raycaster.setFromCamera(this.pointer, this.camera);
         this.house.updateGhostFromRay(this.raycaster, this.mode === 'house_edit');
         this.parkour.updateGhostFromRay(this.raycaster, this.mode === 'parkour_build');
       } else {
-        this.house.updateGhostFromRay(this.raycaster, false);
+        if (this.mode === 'house_edit') {
+          this.house.setGhostAtFloorCenter(this.editorTouchMode === 'place' && !this.house.deleteMode);
+        } else {
+          this.house.setGhostAtFloorCenter(false);
+        }
         this.parkour.updateGhostFromRay(this.raycaster, false);
       }
     }
 
-    this.updateParticles(dt);
-    this.updateCamera(dt);
-    this.renderer.render(this.scene, this.camera);
+      this.updateParticles(dt);
+      this.updateCamera(dt);
+      this.renderer.render(this.scene, this.camera);
+    } catch (err) {
+      const nowErr = performance.now();
+      if (nowErr - this.lastAnimErrorAt > 2000) {
+        this.lastAnimErrorAt = nowErr;
+        console.error('[PikoGame] Frame update/render error:', err);
+      }
+    }
   };
 }

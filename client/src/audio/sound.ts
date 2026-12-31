@@ -16,8 +16,11 @@ class SoundEngine {
   private ensureContext(): AudioContext | null {
     if (this.muted) return null;
     const ctx = this.getOrCreateContext();
-    if (ctx && ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
+    if (ctx) {
+      const st = ctx.state as string;
+      if (st === 'suspended' || st === 'interrupted') {
+        ctx.resume().catch(() => {});
+      }
     }
     return ctx;
   }
@@ -25,7 +28,8 @@ class SoundEngine {
   public unlock(): void {
     const ctx = this.getOrCreateContext();
     if (!ctx) return;
-    if (ctx.state === 'suspended') {
+    const st = ctx.state as string;
+    if (st === 'suspended' || st === 'interrupted') {
       try {
         const silentBuf = ctx.createBuffer(1, 1, 22050);
         const src = ctx.createBufferSource();
@@ -53,8 +57,11 @@ class SoundEngine {
   }
 
   public resume(): void {
-    if (!this.muted && this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+    if (!this.muted && this.ctx) {
+      const st = this.ctx.state as string;
+      if (st === 'suspended' || st === 'interrupted') {
+        this.ctx.resume().catch(() => {});
+      }
     }
   }
 

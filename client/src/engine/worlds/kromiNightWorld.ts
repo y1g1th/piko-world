@@ -29,7 +29,7 @@ export class KromiNightWorld implements AdventureWorld {
   readonly tagline = 'Neon karolarda dans et, Kuromi şakasına yakalanma!';
   readonly accent = '#ff4fd8';
   readonly group = new THREE.Group();
-  readonly spawnLocal = new THREE.Vector3(0, 0, 10.5);
+  readonly spawnLocal = new THREE.Vector3(0, 0.02, 6.2);
   readonly exitLocal = new THREE.Vector3(-10.5, 0, 14.5);
   readonly gravityMul = 1;
   readonly speedMul = 1.1;
@@ -812,6 +812,13 @@ export class KromiNightWorld implements AdventureWorld {
   }
 
   resolveGround(playerLocal: THREE.Vector3, _velY: number, _ctx: WorldContext): WorldGroundResult {
+    const halfFloor = (GRID * TILE) / 2 + 0.25;
+    if (
+      Math.abs(playerLocal.x - FLOOR_CX) <= halfFloor &&
+      Math.abs(playerLocal.z - FLOOR_CZ) <= halfFloor
+    ) {
+      return { groundY: 0.08 };
+    }
     const d = Math.hypot(playerLocal.x, playerLocal.z);
     if (d <= 39.5) return { groundY: 0 };
     return { groundY: null };

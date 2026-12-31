@@ -39,8 +39,47 @@ export class TouchControlsController {
   private exitCarBtn: HTMLButtonElement;
 
   private joyPointerId: number | null = null;
+  private joyLastEventAt = 0;
   private joyCenterX = 0;
   private joyCenterY = 0;
+
+  private readonly onWindowPointerMove = (e: PointerEvent) => {
+    if (this.joyPointerId === null || e.pointerId !== this.joyPointerId) return;
+    e.preventDefault();
+    this.joyLastEventAt = performance.now();
+    this.updateJoystick(e.clientX, e.clientY);
+  };
+
+  private readonly onWindowPointerUp = (e: PointerEvent) => {
+    if (this.joyPointerId === null || e.pointerId !== this.joyPointerId) return;
+    this.resetJoystick();
+  };
+
+  private readonly onJoyLostPointerCapture = (e: PointerEvent) => {
+    if (this.joyPointerId === null || e.pointerId === this.joyPointerId) {
+      this.resetJoystick();
+    }
+  };
+
+  private readonly onWindowTouchEnd = (e: TouchEvent) => {
+    if (e.touches.length === 0 && this.joyPointerId !== null) {
+      this.resetJoystick();
+    }
+  };
+
+  private readonly onRootTouchGuard = (e: TouchEvent) => {
+    const target = e.target as Element | null;
+    if (
+      target &&
+      (this.joyZone.contains(target) || Boolean(target.closest('.touch-action-btn, .touch-drop-btn')))
+    ) {
+      e.preventDefault();
+    }
+  };
+
+  private readonly onRootContextMenu = (e: Event) => {
+    e.preventDefault();
+  };
 
   private readonly onWindowBlur = () => {
     this.resetJoystick();
@@ -171,24 +210,57 @@ export class TouchControlsController {
     this.bindJoystick();
     this.bindButtons();
 
+    this.root.addEventListener('touchstart', this.onRootTouchGuard, { passive: false });
+    this.root.addEventListener('touchmove', this.onRootTouchGuard, { passive: false });
+    this.root.addEventListener('contextmenu', this.onRootContextMenu);
+
+    window.addEventListener('pointermove', this.onWindowPointerMove, { passive: false });
+    window.addEventListener('pointerup', this.onWindowPointerUp);
+    window.addEventListener('pointercancel', this.onWindowPointerUp);
+    window.addEventListener('touchend', this.onWindowTouchEnd, true);
+    window.addEventListener('touchcancel', this.onWindowTouchEnd, true);
     window.addEventListener('blur', this.onWindowBlur);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
   }
 
   public destroy() {
     this.resetJoystick();
+    this.joyZone.removeEventListener('lostpointercapture', this.onJoyLostPointerCapture);
+    this.root.removeEventListener('touchstart', this.onRootTouchGuard);
+    this.root.removeEventListener('touchmove', this.onRootTouchGuard);
+    this.root.removeEventListener('contextmenu', this.onRootContextMenu);
+    window.removeEventListener('pointermove', this.onWindowPointerMove);
+    window.removeEventListener('pointerup', this.onWindowPointerUp);
+    window.removeEventListener('pointercancel', this.onWindowPointerUp);
+    window.removeEventListener('touchend', this.onWindowTouchEnd, true);
+    window.removeEventListener('touchcancel', this.onWindowTouchEnd, true);
     window.removeEventListener('blur', this.onWindowBlur);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
   }
 
+  private safeHasCapture(pointerId: number): boolean {
+    try {
+      return this.joyZone.hasPointerCapture(pointerId);
+    } catch {
+      return false;
+    }
+  }
+
   private bindJoystick() {
     this.joyZone.addEventListener('pointerdown', (e) => {
-      if (this.joyPointerId !== null) return;
+      if (this.joyPointerId !== null) {
+        const isStale =
+          performance.now() - this.joyLastEventAt > 3500 ||
+          !this.safeHasCapture(this.joyPointerId);
+        if (!isStale) return;
+        this.resetJoystick();
+      }
       e.stopPropagation();
       e.preventDefault();
       sound.unlock();
 
       this.joyPointerId = e.pointerId;
+      this.joyLastEventAt = performance.now();
       try {
         this.joyZone.setPointerCapture(e.pointerId);
       } catch {
@@ -221,27 +293,7 @@ export class TouchControlsController {
       this.updateJoystick(e.clientX, e.clientY);
     });
 
-    this.joyZone.addEventListener('pointermove', (e) => {
-      if (e.pointerId !== this.joyPointerId) return;
-      e.stopPropagation();
-      this.updateJoystick(e.clientX, e.clientY);
-    });
-
-    const handleRelease = (e: PointerEvent) => {
-      if (e.pointerId !== this.joyPointerId) return;
-      e.stopPropagation();
-      try {
-        if (this.joyZone.hasPointerCapture(e.pointerId)) {
-          this.joyZone.releasePointerCapture(e.pointerId);
-        }
-      } catch {
-        // ignore
-      }
-      this.resetJoystick();
-    };
-
-    this.joyZone.addEventListener('pointerup', handleRelease);
-    this.joyZone.addEventListener('pointercancel', handleRelease);
+    this.joyZone.addEventListener('lostpointercapture', this.onJoyLostPointerCapture);
   }
 
   private updateJoystick(clientX: number, clientY: number) {
@@ -272,8 +324,19 @@ export class TouchControlsController {
     this.joyBase.classList.toggle('sprinting', mag >= 0.85);
   }
 
-  private resetJoystick() {
+  public resetJoystick(): void {
+    const pid = this.joyPointerId;
     this.joyPointerId = null;
+    this.joyLastEventAt = 0;
+    if (pid !== null) {
+      try {
+        if (this.joyZone.hasPointerCapture(pid)) {
+          this.joyZone.releasePointerCapture(pid);
+        }
+      } catch {
+        // ignore if pointer is no longer active
+      }
+    }
     this.joyBase.style.transform = 'translate3d(0px, 0px, 0px)';
     this.joyKnob.style.transform = 'translate3d(0px, 0px, 0px)';
     this.joyBase.classList.remove('active', 'sprinting');
@@ -306,18 +369,23 @@ export class TouchControlsController {
     });
   }
 
-  public syncState(snap: GameStateSnapshot): void {
+  public syncState(snap: GameStateSnapshot, overlayOpen = false): void {
     const shouldHide =
+      overlayOpen ||
       snap.mode === 'house_edit' ||
       snap.mode === 'parkour_build' ||
       snap.photoMode ||
       snap.cctvFeed !== null;
 
-    this.root.classList.toggle('hidden', shouldHide);
     if (shouldHide) {
-      if (this.joyPointerId !== null) this.resetJoystick();
+      this.root.classList.add('hidden');
+      if (this.joyPointerId !== null || this.game.mobileMove.x !== 0 || this.game.mobileMove.y !== 0) {
+        this.resetJoystick();
+      }
       return;
     }
+
+    this.root.classList.remove('hidden');
 
     const isPassenger = snap.ridingDriverId !== '';
     if (isPassenger) {

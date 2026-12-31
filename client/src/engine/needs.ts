@@ -105,7 +105,7 @@ export class NeedsSystem {
   }
 
   private checkEmitChanged(): boolean {
-    const key = `${Math.round(this.state.energy)}_${Math.round(this.state.hunger)}_${Math.round(this.state.happiness)}_${Math.round(this.state.hygiene)}_${this.state.wellbeingBoost ? 1 : 0}`;
+    const key = `${Math.round(this.state.energy / 2)}_${Math.round(this.state.hunger / 2)}_${Math.round(this.state.happiness / 2)}_${Math.round(this.state.hygiene / 2)}_${this.state.wellbeingBoost ? 1 : 0}`;
     if (key !== this.lastEmittedKey) {
       this.lastEmittedKey = key;
       return true;

@@ -250,25 +250,66 @@ export class HouseSystem {
     }
   }
 
-  public handleClick(raycaster: THREE.Raycaster, forceDelete: boolean): 'placed' | 'deleted' | 'limit' | 'none' {
-    if (forceDelete || this.deleteMode) {
-      const targets = Array.from(this.itemMeshes.values());
-      const hits = raycaster.intersectObjects(targets, true);
-      if (hits.length > 0) {
-        let obj: THREE.Object3D | null = hits[0].object;
-        while (obj && !obj.userData.houseItemId) {
-          obj = obj.parent;
-        }
-        if (obj?.userData.houseItemId) {
-          this.pushUndo();
-          const id = obj.userData.houseItemId as string;
-          this.data.items = this.data.items.filter((i) => i.id !== id);
-          this.save();
-          this.renderAllItems();
-          return 'deleted';
+  public setGhostAtFloorCenter(visible: boolean): void {
+    if (!visible || this.deleteMode) {
+      this.ghostGroup.visible = false;
+      return;
+    }
+    const centerPx = Math.round(((this.clampMinX + this.clampMaxX) * 0.5) * 2) / 2;
+    const centerPz = Math.round(((this.clampMinZ + this.clampMaxZ) * 0.5) * 2) / 2;
+    this.ghostGroup.position.set(centerPx, this.floorY, centerPz);
+    this.ghostGroup.rotation.y = this.previewRotY;
+    this.ghostGroup.visible = true;
+  }
+
+  public deleteItemFromRay(raycaster: THREE.Raycaster): boolean {
+    const targets = Array.from(this.itemMeshes.values());
+    const hits = raycaster.intersectObjects(targets, true);
+    if (hits.length > 0) {
+      let obj: THREE.Object3D | null = hits[0].object;
+      while (obj && !obj.userData.houseItemId) {
+        obj = obj.parent;
+      }
+      if (obj?.userData.houseItemId) {
+        this.pushUndo();
+        const id = obj.userData.houseItemId as string;
+        this.data.items = this.data.items.filter((i) => i.id !== id);
+        this.save();
+        this.renderAllItems();
+        return true;
+      }
+    }
+
+    // Touch-friendly fallback: intersect floor plane and delete closest item within 0.95m (local villa space)
+    const planeHits = raycaster.intersectObject(this.editPlane);
+    if (planeHits.length > 0 && this.data.items.length > 0) {
+      this.editorRoot.updateWorldMatrix(true, false);
+      const localP = this.editorRoot.worldToLocal(planeHits[0].point.clone());
+      let bestItem: HouseItem | null = null;
+      let bestDist = 0.95;
+      for (const item of this.data.items) {
+        const d = Math.hypot(item.pos[0] - localP.x, item.pos[2] - localP.z);
+        if (d <= bestDist) {
+          bestDist = d;
+          bestItem = item;
         }
       }
-      return 'none';
+      if (bestItem) {
+        this.pushUndo();
+        const id = bestItem.id;
+        this.data.items = this.data.items.filter((i) => i.id !== id);
+        this.save();
+        this.renderAllItems();
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  public handleClick(raycaster: THREE.Raycaster, forceDelete: boolean): 'placed' | 'deleted' | 'limit' | 'none' {
+    if (forceDelete || this.deleteMode) {
+      return this.deleteItemFromRay(raycaster) ? 'deleted' : 'none';
     }
 
     const hits = raycaster.intersectObject(this.editPlane);

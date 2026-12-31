@@ -15,25 +15,50 @@ const params = typeof window !== 'undefined' ? new URLSearchParams(window.locati
 const isNativeCap = Boolean(
   (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
 );
-const isTouchDevice =
-  (typeof window !== 'undefined' &&
+const hasFinePointer = Boolean(
+  typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine) and (hover: hover)').matches
+);
+const isMobileUA =
+  typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+const isTouchDevice = Boolean(
+  typeof window !== 'undefined' &&
     (isNativeCap ||
       params?.get('touch') === '1' ||
-      window.matchMedia?.('(pointer: coarse)').matches ||
-      navigator.maxTouchPoints > 0 ||
-      'ontouchstart' in window)) ||
-  false;
+      isMobileUA ||
+      (!hasFinePointer && window.matchMedia?.('(pointer: coarse)').matches))
+);
 const isAndroid = isNativeCap || params?.get('android') === '1' || /Android/i.test(navigator.userAgent || '');
 
 if (isTouchDevice) document.body.classList.add('is-touch');
 if (isAndroid) document.body.classList.add('is-android');
 
+const isEditableTarget = (target: EventTarget | null): boolean => {
+  if (!(target instanceof HTMLElement)) return false;
+  return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;
+};
+
+const preventNativeGesture = (e: Event) => {
+  if (isEditableTarget(e.target)) return;
+  e.preventDefault();
+};
+
+window.addEventListener('contextmenu', preventNativeGesture);
+window.addEventListener('dragstart', preventNativeGesture);
+document.addEventListener('selectstart', preventNativeGesture);
+
+const preventIosPinch = (e: Event) => {
+  e.preventDefault();
+};
+window.addEventListener('gesturestart', preventIosPinch, { passive: false });
+window.addEventListener('gesturechange', preventIosPinch, { passive: false });
+window.addEventListener('gestureend', preventIosPinch, { passive: false });
+
 const unlockAudio = () => {
   sound.unlock();
 };
-window.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true, once: true });
-window.addEventListener('touchstart', unlockAudio, { capture: true, passive: true, once: true });
-window.addEventListener('keydown', unlockAudio, { capture: true, passive: true, once: true });
+window.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
+window.addEventListener('touchstart', unlockAudio, { capture: true, passive: true });
+window.addEventListener('keydown', unlockAudio, { capture: true, passive: true });
 
 const container = document.getElementById('game-container')!;
 const hudRoot = document.getElementById('hud-root')!;
@@ -43,6 +68,7 @@ let hud: HudController;
 
 const game = new PikoGame(container, {
   onStateChange: (snap) => hud?.updateState(snap),
+  onNeedsUpdate: (needs) => hud?.patchNeeds(needs),
   onToast: (msg) => hud?.showToast(msg)
 });
 
@@ -54,7 +80,7 @@ const touchControls = new TouchControlsController(touchRoot, game);
 hud = new HudController(hudRoot, game, touchControls);
 game.emitState();
 
-// Android hardware Back button support (Capacitor native only)
+// Android hardware Back button & native app lifecycle (Capacitor native only)
 try {
   const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
   if (cap?.isNativePlatform?.()) {
@@ -70,6 +96,21 @@ try {
         }
       }
     });
+    void CapApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) {
+        touchControls.resetJoystick();
+        game.resumeFromForeground();
+        sound.resume();
+      } else {
+        touchControls.resetJoystick();
+        game.clearPointerState();
+      }
+    });
+    void CapApp.addListener('resume', () => {
+      touchControls.resetJoystick();
+      game.resumeFromForeground();
+      sound.resume();
+    });
   }
 } catch {
   // Web browser environment — ignore native Capacitor listener errors
@@ -77,6 +118,6 @@ try {
 
 hud.showToast(
   game.isTouch
-    ? "🏙️ PikoHaven RP'ye hoş geldin! Sol çubukla yürü, sağdan kamerayı çevir, ☰ Menü ile kasabayı keşfet!"
+    ? '🏙️ Hoş geldin! Sol çubukla yürü, ☰ Menü ile keşfet!'
     : "🏙️ PikoHaven RP'ye hoş geldin! Sağ menüden arabanı çağır, kasabayı gez veya villanı süsle!"
 );
